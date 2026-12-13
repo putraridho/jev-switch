@@ -1,21 +1,68 @@
 //! Text selected with the mouse on the full screen: which cells it covers, the text it copies,
 //! the rows drawn with it highlighted, and the word or link under a click. Pure, on the rows
 //! of a drawn frame (styled text, one row per terminal row).
+//!
+//! Where the screen holds two things side by side (the chat and the side panel), each is a
+//! [`Pane`], and a selection stays inside the pane it started in: dragging down the chat
+//! neither highlights nor copies the rule and the panel to its right.
 
 use crate::render::width::char_width;
 
+/// A rectangle of the screen whose text belongs together: rows `[top, bottom)` and columns
+/// `[left, right)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pane {
+    pub top: usize,
+    pub bottom: usize,
+    pub left: usize,
+    pub right: usize,
+}
+
+impl Pane {
+    /// The cell of the pane nearest to `cell`: itself when it is inside.
+    pub fn clamp(&self, (r, c): (usize, usize)) -> (usize, usize) {
+        let last = |from: usize, to: usize| to.saturating_sub(1).max(from);
+        (r.clamp(self.top, last(self.top, self.bottom)), c.clamp(self.left, last(self.left, self.right)))
+    }
+}
+
+/// The pane a press at `cell` belongs to: the one that holds it, and for a press on the gap
+/// between two panes the one to its left. `None` outside every pane's rows (the header, the
+/// input box), where a selection runs the full width.
+pub fn pane_at(panes: &[Pane], (r, c): (usize, usize)) -> Option<Pane> {
+    panes.iter().copied().filter(|p| (p.top..p.bottom).contains(&r) && c >= p.left).max_by_key(|p| p.left)
+}
+
 /// A selection from where the button went down (`anchor`) to where the pointer is (`head`),
 /// as (row, column) cells of the screen. It runs like text: from the earlier cell to the
-/// later one, both included, whole rows in between.
+/// later one, both included, whole rows in between. With a `pane` it covers only that
+/// pane's columns and rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Selection {
     pub anchor: (usize, usize),
     pub head: (usize, usize),
+    pub pane: Option<Pane>,
 }
 
 impl Selection {
     pub fn at(cell: (usize, usize)) -> Self {
-        Self { anchor: cell, head: cell }
+        Self { anchor: cell, head: cell, pane: None }
+    }
+
+    /// A selection that starts at `cell` and stays inside `pane`.
+    pub fn within(pane: Option<Pane>, cell: (usize, usize)) -> Self {
+        let cell = pane.map_or(cell, |p| p.clamp(cell));
+        Self { anchor: cell, head: cell, pane }
+    }
+
+    /// Move the head to `cell`, or to the nearest cell of the selection's pane.
+    pub fn drag_to(&mut self, cell: (usize, usize)) {
+        self.head = self.pane.map_or(cell, |p| p.clamp(cell));
+    }
+
+    /// The first column a row of this selection can start at: its pane's left edge.
+    fn left(&self) -> usize {
+        self.pane.map_or(0, |p| p.left)
     }
 
     /// The earlier and the later cell.
@@ -40,7 +87,11 @@ impl Selection {
         }
         let from = if r == r0 { c0 } else { 0 };
         let to = if r == r1 { c1 + 1 } else { usize::MAX };
-        Some((from, to))
+        match self.pane {
+            Some(p) if !(p.top..p.bottom).contains(&r) => None,
+            Some(p) => Some((from.max(p.left), to.min(p.right))),
+            None => Some((from, to)),
+        }
     }
 }
 
@@ -119,7 +170,7 @@ pub fn selected_text(rows: &[String], sel: &Selection) -> String {
     while lines.last().is_some_and(String::is_empty) {
         lines.pop();
     }
-    let mid_row = usize::from(c0 > 0);
+    let mid_row = usize::from(c0 > sel.left());
     let indent = lines.iter().skip(mid_row).filter(|l| !l.is_empty()).map(|l| l.len() - l.trim_start_matches(' ').len()).min().unwrap_or(0);
     let mut out: Vec<&str> = lines.iter().enumerate().map(|(i, l)| if i < mid_row { l.trim_start() } else { l.get(indent..).unwrap_or("") }).collect();
     while out.first().is_some_and(|l| l.is_empty()) {
@@ -252,25 +303,82 @@ mod tests {
     #[test]
     fn a_selection_runs_like_text_and_drops_the_margin() {
         let r = rows(&["  hello world   ", "  second line", "  third"]);
-        let sel = Selection { anchor: (0, 8), head: (2, 4) };
+        let sel = Selection { anchor: (0, 8), head: (2, 4), pane: None };
         assert_eq!(selected_text(&r, &sel), "world\nsecond line\nthi");
-        let back = Selection { anchor: (2, 4), head: (0, 8) };
+        let back = Selection { anchor: (2, 4), head: (0, 8), pane: None };
         assert_eq!(selected_text(&r, &back), "world\nsecond line\nthi", "dragged upward");
-        let whole = Selection { anchor: (0, 0), head: (1, 40) };
+        let whole = Selection { anchor: (0, 0), head: (1, 40), pane: None };
         assert_eq!(selected_text(&r, &whole), "hello world\nsecond line");
+    }
+
+    /// Two chat rows beside two panel rows, as the full screen lays them out: the chat in
+    /// columns 0..12, the rule, and the panel from column 15.
+    fn split() -> (Vec<String>, Pane, Pane) {
+        let r = rows(&["header across the whole width", "  say hello  ┊ TEAM ──", "  and bye    ┊ codex 71%", "input box"]);
+        (r, Pane { top: 1, bottom: 3, left: 0, right: 12 }, Pane { top: 1, bottom: 3, left: 15, right: usize::MAX })
+    }
+
+    #[test]
+    fn a_selection_that_starts_in_the_chat_never_takes_the_rule_or_the_panel() {
+        let (r, chat, panel) = split();
+        assert_eq!(pane_at(&[chat, panel], (1, 4)), Some(chat));
+        let mut sel = Selection::within(Some(chat), (1, 2));
+        sel.drag_to((2, 40));
+        assert_eq!(sel.head, (2, 11), "the head stops at the chat's last column");
+        assert_eq!(selected_text(&r, &sel), "say hello\nand bye");
+        let mut drawn = r.clone();
+        highlight(&mut drawn, &sel);
+        assert_eq!(drawn[1], "  \x1b[7msay hello \x1b[27m ┊ TEAM ──", "the rule and the panel stay as they were");
+        assert_eq!(drawn[2], "\x1b[7m  and bye   \x1b[27m ┊ codex 71%");
+        assert_eq!((drawn[0].as_str(), drawn[3].as_str()), (r[0].as_str(), r[3].as_str()));
+    }
+
+    #[test]
+    fn a_drag_past_the_panes_rows_stops_at_its_edge() {
+        let (r, chat, _) = split();
+        let mut down = Selection::within(Some(chat), (1, 6));
+        down.drag_to((3, 2));
+        assert_eq!(down.head, (2, 2));
+        let mut all = Selection::within(Some(chat), (2, 5));
+        all.drag_to((0, 0));
+        assert_eq!(all.head, (1, 0));
+        assert_eq!(selected_text(&r, &all), "say hello\nand");
+    }
+
+    #[test]
+    fn a_selection_that_starts_in_the_panel_stays_in_the_panel() {
+        let (r, chat, panel) = split();
+        assert_eq!(pane_at(&[chat, panel], (2, 18)), Some(panel));
+        let mut sel = Selection::within(Some(panel), (1, 15));
+        sel.drag_to((2, 3));
+        assert_eq!(sel.head, (2, 15), "dragging left stops at the panel's first column");
+        sel.drag_to((2, 60));
+        assert_eq!(selected_text(&r, &sel), "TEAM ──\ncodex 71%");
+    }
+
+    #[test]
+    fn a_press_on_the_rule_belongs_to_the_chat_and_one_outside_the_panes_to_none() {
+        let (_, chat, panel) = split();
+        let panes = [chat, panel];
+        assert_eq!(pane_at(&panes, (1, 13)), Some(chat), "the gap is the chat's");
+        assert_eq!(Selection::within(pane_at(&panes, (1, 13)), (1, 13)).anchor, (1, 11));
+        assert_eq!(pane_at(&panes, (0, 4)), None, "the header");
+        assert_eq!(pane_at(&panes, (3, 4)), None, "the input box");
+        assert_eq!(pane_at(&[], (1, 4)), None, "one column of text has no panes");
+        assert_eq!(Selection::within(None, (0, 4)), Selection::at((0, 4)));
     }
 
     #[test]
     fn styling_is_not_copied_and_wide_characters_count_two_columns() {
         let r = rows(&["\x1b[1mbold\x1b[0m 日本 x"]);
-        assert_eq!(selected_text(&r, &Selection { anchor: (0, 0), head: (0, 3) }), "bold");
-        assert_eq!(selected_text(&r, &Selection { anchor: (0, 5), head: (0, 8) }), "日本");
+        assert_eq!(selected_text(&r, &Selection { anchor: (0, 0), head: (0, 3), pane: None }), "bold");
+        assert_eq!(selected_text(&r, &Selection { anchor: (0, 5), head: (0, 8), pane: None }), "日本");
     }
 
     #[test]
     fn highlighting_wraps_the_cells_in_reverse_video_and_keeps_styles() {
         let mut r = rows(&["ab\x1b[31mcd\x1b[0mef", "gh"]);
-        highlight(&mut r, &Selection { anchor: (0, 1), head: (0, 3) });
+        highlight(&mut r, &Selection { anchor: (0, 1), head: (0, 3), pane: None });
         assert_eq!(r[0], "a\x1b[7mb\x1b[31m\x1b[7mcd\x1b[0m\x1b[7m\x1b[27mef");
         assert_eq!(r[1], "gh");
         assert_eq!(crate::render::strip_ansi(&r[0]), "abcdef");
@@ -295,7 +403,7 @@ mod tests {
     #[test]
     fn the_selection_stays_reverse_video_with_no_colour_of_its_own() {
         let mut r = rows(&["plain text"]);
-        highlight(&mut r, &Selection { anchor: (0, 0), head: (0, 4) });
+        highlight(&mut r, &Selection { anchor: (0, 0), head: (0, 4), pane: None });
         assert_eq!(r[0], "\x1b[7mplain\x1b[27m text");
     }
 

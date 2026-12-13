@@ -154,13 +154,13 @@ use crate::application::provider_registry::BlockReason;
     #[test]
     fn failures_that_would_hit_every_model_skip_the_provider_for_the_turn() {
         let ready = |p| Availability { provider: p, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
-        for kind in [ErrorKind::Auth, ErrorKind::UnusableHere, ErrorKind::Unsupported, ErrorKind::Denied] {
+        for kind in [ErrorKind::Auth, ErrorKind::UnusableHere, ErrorKind::Unsupported, ErrorKind::Denied, ErrorKind::Network] {
             let mut rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
             let mut excluded = HashSet::new();
             rt.react(ProviderId::Codex, "gpt-6-luna", &TurnError::new(kind.clone(), "x"), &mut excluded, 1_000);
             assert!(catalog::every_model_of(ProviderId::Codex).all(|m| excluded.contains(&m)), "{kind:?}");
         }
-        for kind in [ErrorKind::Quota { resets_at: None }, ErrorKind::NotEntitled, ErrorKind::Network, ErrorKind::Other, ErrorKind::Empty] {
+        for kind in [ErrorKind::Quota { resets_at: None }, ErrorKind::NotEntitled, ErrorKind::Other, ErrorKind::Empty] {
             let mut rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::Codex)]);
             let mut excluded = HashSet::new();
             rt.react(ProviderId::Codex, "gpt-6-luna", &TurnError::new(kind.clone(), "x"), &mut excluded, 1_000);
@@ -181,15 +181,68 @@ use crate::application::provider_registry::BlockReason;
     }
 
     #[test]
-    fn network_and_unrecognised_errors_retry_then_skip_the_provider_after_two() {
+    fn unrecognised_errors_retry_then_skip_the_provider_after_two() {
         let ready = Availability { provider: ProviderId::Gemini, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
         let mut rt = Runtime::for_tests(vec![ready]);
         let mut excluded = HashSet::new();
-        let first = rt.react(ProviderId::Gemini, "gemini-3.8-flash", &TurnError::new(ErrorKind::Network, "connection reset"), &mut excluded, 1_000).unwrap();
-        assert_eq!(first, "antigravity:gemini-3.8-flash hit a network or server error: trying the next model");
+        let first = rt.react(ProviderId::Gemini, "gemini-3.8-flash", &TurnError::new(ErrorKind::Other, "failed"), &mut excluded, 1_000).unwrap();
+        assert_eq!(first, "antigravity:gemini-3.8-flash failed: trying the next model");
         assert!(rt.usable(1_000).without(&excluded).has_provider(ProviderId::Gemini));
         let second = rt.react(ProviderId::Gemini, "gemini-4-argon", &TurnError::new(ErrorKind::Other, "boom"), &mut excluded, 1_000).unwrap();
         assert_eq!(second, "antigravity failed on gemini-4-argon too: skipping antigravity for this turn");
         assert!(!rt.usable(1_000).without(&excluded).has_provider(ProviderId::Gemini));
         assert!(rt.blocked.is_empty() && rt.cooldowns.active(ProviderId::Gemini, 1_000).is_none());
+    }
+
+    #[test]
+    fn an_account_without_credit_is_held_until_a_later_balance_shows_credit() {
+        use crate::domain::credit::Credit;
+        let ready = |p| Availability { provider: p, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
+        let mut rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::DeepSeek)]);
+        let flash = some_model(ProviderId::DeepSeek);
+        let mut excluded = HashSet::new();
+        let err = TurnError::new(ErrorKind::OutOfCredit, "Insufficient Balance");
+        let note = rt.react(ProviderId::DeepSeek, flash.id, &err, &mut excluded, 1_000).unwrap();
+        assert!(note.contains("deepseek has no credit left") && note.contains("trying the next model"), "{note}");
+        assert!(catalog::models().iter().filter(|m| m.provider == ProviderId::DeepSeek).all(|m| excluded.contains(&(m.provider, m.id.to_string()))), "every DeepSeek model is skipped for the turn");
+        assert!(!rt.usable(2_000).has_provider(ProviderId::DeepSeek), "and for later turns");
+        assert!(rt.usable(2_000).has_provider(ProviderId::Claude));
+        assert!(rt.cooldowns.active(ProviderId::DeepSeek, 2_000).is_none(), "not a usage limit");
+
+        rt.note_credit(Credit { text: "$5.00 left".into(), spendable: true }, 500);
+        assert!(!rt.usable(2_000).has_provider(ProviderId::DeepSeek), "a balance read before the failure proves nothing");
+        rt.note_credit(Credit { text: "$5.00 left".into(), spendable: true }, 1_500);
+        assert!(rt.usable(2_000).has_provider(ProviderId::DeepSeek), "topped up: the hold ends by itself");
+    }
+
+    #[test]
+    fn a_balance_that_cannot_pay_keeps_the_provider_out_before_any_attempt() {
+        use crate::domain::credit::Credit;
+        let ready = |p| Availability { provider: p, state: State::Ready, plan: None, models: None, detail: String::new(), verified: true };
+        let rt = Runtime::for_tests(vec![ready(ProviderId::Claude), ready(ProviderId::DeepSeek)]);
+        assert!(rt.usable(1_000).has_provider(ProviderId::DeepSeek), "no reading yet: nothing is known against it");
+        rt.note_credit(Credit { text: "$-0.12 left".into(), spendable: false }, 900);
+        rt.note_credit(Credit { text: "$3.00 left".into(), spendable: true }, 800);
+        assert!(!rt.usable(1_000).has_provider(ProviderId::DeepSeek));
+        assert!(rt.out_of_credit(ProviderId::DeepSeek) && !rt.out_of_credit(ProviderId::Claude));
+        let why = rt.exclusion(ProviderId::DeepSeek, 1_000).unwrap();
+        assert!(why.contains("no credit left") && why.contains("$-0.12 left") && why.contains("/providers refresh"), "{why}");
+        assert_eq!(rt.credit_left(ProviderId::DeepSeek).as_deref(), Some("$-0.12 left"), "the balance is still shown");
+        assert!(rt.render(1_000).contains("deepseek left out: no credit ($-0.12 left)"), "{}", rt.render(1_000));
+        rt.note_credit(Credit { text: "$3.00 left".into(), spendable: true }, 950);
+        assert!(rt.usable(1_000).has_provider(ProviderId::DeepSeek));
+    }
+
+    #[test]
+    fn an_api_account_waits_until_its_balance_is_verified() {
+        use crate::domain::credit::Credit;
+        use crate::domain::funding::{Funding, Fundings};
+        let mut rt = Runtime::for_tests(vec![availability(ProviderId::DeepSeek, State::Ready)]);
+        rt.fundings = Fundings::default().with(ProviderId::DeepSeek, Funding::ApiKey);
+        assert!(!rt.usable(NOW).has_provider(ProviderId::DeepSeek));
+        assert!(rt.exclusion(ProviderId::DeepSeek, NOW).unwrap().contains("balance could not be verified"));
+        assert!(rt.render(NOW).contains("deepseek left out: balance could not be verified"));
+        assert!(rt.render_summary(NOW).contains("no provider is ready"));
+        rt.note_credit(Credit { text: "$1.00 left".into(), spendable: true }, NOW);
+        assert!(rt.usable(NOW).has_provider(ProviderId::DeepSeek));
     }

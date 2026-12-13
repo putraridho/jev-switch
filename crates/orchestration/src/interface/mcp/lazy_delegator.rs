@@ -39,7 +39,8 @@ impl Lazy {
         let router = Arc::new(Router::new(TypeSafe::from_env().unwrap_or_else(|_| TypeSafe::unconfigured()), 1.0).with_jev_timeout_from(&jev_shared::infrastructure::system_host::SystemHost));
         let state = log::state_dir().context("no state directory (is HOME set?)")?;
         let worktrees = GitWorktrees::new(&self.dir, state.join("worktrees"))?;
-        let runtime = Runtime::start(std::sync::Arc::new(jev_providers::infrastructure::probe_facts::SystemProbes)).await;
+        let mut runtime = Runtime::start(std::sync::Arc::new(jev_providers::infrastructure::probe_facts::SystemProbes)).await;
+        runtime.attach_project(&self.dir);
         let delegator = Delegator::new(runtime, router_judge(router), Box::new(worktrees), adapters::real((self.policy_for)(&state, &self.dir)))
             .with_log(log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl"))
             .with_planner(self.planner.clone())

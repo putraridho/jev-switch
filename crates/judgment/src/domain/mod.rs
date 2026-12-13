@@ -1,4 +1,6 @@
+pub mod cascade;
 pub mod orchestration;
+pub mod classifier;
 pub mod request;
 pub mod security;
 pub mod thresholds;

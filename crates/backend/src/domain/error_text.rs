@@ -51,10 +51,32 @@ fn is_entitlement_text(lower: &str) -> bool {
         || (about_the_plan && has_any(lower, &["upgrade your", "upgrade to a", "not included in your"]))
 }
 
+/// The account cannot pay: DeepSeek's "Insufficient Balance", Anthropic's "credit balance is
+/// too low", an HTTP 402. "insufficient quota" stays a limit (see [`is_quota_text`]).
+fn is_out_of_credit_text(lower: &str) -> bool {
+    const PHRASES: [&str; 9] = [
+        "insufficient balance",
+        "insufficient_balance",
+        "insufficient credit",
+        "insufficient funds",
+        "credit balance is too low",
+        "out of credits",
+        "no credits remaining",
+        "payment required",
+        "billing hard limit",
+    ];
+    has_any(lower, &PHRASES) || has_status(lower, &["402"])
+}
+
+/// A CLI that has no key at all says so in these words ("API key required").
+const NO_KEY_PHRASES: [&str; 7] =
+    ["api key required", "api key is required", "api key is missing", "api key not found", "api key not set", "missing api key", "no api key"];
+
 fn is_auth_text(lower: &str) -> bool {
     has_token(lower, "401")
         || has_token(lower, "unauthorized")
         || has_any(lower, &["not logged in", "please log in", "invalid api key", "login expired", "session expired"])
+        || has_any(lower, &NO_KEY_PHRASES)
         || has_any(lower, &["authentication failed", "authentication required", "authentication error"])
         || (lower.contains("token") && lower.contains("expired"))
 }
@@ -184,7 +206,9 @@ pub fn is_unknown_model(message: &str) -> bool {
 /// CLI said them.
 pub fn classify_common(message: &str) -> Option<ErrorKind> {
     let lower = message.to_lowercase().replace('\u{2019}', "'");
-    if is_quota_text(&lower) {
+    if is_out_of_credit_text(&lower) {
+        Some(ErrorKind::OutOfCredit)
+    } else if is_quota_text(&lower) {
         Some(ErrorKind::Quota { resets_at: resets_tail(message) })
     } else if is_unknown_model(message) || is_entitlement_text(&lower) {
         Some(ErrorKind::NotEntitled)
@@ -250,6 +274,34 @@ mod tests {
         assert_eq!(classify_common("Not logged in"), Some(ErrorKind::Auth));
         assert_eq!(classify_common("token expired"), Some(ErrorKind::Auth));
         assert_eq!(classify_common("Please log in again"), Some(ErrorKind::Auth));
+    }
+
+    #[test]
+    fn an_account_without_credit_is_out_of_credit_and_a_missing_key_is_a_login_failure() {
+        for text in [
+            "dsh ACP: Internal error: turn failed: Insufficient Balance (request_id: 4ac931a4)",
+            "Your credit balance is too low to access the Anthropic API",
+            "HTTP 402 Payment Required",
+            "API error: status 402",
+        ] {
+            assert_eq!(classify_common(text), Some(ErrorKind::OutOfCredit), "{text:?}");
+            assert!(ErrorKind::OutOfCredit.unavailable());
+        }
+        for text in ["API key required", "Error: API key is required to continue", "No API key found"] {
+            assert_eq!(classify_common(text), Some(ErrorKind::Auth), "{text:?}");
+        }
+        assert_eq!(classify_common("insufficient quota"), Some(ErrorKind::Quota { resets_at: None }), "a quota is a limit, not a balance");
+        assert_eq!(classify_common("read 402 lines of the balance sheet"), None);
+    }
+
+    #[test]
+    fn only_failures_that_never_served_the_request_are_unavailable() {
+        for kind in [ErrorKind::Quota { resets_at: None }, ErrorKind::NotEntitled, ErrorKind::Auth, ErrorKind::OutOfCredit, ErrorKind::UnusableHere, ErrorKind::Unsupported] {
+            assert!(kind.unavailable(), "{kind:?}");
+        }
+        for kind in [ErrorKind::Empty, ErrorKind::Stalled, ErrorKind::Network, ErrorKind::Denied, ErrorKind::ToolDenied, ErrorKind::FolderGone, ErrorKind::Other] {
+            assert!(!kind.unavailable(), "{kind:?}");
+        }
     }
 
     #[test]

@@ -17,6 +17,7 @@ impl Runtime {
         out.extend(self.cooldown_lines(now_ms));
         out.extend(self.unusable_lines());
         out.extend(self.blocked_lines());
+        out.extend(self.credit_lines());
         out.extend(self.pause_lines(now_ms));
         out.push(format!(
             "allowed: credits {}, per-token {}",
@@ -31,7 +32,9 @@ impl Runtime {
     /// over from earlier runs, and where to find the rest.
     pub fn render_summary(&self, now_ms: u64) -> String {
         let mut lines: Vec<String> = Vec::new();
-        let ready = availability::render::render_ready(&self.avail);
+        let usable = self.usable(now_ms);
+        let available: Vec<_> = self.avail.iter().filter(|a| usable.has_provider(a.provider)).cloned().collect();
+        let ready = availability::render::render_ready(&available);
         lines.push(if ready.is_empty() { "no provider is ready".to_string() } else { ready });
         lines.extend(self.cooldown_lines(now_ms));
         lines.push("/providers for details".to_string());
@@ -76,6 +79,20 @@ impl Runtime {
                     BlockReason::Unsupported => format!("{p} blocked this session: {}", unsupported_hint(*p)),
                 };
                 Some(line)
+            })
+            .collect()
+    }
+
+    /// One line per provider whose balance cannot pay, so `ready` above does not mislead.
+    fn credit_lines(&self) -> Vec<String> {
+        ALL_PROVIDERS
+            .iter()
+            .filter_map(|p| {
+                if self.credit_unverified(*p) {
+                    return Some(format!("{p} left out: balance could not be verified. Check the API key and connection, then /providers refresh"));
+                }
+                let reading = self.credit_reading(*p).filter(|r| r.empty())?;
+                Some(format!("{p} left out: no credit ({}). Top up the account, then /providers refresh", reading.credit.text))
             })
             .collect()
     }

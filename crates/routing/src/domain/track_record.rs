@@ -6,6 +6,10 @@
 //! different tier, and only moves models that each have enough verified turns.
 //! Hard rules (security, privacy, budget, availability), pins, user chains and quota
 //! steering are applied before this and are not seen by it.
+//!
+//! One rule here does cross a tier, [`stands_in`]: a model that has done a kind of work as
+//! well as the stronger model of its own provider keeps that work, so the router stops
+//! upgrading for it. It needs twice the evidence, on both models, and never covers security.
 
 use std::collections::HashMap;
 
@@ -15,6 +19,11 @@ use jev_shared::ProviderId;
 /// Verified turns (accepted or rejected) a model needs, per task type, before its record
 /// counts. One or two turns say nothing about a model.
 pub const MIN_VERIFIED: u32 = 5;
+
+/// Verified turns of one task type that each of two models needs before the lower-tier one may
+/// keep work the catalog gives to the higher tier ([`stands_in`]). Twice [`MIN_VERIFIED`]:
+/// crossing a tier on a thin record risks worse answers, not just a costlier equal.
+pub const MIN_VERIFIED_TO_STAND_IN: u32 = 10;
 
 /// Width of one accepted-rate band, on the lower end of the confidence interval: models in
 /// the same band count as equal and the cheaper per accepted task wins.
@@ -58,6 +67,10 @@ impl TrackRecord {
         self.verified >= MIN_VERIFIED
     }
 
+    fn enough_to_stand_in(&self) -> bool {
+        self.verified >= MIN_VERIFIED_TO_STAND_IN
+    }
+
     fn band(&self) -> i64 {
         let low = Rate::of(self.accepted, self.verified).map_or(0.0, |r| r.low);
         (low / BAND).floor() as i64
@@ -82,6 +95,32 @@ impl TrackRecords {
     pub fn is_empty(&self) -> bool {
         self.by.is_empty()
     }
+}
+
+/// Whether `lower` has earned `task` work that the catalog gives to `higher`'s tier: they are
+/// two tiers of one provider, each has at least [`MIN_VERIFIED_TO_STAND_IN`] verified turns of
+/// that work, and `lower`'s accepted-rate band is not below `higher`'s. Security work is never
+/// earned this way.
+pub fn stands_in(lower: &ModelSpec, higher: &ModelSpec, task: TaskType, records: &TrackRecords) -> bool {
+    if task == TaskType::Security || lower.provider != higher.provider || lower.tier >= higher.tier {
+        return false;
+    }
+    let enough = |spec: &ModelSpec| records.get(spec, task).filter(|r| r.enough_to_stand_in());
+    match (enough(lower), enough(higher)) {
+        (Some(low), Some(high)) => {
+            let low_rate = f64::from(low.accepted) / f64::from(low.verified);
+            let high_rate = f64::from(high.accepted) / f64::from(high.verified);
+            low_rate >= 0.8 && low_rate + 0.05 >= high_rate && low.band() >= high.band()
+        }
+        _ => false,
+    }
+}
+
+/// The two records behind a [`stands_in`] verdict, in words for the route line: `9/10
+/// accepted against 8/10`.
+pub fn stand_in_note(lower: &ModelSpec, higher: &ModelSpec, task: TaskType, records: &TrackRecords) -> Option<String> {
+    let (low, high) = (records.get(lower, task)?, records.get(higher, task)?);
+    Some(format!("{}/{} accepted against {}/{}", low.accepted, low.verified, high.accepted, high.verified))
 }
 
 /// `chain` with each run of equal-tier neighbours ordered by observed record: a higher band

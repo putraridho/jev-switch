@@ -139,6 +139,12 @@ impl Engine {
         self.effort = effort;
     }
 
+    /// The level the last attempt ran at; `None` before the first turn and under
+    /// `/effort default`.
+    pub fn last_effort(&self) -> Option<jev_backend::Effort> {
+        self.last_effort
+    }
+
     /// Whether Codex turns run in persistent mode: `/persistent` when it was used, else
     /// what a Codex backend starts with (`CODEX_PERSISTENT`).
     pub fn persistent(&self) -> bool {

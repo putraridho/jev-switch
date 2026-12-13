@@ -13,10 +13,25 @@ use jev_routing::domain::decide::{NoRoute, Pin, PinOrigin, RouteDecision, RouteI
 use jev_routing::domain::prompt_route::named;
 use crate::application::judged::Judged;
 use crate::domain::delivered_context::Outgoing;
+use crate::domain::effort::{lift_for, EffortFacts};
 use crate::domain::route_facts::RouteFacts;
 use super::attempt::Chosen;
 use super::{Engine, CATCH_UP_TOKENS};
 
+
+/// The setting that turns off "an upgrade waits on a large warm cache" (`off`): every upgrade
+/// is then immediate, as it was before the rule.
+const UPGRADE_WAITS_SETTING: &str = "JEV_UPGRADE_WAITS";
+
+/// What the turn before left that counts against its model: an undone change, else a failed
+/// check.
+fn setback_of(prior: &jev_shared::domain::acceptance::Prior) -> Option<routing::Setback> {
+    if prior.reverted {
+        Some(routing::Setback::Reverted)
+    } else {
+        prior.failed_check.then_some(routing::Setback::FailedCheck)
+    }
+}
 
 /// What one route decision is made from: the request and the state it is judged against.
 #[derive(Clone, Copy)]
@@ -66,7 +81,7 @@ impl Engine {
     }
 
     /// The pin this turn follows: a model the message asks for, else the `/model` or team pin.
-    fn effective_pin(&self) -> (Pin, PinOrigin) {
+    pub(super) fn effective_pin(&self) -> (Pin, PinOrigin) {
         match self.asked.replaces(&self.pin) {
             Some(asked) => (asked, PinOrigin::User),
             None => (self.pin.clone(), self.pin_origin),
@@ -112,7 +127,10 @@ impl Engine {
             self.guards.privacy_allows(provider, &turn, now).map_err(|why| NoRoute::Refused { why })?;
             return Ok(chosen);
         }
-        let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider) && self.sees_attached(provider, model));
+        let usable = self.runtime.usable(now).without(excluded).filter(|provider, model| {
+            !self.asked.rules_out(provider, model) && self.reaches_session_dirs(provider) && self.sees_attached(provider, model)
+                && self.quality.retry_floor.is_none_or(|floor| find(provider, model).is_some_and(|m| m.tier >= floor))
+        });
         let named_servers = crate::domain::mcp_access::named_in((self.mcp_discovery)(&self.dir), prompt);
         self.named_mcp = named_servers.iter().map(|s| s.name.clone()).collect();
         let user_pinned = pin_origin == PinOrigin::User && !matches!(pin, Pin::Auto);
@@ -170,6 +188,7 @@ impl Engine {
         });
         let preferred = mcp_preferred.as_ref().filter(|models| !models.is_empty());
         let plan = |p: ProviderId| self.runtime.plan_utilization(p);
+        let headroom = |p: ProviderId| self.runtime.expiring_headroom(p);
         let input = RouteInput {
             signals,
             prompt_words: prompt.split_whitespace().count(),
@@ -179,9 +198,14 @@ impl Engine {
             overrides: &self.runtime.overrides,
             context_tokens,
             plan_utilization: &plan,
+            expiring_headroom: &headroom,
             now_ms: now,
             records: self.quality.learn.then(|| &self.quality.past.get().records).filter(|r| !r.is_empty()),
             video: routing::situation::mentions_video(prompt),
+            setback: self.quality.prior.as_ref().and_then(setback_of),
+            defer_upgrades: matches!(self.effort, crate::domain::effort::EffortSetting::Auto | crate::domain::effort::EffortSetting::Fixed(jev_backend::Effort::High))
+                && !jev_shared::domain::switch::switched_off(self.host.env(UPGRADE_WAITS_SETTING).as_deref()),
+            minimum_tier: self.quality.retry_floor,
         };
         let mut state = base.clone();
         if
@@ -249,7 +273,15 @@ impl Engine {
             dropped_tier: decision.dropped_tier,
             team,
         };
-        Ok(Chosen { spec, reason, facts, state, legacy_tier: None, mcp, notice: set_aside.filter(|_| attempts == 0) })
+        let effort = EffortFacts {
+            tier: spec.tier,
+            task: decision.judged.then_some(decision.task),
+            very_hard: decision.very_hard,
+            follow_up: decision.follow_up,
+            lift: if spec.tier < decision.task.needed_tier() { 2 } else { lift_for(decision.adjustment) },
+            previous: self.last_effort,
+        };
+        Ok(Chosen { spec, reason, facts, state, legacy_tier: None, mcp, notice: set_aside.filter(|_| attempts == 0), effort })
     }
 
     /// Per usable provider, the tokens its request adds to the session's size `shared_tokens`
@@ -338,7 +370,7 @@ impl Engine {
             reason: reason.clone(),
             ..RouteFacts::default()
         };
-        Ok(Chosen { spec, reason, facts, state: base.clone(), legacy_tier, mcp: None, notice: None })
+        Ok(Chosen { spec, reason, facts, state: base.clone(), legacy_tier, mcp: None, notice: None, effort: EffortFacts::of_tier(spec.tier) })
     }
 
 }

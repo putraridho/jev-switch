@@ -59,6 +59,19 @@ pub(super) fn auto_choice(
     } else {
         sticky(state, input, task, source, chain, best, current)
     };
+    if !own_chain && input.minimum_tier.is_none() && task.needed_tier() >= jev_catalog::domain::model_table::Tier::Everyday
+        && task != TaskType::Unclear && choice.spec.tier == jev_catalog::domain::model_table::Tier::Everyday
+        && input.signals.is_some_and(|s| s.task_confidence >= 0.7)
+        && (input.expiring_headroom)(choice.spec.provider)
+    {
+        if let Some(up) = jev_catalog::domain::model_table::models().iter().find(|m| {
+            m.provider == choice.spec.provider && m.routed && !m.very_hard_only && m.tier > choice.spec.tier
+                && m.billing == jev_catalog::domain::model_table::Billing::Subscription && can_serve(m, task, input)
+        }) {
+            choice = Choice::plain(up, format!("using spare {} plan allowance before its window resets", up.provider), false);
+            state.held = 0;
+        }
+    }
     if let Some(note) = steer.note.filter(|_| !steer.excluded.contains(&choice.spec.provider)) {
         choice.why = format!("{}; {note}", choice.why);
     }

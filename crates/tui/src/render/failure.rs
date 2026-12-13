@@ -101,6 +101,18 @@ fn auth_text(provider: &str) -> KindText {
     }
 }
 
+fn out_of_credit_text(provider: &str) -> KindText {
+    KindText {
+        inline: format!("{provider} has no credit left"),
+        hint: None,
+        block_title: "No credit left",
+        steps: vec![
+            format!("Top up the {provider} account, then check it with `/providers refresh`"),
+            "Use another provider now: `/model auto` or `/model <provider>`".into(),
+        ],
+    }
+}
+
 fn empty_text(provider: &str, model: &str) -> KindText {
     KindText {
         inline: format!("{provider}:{model} gave an empty answer"),
@@ -207,6 +219,7 @@ fn kind_text(kind: &ErrorKind, provider: &str, model: &str) -> KindText {
         ErrorKind::Quota { resets_at } => quota_text(resets_at.as_deref(), provider),
         ErrorKind::NotEntitled => entitlement_text(provider, model),
         ErrorKind::Auth => auth_text(provider),
+        ErrorKind::OutOfCredit => out_of_credit_text(provider),
         ErrorKind::Empty => empty_text(provider, model),
         ErrorKind::Stalled => stalled_text(provider, model),
         ErrorKind::UnusableHere => unusable_here_text(provider),

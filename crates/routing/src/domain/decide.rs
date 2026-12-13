@@ -10,8 +10,10 @@
 //!
 //! The thing the rules protect is the warm session. Switching provider costs a cold
 //! session plus a handoff, so a provider change only happens when the evidence says
-//! the work really changed (see `switch_gate`); within a provider an upgrade is
-//! immediate (quality) but a downgrade is delayed (cache), see `stickiness`.
+//! the work really changed (see `switch_gate`); within a provider a downgrade is delayed
+//! (cache) and an upgrade is immediate (quality) unless a large warm cache is at stake, in
+//! which case the current model takes the turn at full effort and the upgrade waits for
+//! evidence: a failed check or a correction moves the next turn up a tier (see `stickiness`).
 //!
 //! The rules live in the child modules (`task`, `pinned`, `auto`, `situation`, `switch_gate`,
 //! `stickiness`); this file keeps the inputs, the outputs and the entry points.
@@ -164,6 +166,36 @@ impl RoutingState {
     }
 }
 
+/// What the previous turn left that counts against the model that did it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setback {
+    /// The project's check failed on its changes.
+    FailedCheck,
+    /// The person undid its changes.
+    Reverted,
+}
+
+impl Setback {
+    fn words(self) -> &'static str {
+        match self {
+            Self::FailedCheck => "a failed check",
+            Self::Reverted => "an undone change",
+        }
+    }
+}
+
+/// How the decision bent the plain "chain's best model" answer, for the caller's effort choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Adjustment {
+    #[default]
+    None,
+    /// The task asks for a stronger model, but a large warm cache is at stake: the current
+    /// model takes the turn and should think as hard as it can.
+    UpgradeWaiting,
+    /// Moved up a tier because the previous work failed, was undone or was corrected.
+    MovedUp,
+}
+
 /// All inputs of one routing decision.
 #[derive(Clone, Copy)]
 pub struct RouteInput<'a> {
@@ -177,6 +209,8 @@ pub struct RouteInput<'a> {
     pub context_tokens: u64,
     /// Fraction of the plan's quota used (0..1); only Claude is steered on it.
     pub plan_utilization: &'a dyn Fn(ProviderId) -> Option<f64>,
+    /// A native subscription has spare allowance in a known window near reset.
+    pub expiring_headroom: &'a dyn Fn(ProviderId) -> bool,
     /// Now, in ms since 1970: how much of the warm cache's window is left.
     pub now_ms: u64,
     /// What accepted work says about each model; `None` keeps the evidence-ranked chains as they are.
@@ -184,6 +218,15 @@ pub struct RouteInput<'a> {
     /// The prompt names a video file ([`situation::mentions_video`]): the best measured model for
     /// video leads.
     pub video: bool,
+    /// The previous turn's work failed its check or was undone; `None` when it held up or
+    /// nothing was checked.
+    pub setback: Option<Setback>,
+    /// Whether an upgrade may wait on a large warm cache (see `stickiness`). Off makes every
+    /// upgrade immediate.
+    pub defer_upgrades: bool,
+    /// A bounded quality retry may widen the default task chain to this tier. User chains
+    /// stay authoritative; no candidate below this floor may be selected.
+    pub minimum_tier: Option<jev_catalog::domain::model_table::Tier>,
 }
 
 /// The model for this turn and why, for the `[route]` line.
@@ -195,6 +238,13 @@ pub struct RouteDecision {
     pub switched_provider: bool,
     /// The model is a lower tier than the chain's normal best.
     pub dropped_tier: bool,
+    pub adjustment: Adjustment,
+    /// Something judged the turn (Jev or the local rules), so `task` is more than a default.
+    pub judged: bool,
+    /// The judgment says the work is very hard (the same line that opens the top chain).
+    pub very_hard: bool,
+    /// A plain continuation of the previous turn with no task of its own ("ok", "go on").
+    pub follow_up: bool,
 }
 
 /// Why no model can be chosen; the caller tells the user instead of guessing.
@@ -228,6 +278,13 @@ struct Choice {
     spec: &'static ModelSpec,
     why: String,
     dropped_tier: bool,
+    adjustment: Adjustment,
+}
+
+impl Choice {
+    fn plain(spec: &'static ModelSpec, why: String, dropped_tier: bool) -> Self {
+        Self { spec, why, dropped_tier, adjustment: Adjustment::None }
+    }
 }
 
 /// Choose the model for this turn. Updates only the hold counter; call
@@ -235,7 +292,15 @@ struct Choice {
 pub fn decide(state: &mut RoutingState, input: &RouteInput) -> Result<RouteDecision, NoRoute> {
     let (task, source) = effective_task(input.signals);
     let very_hard = input.signals.is_some_and(|s| s.very_hard_p >= TOP_THRESHOLD);
-    let chain = chain_with(task, very_hard, input.overrides);
+    let chain = match input.minimum_tier {
+        Some(floor) if input.overrides.get(task).is_none() => {
+            let pool: Vec<_> = models().iter().filter(|m| m.routed && !m.very_hard_only && m.tier >= floor).collect();
+            let mut ranked = jev_catalog::domain::evidence::rank(&pool, jev_catalog::domain::evidence::Basis::Task(task), jev_catalog::domain::evidence::Unmeasured::ByTier);
+            ranked.sort_by_key(|m| (m.tier, state.current.as_ref().is_none_or(|(p, _)| *p != m.provider)));
+            ranked
+        }
+        floor => chain_with(task, very_hard, input.overrides).into_iter().filter(|m| floor.is_none_or(|floor| m.tier >= floor)).collect(),
+    };
     let choice = match input.pin {
         Pin::Auto => auto_choice(state, input, task, source, &chain)?,
         Pin::Provider(p) => {
@@ -255,7 +320,17 @@ pub fn decide(state: &mut RoutingState, input: &RouteInput) -> Result<RouteDecis
         choice.spec.id,
         choice.why
     );
-    Ok(RouteDecision { spec: choice.spec, task, reason, switched_provider, dropped_tier: choice.dropped_tier })
+    Ok(RouteDecision {
+        spec: choice.spec,
+        task,
+        reason,
+        switched_provider,
+        dropped_tier: choice.dropped_tier,
+        adjustment: choice.adjustment,
+        judged: source != task::TaskSource::NoSignals,
+        very_hard,
+        follow_up: task == TaskType::Unclear && input.signals.is_some_and(switch_gate::continues),
+    })
 }
 
 /// Remember the model the turn really ran on. A different model starts a fresh cache,

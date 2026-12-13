@@ -1280,6 +1280,7 @@ dependencies = [
 name = "jev-turn"
 version = "1.51.1"
 dependencies = [
+ "anyhow",
  "jev-approval",
  "jev-backend",
  "jev-catalog",

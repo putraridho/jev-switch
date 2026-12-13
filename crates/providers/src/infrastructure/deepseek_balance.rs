@@ -1,6 +1,7 @@
 //! DeepSeek account balances, kept separate from UI so callers can choose when to fetch them.
 
 use serde::Deserialize;
+use crate::domain::credit::Credit;
 use std::time::Duration;
 
 #[derive(Deserialize)]
@@ -51,6 +52,12 @@ pub fn format_balance(b: &Balance) -> String {
     };
     let unavailable = if b.available { "" } else { " (unavailable)" };
     format!("{amount} left{unavailable}")
+}
+
+/// Routing requires the service to allow calls and a positive balance in the selected
+/// currency. A zero or negative displayed balance never qualifies as spendable.
+pub fn credit_of(b: &Balance) -> Credit {
+    Credit { text: format_balance(b), spendable: b.available && b.total > 0.0 }
 }
 
 /// Fetch the account balance with a short timeout so a credit indicator cannot stall a turn.
@@ -119,6 +126,15 @@ mod tests {
             None
         );
         assert_eq!(parse_balance("{broken"), None);
+    }
+
+    #[test]
+    fn an_account_can_pay_exactly_when_the_service_says_so() {
+        let balance = |total: f64, available: bool| Balance { currency: "USD".into(), total, available };
+        assert_eq!(credit_of(&balance(4.2, true)), Credit { text: "$4.20 left".into(), spendable: true });
+        assert_eq!(credit_of(&balance(-0.12, false)), Credit { text: "$-0.12 left (unavailable)".into(), spendable: false });
+        assert!(!credit_of(&balance(0.0, true)).spendable);
+        assert!(!credit_of(&balance(-0.12, true)).spendable);
     }
 
     #[test]

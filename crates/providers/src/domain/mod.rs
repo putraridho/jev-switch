@@ -1,5 +1,7 @@
 pub mod breaker;
 pub mod availability;
+pub mod credit;
+pub mod plan_headroom;
 pub mod funding;
 pub mod handshake;
 pub mod login_hints;

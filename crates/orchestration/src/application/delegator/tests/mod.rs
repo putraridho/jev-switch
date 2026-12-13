@@ -68,6 +68,9 @@ type Modes = Arc<Mutex<Vec<Mode>>>;
 
 const OK: &str = "printf 'TOOL:Edit a.rs\\nFIN:did the piece\\n'";
 const QUOTA: &str = "printf 'FAIL:usage limit reached|1794853451\\n'";
+const CRASH: &str = "printf 'FAIL:segmentation fault\\n'";
+const NO_CREDIT: &str = "printf 'FAIL:Internal error: turn failed: Insufficient Balance (request_id: 4ac931a4)\\n'";
+const NO_KEY: &str = "printf 'FAIL:API key required\\n'";
 
 /// Directories made and removed, and what `apply` was given; no git involved.
 #[derive(Default)]

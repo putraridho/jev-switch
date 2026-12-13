@@ -30,6 +30,7 @@ use crate::application::ports::ProviderHost;
 use crate::domain::window_book::WindowBook;
 use crate::domain::availability::Availability;
 use crate::domain::breaker::Breakers;
+use crate::domain::credit::CreditReading;
 use crate::domain::funding::Fundings;
 use crate::domain::readiness::{Readiness, ReadinessKey};
 use crate::domain::reset_time::cooldowns::Cooldowns;
@@ -59,9 +60,10 @@ pub struct Runtime {
     pub plan: HashMap<ProviderId, PlanUsage>,
     /// Where `plan` is saved after every new reading; `None` in tests and without a state dir.
     plan_path: Option<PathBuf>,
-    /// DeepSeek's remaining account balance, already formatted for display, filled in by a background fetch (it is pay per
-    /// token, so a balance is what "credit left" means there, not a plan percentage).
-    balance: std::sync::Arc<Mutex<Option<String>>>,
+    /// DeepSeek's remaining account balance and when it was read, filled in by a background
+    /// fetch (it is pay per token, so a balance is what "credit left" means there, not a plan
+    /// percentage). An account that cannot pay is left out of routing (see [`plan`]).
+    balance: std::sync::Arc<Mutex<Option<CreditReading>>>,
     /// Gemini's quota, filled in by a background fetch (see [`plan`]).
     gemini_plan: plan::GeminiPlanSlot,
     /// Providers that failed in a way another provider can cover and that is not a usage

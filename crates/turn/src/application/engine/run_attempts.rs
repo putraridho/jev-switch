@@ -108,7 +108,11 @@ impl Engine {
                 let shown = text.lines().next().unwrap_or_default();
                 ui.note(&format!("not passed on to {provider} (your privacy rules), so this model does not have what you added during the turn: {shown}"));
             }
-            let mut attempt = self.run_attempt(chosen, &with_steered(prompt, &allowed), ui, cancel).await;
+            let retry_floor = self.quality.retry_floor;
+            let may_escalate = self.quality_retry(&chosen, &judged, signals.as_ref(), prompt, &excluded, attempts).is_some();
+            self.quality.retry_floor = retry_floor;
+            self.quality.answer_checked = false;
+            let mut attempt = self.run_attempt(chosen, &with_steered(prompt, &allowed), ui, cancel, may_escalate).await;
             if let (Some(by), false) = (attempt.blocked, attempt.cancelled) {
                 let reroute = self.reroute_target(ChooseInput {
                     judged: &judged,
@@ -161,8 +165,37 @@ impl Engine {
                 let report = self.cancelled_report(&with_steered(prompt, &steered), Some(&attempt), attempts, ui);
                 return TurnReport { tool_calls, ..report };
             }
+            if attempt.thrashing {
+                if let Some(chosen) = self.quality_retry(&attempt.chosen, &judged, signals.as_ref(), prompt, &excluded, attempts) {
+                    let error = attempt.result.as_ref().unwrap_err();
+                    self.record_failed(prompt, &attempt, error);
+                    self.quality.told = Some(format!("[quality retry] Continue the original request from the partial working tree. The preceding model repeatedly failed. Inspect the changes and avoid repeating its failed approach.\n{}", error.message));
+                    ui.note(&format!("[route] repeated failed edits/checks; continuing once on {} {}", chosen.spec.provider, chosen.spec.id));
+                    next = Some(chosen);
+                    continue;
+                }
+            }
             let err = match attempt.result.clone() {
                 Ok(out) => {
+                    let checked = self.check_answer(&attempt, before, ui, cancel).await;
+                    if matches!(checked.verification, Some(crate::domain::verification::Verification::Failed { .. })) && !cancel.is_cancelled() && !attempt.tool_denied {
+                        if let Some(chosen) = self.quality_retry(&attempt.chosen, &judged, signals.as_ref(), prompt, &excluded, attempts) {
+                            let failure = self.quality.pending_failure.take().unwrap_or_default();
+                            self.quality.told = Some(failure.clone());
+                            ui.note(&format!("[verify] retrying once on {} {} after the failed check", chosen.spec.provider, chosen.spec.id));
+                            if let Some(id) = out.session_id.clone() {
+                                self.sessions.set_session_id(attempt.chosen.spec.provider, id);
+                            }
+                            self.record_failed(prompt, &attempt, &jev_backend::TurnError::new(ErrorKind::Other, &failure));
+                            self.quality.rejected_attempts.push(jev_shared::domain::acceptance::RejectedAttempt {
+                                model: format!("{} · {}", attempt.chosen.spec.provider, attempt.chosen.spec.id),
+                                task: self.quality.task.clone(),
+                                spent_tokens: crate::domain::outcomes::spent_tokens(&out.usage),
+                            });
+                            next = Some(chosen);
+                            continue;
+                        }
+                    }
                     if !attempt.background_noticed {
                         let running = jev_shared::domain::background::spawned(&attempt.tools) + attempt.background_results;
                         if let Some(notice) = jev_shared::domain::background::notice(running, jev_shared::domain::background::promises_update(&out.text)) {
@@ -170,7 +203,7 @@ impl Engine {
                         }
                     }
                     let report = self.finish(&with_steered(prompt, &steered), attempt, out, attempts);
-                    return TurnReport { tool_calls, ..report };
+                    return TurnReport { tool_calls, changes: checked.changes, verification: checked.verification, ..report };
                 }
                 Err(err) => err,
             };

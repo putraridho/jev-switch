@@ -9,6 +9,7 @@
 use std::time::Instant;
 
 use crate::app::screen_state::App;
+use crate::views::screen_selection::Pane;
 use crate::views::team;
 use crate::render::look::{dots, meter, section, Look, Role};
 use crate::render::width::pad_to_width;
@@ -70,7 +71,19 @@ pub(super) fn beside(chat: Vec<String>, panel: &[String], cw: usize, lk: &Look) 
 pub(super) fn folding(chat: Vec<String>, panel: &[String], shown: usize, w: usize, lk: &Look) -> Vec<String> {
     let shown = shown.min(w.saturating_sub(GAP));
     let panel: Vec<String> = panel.iter().map(|r| truncate_to_width(r, shown)).collect();
-    beside(chat, &panel, w - shown - GAP, lk)
+    beside(chat, &panel, folding_chat_width(shown, w), lk)
+}
+
+/// The columns the chat keeps while `shown` columns of the panel show in a `w` column screen.
+pub(super) fn folding_chat_width(shown: usize, w: usize) -> usize {
+    w - shown.min(w.saturating_sub(GAP)) - GAP
+}
+
+/// The two panes of `height` rows from row `top` that [`beside`] lays out: the chat in its
+/// first `cw` columns, and the panel after the rule.
+pub(super) fn panes(top: usize, height: usize, cw: usize) -> [Pane; 2] {
+    let bottom = top + height;
+    [Pane { top, bottom, left: 0, right: cw }, Pane { top, bottom, left: cw + GAP, right: usize::MAX }]
 }
 
 /// The panel's rows, each at most [`PANEL`] columns and at most `height` of them. When the

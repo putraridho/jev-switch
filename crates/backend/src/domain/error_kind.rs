@@ -11,6 +11,10 @@ pub enum ErrorKind {
     NotEntitled,
     /// Not logged in, or the login or key expired.
     Auth,
+    /// The account has no credit left to pay for the request (DeepSeek's "Insufficient
+    /// Balance", an HTTP 402). Every model of that provider fails the same way until the
+    /// account is topped up, so a turn fails over and the provider is held.
+    OutOfCredit,
     /// The CLI finished with an empty answer.
     Empty,
     /// No output for the whole idle timeout.
@@ -43,4 +47,14 @@ pub enum ErrorKind {
     Blocked(BlockedBy),
     /// Anything no rule recognises. A turn still moves on to another model.
     Other,
+}
+
+impl ErrorKind {
+    /// Whether the failure says the provider could not serve the request at all (no login,
+    /// no credit, a limit, a model the plan lacks, a retired CLI, a refused folder) rather
+    /// than that the work went wrong. Such a failure costs no retry: the provider or model
+    /// is left out and the next one is tried.
+    pub fn unavailable(&self) -> bool {
+        matches!(self, Self::Quota { .. } | Self::NotEntitled | Self::Auth | Self::OutOfCredit | Self::UnusableHere | Self::Unsupported)
+    }
 }

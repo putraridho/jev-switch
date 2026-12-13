@@ -71,6 +71,11 @@ fn runs<'a>(line: &'a str, check: &str, dir: &Path) -> Option<&'a str> {
     (words.iter().all(|word| plain(word)) && covers(check, words)).then_some(command.trim())
 }
 
+/// Whether a plain shell tool line runs one of the known project checks.
+pub fn is_project_check(line: &str) -> bool {
+    COVERS.iter().any(|check| runs(line, check.check, Path::new(".")).is_some())
+}
+
 /// A word with nothing the shell would read as more than text.
 fn plain(word: &str) -> bool {
     !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | '=' | ':' | '+' | '@' | '%' | ','))

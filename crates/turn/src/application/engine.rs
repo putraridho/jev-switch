@@ -47,6 +47,7 @@ mod run_attempt;
 mod run_attempts;
 mod run_turn;
 mod quality;
+mod quality_retry;
 mod session_commands;
 #[cfg(test)]
 mod tests;
@@ -163,6 +164,8 @@ pub struct Engine {
     mode: Mode,
     /// `/effort`: the reasoning effort passed to CLIs that have the control.
     effort: EffortSetting,
+    /// The level the last attempt ran at, which a plain follow-up keeps under `/effort auto`.
+    last_effort: Option<jev_backend::Effort>,
     /// `/persistent`: Codex's persistent mode for this session, or `None` to keep what the
     /// backend starts with (`CODEX_PERSISTENT`).
     persistent: Option<bool>,

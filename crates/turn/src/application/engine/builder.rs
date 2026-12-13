@@ -92,6 +92,7 @@ impl Engine {
             session_rev: None,
             mode: Mode::default(),
             effort: EffortSetting::default(),
+            last_effort: None,
             persistent: None,
             allowed_tools,
             quality: super::quality::QualityState::default(),

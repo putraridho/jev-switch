@@ -15,7 +15,7 @@ use super::probe_host::{home, home_path_exists, installed_for_real, probe_comman
 use super::probe_wire::{codex_plan_from_auth, parse_agy_acp_models, parse_claude_login, parse_grok_models};
 use crate::domain::availability::deepseek::decide_deepseek;
 use crate::domain::availability::gemini::{decide_gemini, GeminiFacts};
-use crate::domain::availability::grok::{decide_grok, GrokFacts};
+use crate::domain::availability::grok::{decide_grok, with_listing, GrokFacts, GrokListing};
 use crate::domain::availability::{Availability, State};
 use jev_shared::application::host::Host;
 use jev_shared::infrastructure::env_file as envfile;
@@ -91,24 +91,25 @@ async fn probe_gemini() -> Availability {
 }
 
 async fn probe_grok() -> Availability {
-    let mut avail = decide_grok(GrokFacts {
+    let api_key = !grok::auth_env(&envfile::lookup).is_empty();
+    let found = decide_grok(GrokFacts {
         real_binary: installed_for_real("grok"),
-        home_dir: home().is_some_and(|h| grok::session_dir_exists(&h)),
-        api_key: !grok::auth_env(&envfile::lookup).is_empty(),
+        home_dir: grok::key_home::real_home(&envfile::lookup, home().as_deref()).is_some_and(|p| p.join("auth.json").is_file()),
+        api_key,
     });
-    if avail.state == State::Ready && !cfg!(test) {
-        let env = grok::key_home::with_key_home(grok::auth_env(&envfile::lookup), &envfile::lookup);
-        avail.models = probe_grok_models(&env).await;
+    if found.state != State::Ready || cfg!(test) {
+        return found;
     }
-    avail
+    let env = grok::key_home::with_key_home(grok::auth_env(&envfile::lookup), &envfile::lookup);
+    with_listing(found, api_key, probe_grok_models(&env).await)
 }
 
-async fn probe_grok_models(env: &[(String, String)]) -> Option<Vec<String>> {
+async fn probe_grok_models(env: &[(String, String)]) -> GrokListing {
     let mut cmd = probe_command("grok", &["models"]);
     cmd.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    let out = tokio::time::timeout(std::time::Duration::from_secs(3), cmd.output()).await.ok()?.ok()?;
+    let Ok(Ok(out)) = tokio::time::timeout(std::time::Duration::from_secs(3), cmd.output()).await else { return GrokListing::NoAnswer };
     let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    parse_grok_models(&text)
+    parse_grok_models(&text).map_or(GrokListing::Unlisted, GrokListing::Listed)
 }
 
 async fn probe_agy_models(env: &[(String, String)]) -> Option<Vec<String>> {
@@ -249,8 +250,8 @@ impl ProviderHost for SystemProbes {
         })
     }
 
-    fn fetch_credit(&self, key: String) -> BoxFuture<Option<String>> {
-        Box::pin(async move { super::deepseek_balance::fetch_deepseek_balance(&key).await.as_ref().map(super::deepseek_balance::format_balance) })
+    fn fetch_credit(&self, key: String) -> BoxFuture<Option<crate::domain::credit::Credit>> {
+        Box::pin(async move { super::deepseek_balance::fetch_deepseek_balance(&key).await.as_ref().map(super::deepseek_balance::credit_of) })
     }
 
     fn env(&self, name: &str) -> Option<String> {

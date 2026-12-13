@@ -65,13 +65,51 @@ async fn quota_retries_once_on_a_different_provider_and_cools_the_first_down() {
 
 #[tokio::test]
 async fn a_second_failure_ends_the_delegation_instead_of_looping() {
-    let r = rig(&[Claude, Codex], TaskType::Feature);
-    r.scripts.lock().unwrap().insert(Claude, QUOTA);
-    r.scripts.lock().unwrap().insert(Codex, QUOTA);
+    let r = rig(&[Claude, Codex, Gemini], TaskType::Feature);
+    for p in [Claude, Codex, Gemini] {
+        r.scripts.lock().unwrap().insert(p, CRASH);
+    }
     let res = r.d.delegate(brief("add a retry")).await;
     assert!(!res.ok);
     assert_eq!(r.started.lock().unwrap().len(), 2, "one retry, no more");
     assert!(res.error.unwrap().contains("failed"));
+}
+
+#[tokio::test]
+async fn providers_that_cannot_run_cost_no_retry_and_are_never_picked_again() {
+    let r = rig(&[DeepSeek, Grok, Claude], TaskType::SimpleEdit);
+    r.scripts.lock().unwrap().insert(DeepSeek, NO_CREDIT);
+    r.scripts.lock().unwrap().insert(Grok, NO_KEY);
+    lock(&r.d.runtime).allow.credits = true;
+    lock(&r.d.runtime).note_plan(Claude, jev_backend::PlanUsage::single("5h", 0.6, None));
+    let res = r.d.delegate(brief("rename a variable")).await;
+    assert!(res.ok, "{:?} after {:?}", res.error, res.retries);
+    assert_eq!(res.provider, Some(Claude));
+    let first: Vec<ProviderId> = r.started.lock().unwrap().iter().map(|s| s.0).collect();
+    assert_eq!(first.iter().filter(|p| **p == DeepSeek).count(), 1, "{first:?}");
+    assert_eq!(first.iter().filter(|p| **p == Grok).count(), 1, "{first:?}");
+    assert_eq!(res.retries.len(), 2, "each provider that could not run is named: {:?}", res.retries);
+    assert!(res.retries.iter().any(|n| n.contains("deepseek has no credit left")), "{:?}", res.retries);
+    assert!(res.retries.iter().any(|n| n.contains("grok") && n.contains("log")), "{:?}", res.retries);
+
+    let again = r.d.delegate(brief("rename another variable")).await;
+    assert!(again.ok, "{:?}", again.error);
+    assert!(again.retries.is_empty(), "nothing is sent to a provider already known not to run: {:?}", again.retries);
+    let all: Vec<ProviderId> = r.started.lock().unwrap().iter().map(|s| s.0).collect();
+    assert_eq!(all.len(), first.len() + 1, "{all:?}");
+    assert_eq!(all.last(), Some(&Claude));
+}
+
+#[tokio::test]
+async fn when_no_provider_can_run_the_failure_names_each_one() {
+    let r = rig(&[DeepSeek, Grok], TaskType::SimpleEdit);
+    r.scripts.lock().unwrap().insert(DeepSeek, NO_CREDIT);
+    r.scripts.lock().unwrap().insert(Grok, NO_KEY);
+    lock(&r.d.runtime).allow.credits = true;
+    let res = r.d.delegate(brief("rename a variable")).await;
+    assert!(!res.ok);
+    assert_eq!(r.started.lock().unwrap().len(), 2, "each provider once: {:?}", r.started.lock().unwrap());
+    assert_eq!(res.retries.len(), 2, "{:?}", res.retries);
 }
 
 #[tokio::test]

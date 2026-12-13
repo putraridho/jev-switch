@@ -92,6 +92,7 @@ pub fn disabled(setting: Option<&str>) -> bool {
 /// and is never hashed.
 pub fn fingerprint(lookup: &dyn Fn(&str) -> Option<String>) -> u64 {
     let mut h = DefaultHasher::new();
+    "provider-readiness-v2".hash(&mut h);
     for name in FINGERPRINT_VARS {
         name.hash(&mut h);
         lookup(name).hash(&mut h);

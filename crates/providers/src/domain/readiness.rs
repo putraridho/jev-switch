@@ -111,6 +111,7 @@ pub fn classify(kind: &ErrorKind) -> Option<FailureClass> {
     let (rung, policy, scope) = match kind {
         ErrorKind::Auth => (Rung::Authenticated, RetryPolicy::UntilChanged, Scope::Provider),
         ErrorKind::NotEntitled => (Rung::Entitled, RetryPolicy::UntilChanged, Scope::Model),
+        ErrorKind::OutOfCredit => (Rung::Entitled, RetryPolicy::UntilChanged, Scope::Provider),
         ErrorKind::Unsupported => (Rung::ProtocolCompatible, RetryPolicy::UntilChanged, Scope::Provider),
         ErrorKind::UnusableHere => (Rung::ValidatedForProject, RetryPolicy::UntilChanged, Scope::Provider),
         ErrorKind::Empty | ErrorKind::Stalled => (Rung::ProtocolCompatible, RetryPolicy::Breaker, Scope::Provider),
@@ -360,7 +361,7 @@ pub fn fix_steps(provider: ProviderId, rung: Rung) -> Vec<String> {
     match rung {
         Rung::Installed => vec![install_hint(provider).to_string()],
         Rung::Authenticated => vec![format!("Log in: {}", login_instruction(provider)), "Then /providers refresh".to_string()],
-        Rung::Entitled => vec!["Pick a model your plan includes, or upgrade the plan".to_string()],
+        Rung::Entitled => vec!["Pick a model your plan includes, upgrade the plan, or top up the account's credit".to_string(), "Then /providers refresh".to_string()],
         Rung::ProtocolCompatible => {
             vec!["Update the CLI (or replace it, as for Gemini: use Antigravity `agy`)".to_string(), "Then /providers probe checks it again".to_string()]
         }

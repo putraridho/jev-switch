@@ -14,9 +14,14 @@ use crate::domain::worker_prompt::worker_prompt;
 
 use super::{lock, Delegator};
 
-/// A failed worker is retried on the next worker pick (another model, see
+/// A worker whose work failed is retried on the next worker pick (another model, see
 /// [`jev_providers::application::provider_registry::Runtime::react`]) up to this many attempts in
 /// all (so: once more); after that the planner, which sees the failure, decides what follows.
+///
+/// A provider that could not serve at all (no login, no key, no credit, a limit: see
+/// [`jev_backend::ErrorKind::unavailable`]) is not an attempt at the work: it is left out and
+/// the next model is tried without using up this allowance. That still ends, because every
+/// such failure removes at least the failed model from what may be picked.
 pub const MAX_WORKER_ATTEMPTS: u32 = 2;
 
 /// Jev's judgment of a brief, as the signals a worker pick reads.
@@ -46,7 +51,9 @@ impl Delegator {
         let jev = want.map_or(Value::Null, |w| w.signals.to_json());
         let mut retries: Vec<String> = Vec::new();
         let mut part = Part::first(req.part.as_deref(), &req.brief);
-        for attempt in 1..=MAX_WORKER_ATTEMPTS {
+        let mut counted = 0;
+        for attempt in 1.. {
+            counted += 1;
             match self.attempt(&req, &signals, &jev, &excluded, attempt, &part).await {
                 Ok(finished) => {
                     if let Some(p) = finished.answered_by() {
@@ -58,14 +65,17 @@ impl Delegator {
                 Err(AttemptOutcome::Refused { spec, why }) => {
                     excluded.insert((spec.provider, spec.id.to_string()));
                     retries.push(format!("{} {} was not started: {why}", spec.provider, spec.id));
-                    if attempt == MAX_WORKER_ATTEMPTS {
+                    if counted >= MAX_WORKER_ATTEMPTS {
                         return Finished::done(DelegateResult::failed(format!("not delegated: {why}"), retries));
                     }
                 }
                 Err(AttemptOutcome::Failed(f)) => {
                     let react = lock(&self.runtime).react(f.spec.provider, f.spec.id, &f.err, &mut excluded, (self.now)());
+                    if f.err.kind.unavailable() {
+                        counted -= 1;
+                    }
                     match react {
-                        Some(note) if attempt < MAX_WORKER_ATTEMPTS => {
+                        Some(note) if counted < MAX_WORKER_ATTEMPTS => {
                             retries.push(note);
                             let limit = matches!(f.err.kind, jev_backend::ErrorKind::Quota { .. });
                             part = part.retry(TakeOver { worker_id: f.id.clone(), provider: f.spec.provider.to_string(), limit });

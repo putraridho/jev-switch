@@ -53,6 +53,16 @@ impl Engine {
                 Judged::Legacy(CodeWant { tier, confident: false, reason: "jev not asked (privacy policy)".into(), signals: Value::Null.into() })
             };
         }
+        let cascade_off = jev_shared::domain::switch::switched_off(self.host.env("JEV_CASCADE").as_deref());
+        if self.router.jev_configured() && !cascade_off && self.images.is_empty()
+            && jev_judgment::domain::cascade::settled_locally(prompt, self.previous.is_some() || self.sessions.turns() > 0)
+        {
+            return if self.enabled {
+                Judged::Providers(None)
+            } else {
+                Judged::Legacy(CodeWant { tier: self.sticky.tier.unwrap_or(1), confident: false, reason: "short follow-up, same model (Jev not asked)".into(), signals: Value::Null.into() })
+            };
+        }
         let blank = |text: &str| crate::domain::privacy::outgoing::prepare(&self.guards.privacy, text).prompt;
         let (prompt, recent) = (blank(prompt), blank(&recent_raw));
         let previous_pair = self.previous.as_ref().map(|(p, r)| (blank(p), blank(r)));
@@ -91,13 +101,23 @@ impl Engine {
         self.turn_asked_ms.get_or_insert_with(|| (self.now)());
         self.turn_activity = TurnActivity::default();
         self.quality.begin_turn();
+        if judged.signals(prompt).is_some_and(|s| s.source == jev_routing::domain::decide::SignalSource::Jev && s.correction_p.is_some_and(|p| p >= 0.8))
+            && self.previous.is_some() && self.quality.prior.is_some()
+        {
+            self.quality.corrected = true;
+            let past = self.quality.past.get_mut();
+            past.outcomes.reject_correction(&self.dir.display().to_string());
+            past.records = past.outcomes.records();
+        }
         self.tell_check_context();
         let mut report = self.run_attempts(prompt, judged, ui, cancel, &mut before).await;
         self.end_check_context(report.attempts > 0);
         if report.attempts > 0 {
-            report.changes = self.changes_since(before, self.turn_activity.clone(), cancel, report.status != TurnStatus::Cancelled).await;
-            let verify_ms = self.verify_report(&mut report, ui, cancel).await;
-            self.grade(&mut report, verify_ms);
+            if report.status != TurnStatus::Answered || !self.quality.answer_checked {
+                report.changes = self.changes_since(before, self.turn_activity.clone(), cancel, report.status != TurnStatus::Cancelled).await;
+                self.quality.verify_ms += self.verify_report(&mut report, ui, cancel).await;
+            }
+            self.grade(&mut report, self.quality.verify_ms);
             self.last_changes = report.changes.clone();
             if let Some(changes) = report.changes.clone() {
                 self.checkpoints.push(Checkpoint { turn: logged_from, changes });
@@ -120,7 +140,7 @@ impl Engine {
 
     /// What differs from the `before` snapshot now; `None` if there is no `before`, git
     /// fails, or nothing changed.
-    async fn changes_since(&self, before: Option<Snapshot>, activity: TurnActivity, cancel: &Cancel, honor_cancel: bool) -> Option<ChangeSummary> {
+    pub(super) async fn changes_since(&self, before: Option<Snapshot>, activity: TurnActivity, cancel: &Cancel, honor_cancel: bool) -> Option<ChangeSummary> {
         let before = before?;
         let after = self.snapshot_tree(cancel, honor_cancel).await?;
         let summary = summarize_until(self.working_tree.clone()?, self.dir.clone(), before, after, activity, stop_signal(cancel, honor_cancel)).await?;

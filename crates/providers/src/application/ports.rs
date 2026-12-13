@@ -14,6 +14,7 @@ use std::pin::Pin;
 use jev_backend::{PlanUsage, ProviderId};
 use crate::domain::availability::Availability;
 use crate::domain::breaker::Breakers;
+use crate::domain::credit::Credit;
 use crate::domain::funding::Fundings;
 use crate::domain::handshake::Handshake;
 use crate::domain::readiness::{Readiness, ReadinessKey};
@@ -69,8 +70,8 @@ pub trait ProviderHost: ReadinessHost {
     fn fetch_gemini_plan(&self) -> BoxFuture<Option<PlanUsage>> {
         Box::pin(std::future::ready(None))
     }
-    /// DeepSeek's remaining balance for display (`$12.34 left`); `None` on any failure.
-    fn fetch_credit(&self, key: String) -> BoxFuture<Option<String>>;
+    /// DeepSeek's remaining balance and whether the account can still pay; `None` on any failure.
+    fn fetch_credit(&self, key: String) -> BoxFuture<Option<Credit>>;
     /// A setting (`JEV_ALLOW_CREDITS`, `DEEPSEEK_API_KEY`): the environment first, then the key file.
     fn env(&self, name: &str) -> Option<String>;
     /// Unix time in milliseconds.

@@ -10,6 +10,7 @@ pub mod provider_id;
 pub mod redact;
 pub mod secrets;
 pub mod sha256;
+pub mod switch;
 pub mod text;
 pub mod token_usage;
 pub mod utc;

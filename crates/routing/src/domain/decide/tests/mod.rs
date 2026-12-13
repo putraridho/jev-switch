@@ -8,6 +8,7 @@ use super::switch_gate::SHORT_FOLLOW_UP_WORDS;
 use jev_shared::ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
 
 mod evidence;
+mod evidence_rules;
 mod holding;
 mod pins;
 mod properties;
@@ -60,6 +61,9 @@ pub(super) struct Fixture {
     pub(super) now_ms: u64,
     pub(super) records: Option<crate::domain::track_record::TrackRecords>,
     pub(super) video: bool,
+    pub(super) setback: Option<Setback>,
+    pub(super) defer_upgrades: bool,
+    pub(super) spare_plan: Option<ProviderId>,
 }
 
 impl Fixture {
@@ -75,6 +79,9 @@ impl Fixture {
             now_ms: 0,
             records: None,
             video: false,
+            setback: None,
+            defer_upgrades: true,
+            spare_plan: None,
         }
     }
 
@@ -96,9 +103,13 @@ impl Fixture {
                 overrides: &self.overrides,
                 context_tokens: self.context_tokens,
                 plan_utilization: &util,
+                expiring_headroom: &|p| self.spare_plan == Some(p),
                 now_ms: self.now_ms,
                 records: self.records.as_ref(),
                 video: self.video,
+                setback: self.setback,
+                defer_upgrades: self.defer_upgrades,
+                minimum_tier: None,
             },
         )
     }

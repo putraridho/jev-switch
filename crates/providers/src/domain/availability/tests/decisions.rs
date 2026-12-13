@@ -106,3 +106,22 @@ fn grok_decisions() {
     assert_eq!((k.state, k.verified), (State::Ready, false));
     assert!(k.detail.contains("XAI_API_KEY"), "{}", k.detail);
 }
+
+#[test]
+fn a_grok_login_resting_on_its_folder_alone_needs_a_model_listing() {
+    use crate::domain::availability::grok::{with_listing, GrokListing};
+    let by_folder = || decide_grok(GrokFacts { real_binary: true, home_dir: true, ..Default::default() });
+    let by_key = || decide_grok(GrokFacts { real_binary: true, api_key: true, ..Default::default() });
+
+    let listed = with_listing(by_folder(), false, GrokListing::Listed(vec!["grok-4.7".into()]));
+    assert_eq!((listed.state, listed.models), (State::Ready, Some(vec!["grok-4.7".to_string()])));
+
+    let unlisted = with_listing(by_folder(), false, GrokListing::Unlisted);
+    assert_eq!(unlisted.state, State::NotLoggedIn, "it ran and named no model: not a signed-in Grok CLI");
+    assert!(unlisted.detail.contains("XAI_API_KEY"), "{}", unlisted.detail);
+
+    assert_eq!(with_listing(by_folder(), false, GrokListing::NoAnswer).state, State::Unknown, "unverified providers stay out");
+    assert_eq!(with_listing(by_key(), true, GrokListing::Unlisted).state, State::Unknown, "a key does not prove CLI compatibility");
+    let missing = decide_grok(GrokFacts::default());
+    assert_eq!(with_listing(missing.clone(), false, GrokListing::Unlisted), missing, "only a Ready answer is revised");
+}

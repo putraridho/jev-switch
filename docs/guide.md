@@ -892,8 +892,27 @@ summary had to leave things out, the missed turns are also written whole to
 privacy rules would keep the text from that provider) and the catch-up names the file, so the
 model can read the exact earlier replies instead of a shortened one. Switching
 costs a cold session, so the router changes provider only for a confident new task,
-likely correction, or security work; within a provider an upgrade is immediate and a
-downgrade is held for a few turns (the prompt cache).
+likely correction, or security work. With at least 100k warm cached tokens, a non-security
+upgrade judged by Jev can wait while the current everyday model tries high effort; a failed
+check or correction ends the wait. Very hard work upgrades immediately. `JEV_UPGRADE_WAITS=off`
+disables this experiment, as does an explicit low, medium or provider-default effort setting.
+Downgrades weigh the rebuild against the holding premium for the measured Opus/Sonnet pair,
+with the existing bounded hold for other pairs. Saved subscription quota below 50% usage can
+raise an everyday route near reset (30 minutes for 5h, 12 hours for weekly), only when every
+reported window stays below 80% and has a known future reset. API keys and custom endpoints
+receive no quota boost. Pins and user chains stay authoritative.
+
+New sessions use `/effort auto`. Simple edits, docs and current-information tasks use low;
+features, frontend work and explanations use medium; hard debugging, reviews, security and
+very hard work use high. A plain continuation keeps the preceding effort, and a quality retry
+raises it. `/effort default` passes no setting to the CLI; fixed levels keep your choice.
+
+The local fallback combines an offline hashed n-gram classifier with conservative structural
+rules. Confident predictions can correct non-light routing, but do not expand light routing
+without supporting evidence. Plain continuations and sufficiently confident simple edits
+skip Jev (`JEV_CASCADE=off` asks every time). Corrections, questions, images and security cues
+still go through Jev. [Evaluation and retraining](routing-evaluation.md) records the split,
+agreement measurements and remaining quality limits.
 
 #### Context windows and prompt caches are per backend
 
@@ -1132,10 +1151,11 @@ measured evidence for video` when nothing measured the models you can use.
 what you set is kept for the next `jev-code`, like `/mode` and `/provider`; `JEV_ORCHESTRATE=on|off`
 is the start-up default when nothing was set, and a one-shot `-p` stays off unless it says on). A request that Jev scores multi-part (`multi_part` at 0.60 or above;
 `JEV_ORCH_TRIGGER_P` changes it, and the gateway's own `ORCH_TRIGGER_P` stays 0.70) runs on a
-PLANNER. The planner is always a Top-tier model: the turn's own model when routing chose a Top one,
-else the best Top model the providers that can take the tool offer (a `/model` pin to one model is
-never overridden). `JEV_ORCH_REQUIRE_TOP=on` restores the older rule that only turns normal routing
-already sent to a Top model are orchestrated. The planner gets a
+PLANNER, but only when normal routing already sent the turn to a Top-tier model: that model is the
+planner. A planner plus workers cost several times one everyday model on a small task and less than
+a top model working alone on a hard one, so a multi-part request on an everyday route stays with
+one model. `JEV_ORCH_REQUIRE_TOP=off` plans such a request on the best Top model the providers that
+can take the tool offer instead (a `/model` pin to one model is never overridden). The planner gets a
 `delegate` tool (an MCP server, `delegate_mcp`). The planner hands independent pieces to
 cheaper WORKERS. `delegate` returns a task id at once and the worker runs in the background,
 so the planner keeps working; `wait` (optional `task_ids`, `timeout_seconds`; `0` only checks)
@@ -1270,8 +1290,15 @@ text.
 - Experimental `JEV_VERIFY_REUSE=on` can reuse a check reported by the model. It is off by
   default: tool calls and results are not reliably correlated, so concurrent or background
   tools can lead to an incorrect pass.
-- A failed check is shown, counted in `/scoreboard`, and put in front of your next prompt as
-  "[verification failed] ...", once, so the next model starts from what broke.
+- A failed check is shown and counted in `/scoreboard`. In automatic routing it triggers one
+  retry at the next eligible tier within the same user turn, carrying the failed check and
+  partial working tree forward. No stronger eligible model, a pin, plan mode, cancellation,
+  or a failover cap prevents the retry. A remaining failure goes in front of your next prompt
+  as "[verification failed] ...". Three unambiguously attributed failed edits or project
+  checks can also trigger one stronger attempt while a turn runs; failed searches do not.
+- A confident Jev correction (`correction_p >= 0.8`) rejects the preceding answered turn,
+  including one that changed no files. Silence or an ordinary continuation never accepts an
+  unchecked answer. The correction and failed-check retry outcomes survive in the audit log.
 - The audit log records, per turn, the task type, the acceptance, how long the check took,
   retries (failovers), rework (the same files edited again right after a failed check or an
   undo) and the tokens spent over all attempts (cache hits left out). Older lines read as
@@ -1284,8 +1311,11 @@ text.
   that task type, they swap places by accepted-rate (the lower end of the interval, in bands of
   10 points) and then by tokens per accepted turn. The evidence-ranked chains stay the cold
   start: with no data nothing changes. It never overrides a `/model` pin, your own `JEV_CHAINS`, the
-  security rule, privacy, budget or availability, never moves a model past one of another tier,
-  and leaves security work alone. The `[route]` line says "preferred on accepted work so far"
+  security rule, privacy, budget or availability, and leaves security work alone. Cross-tier
+  standing requires at least 10 verified turns per model for that task, at least 80% accepted
+  on the lower model, comparable acceptance rates and no current setback. It applies within
+  one provider and never to very hard work. This is observational evidence, not a controlled
+  proof of equal quality. The `[route]` line says "preferred on accepted work so far"
   when it changed the pick.
 - Compare the router with a pinned baseline from logs alone (no provider calls): run the same
   tasks on the same snapshots once per arm with `/verify` on, then

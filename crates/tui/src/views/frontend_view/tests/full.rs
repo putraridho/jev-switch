@@ -29,6 +29,23 @@ fn full_screen_is_the_header_on_top_the_chat_beside_the_panel_and_the_box_at_the
 }
 
 #[test]
+fn the_frame_names_the_chat_and_the_panel_as_panes_only_while_they_stand_side_by_side() {
+    use crate::views::screen_selection::Pane;
+    let mut a = full_app();
+    let (f, pane) = render_full(&a, 140, 40, Instant::now(), OFF);
+    let cw = chat_width(140);
+    assert_eq!(f.panes, [Pane { top: 1, bottom: pane + 1, left: 0, right: cw }, Pane { top: 1, bottom: pane + 1, left: cw + 3, right: usize::MAX }]);
+    for row in &f.rows[1..=pane] {
+        assert_eq!(crate::render::strip_ansi(row).chars().skip(cw).take(3).collect::<String>(), " ┊ ", "{row}");
+    }
+    let (narrow, _) = render_full(&a, 90, 40, Instant::now(), OFF);
+    assert!(narrow.panes.is_empty(), "one column of text");
+    a.sheet = Some(crate::app::screen_state::OpenSheet::new("a sheet over the screen"));
+    let (covered, _) = render_full(&a, 140, 40, Instant::now(), OFF);
+    assert!(covered.panes.is_empty(), "a sheet covers both");
+}
+
+#[test]
 fn the_answer_being_written_is_drawn_in_the_chat_until_it_is_committed() {
     let mut a = full_app();
     a.live_answer = Some("Hel".into());

@@ -52,7 +52,9 @@ async fn cache_and_effort_commands_read_and_set_the_session() {
     run(&mut r, "/cache").await;
     assert!(r.out.text().contains("No cache data yet"), "{}", r.out.text());
     run(&mut r, "/effort").await;
-    assert!(r.out.text().contains("effort: default"), "{}", r.out.text());
+    assert!(r.out.text().contains("effort: auto"), "a new session starts on auto: {}", r.out.text());
+    run(&mut r, "/effort default").await;
+    assert!(r.out.text().contains("effort: default") && r.repl.engine.effort().to_string() == "default", "{}", r.out.text());
     run(&mut r, "/effort high").await;
     assert!(r.out.text().contains("effort: high") && r.repl.engine.effort().to_string() == "high", "{}", r.out.text());
     send(&mut r, "change a").await;

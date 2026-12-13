@@ -63,6 +63,14 @@ pub(super) struct QualityState {
     /// A check the turn already ran and passed after its last change is not run again
     /// (`JEV_VERIFY_REUSE`, off by default).
     pub(super) reuse_turn_check: bool,
+    /// A correction attributed to the preceding answered turn, persisted as rework.
+    pub(super) corrected: bool,
+    /// Minimum tier during a single bounded quality retry.
+    pub(super) retry_floor: Option<jev_catalog::domain::model_table::Tier>,
+    pub(super) verify_ms: u64,
+    pub(super) rejected_attempts: Vec<jev_shared::domain::acceptance::RejectedAttempt>,
+    /// The final answer already took its change snapshot and verification decision.
+    pub(super) answer_checked: bool,
 }
 
 impl Default for QualityState {
@@ -81,6 +89,11 @@ impl Default for QualityState {
             tool_errors: 0,
             steps: Vec::new(),
             reuse_turn_check: false,
+            corrected: false,
+            retry_floor: None,
+            verify_ms: 0,
+            rejected_attempts: Vec::new(),
+            answer_checked: false,
         }
     }
 }
@@ -91,6 +104,11 @@ impl QualityState {
         self.task.clear();
         self.tool_errors = 0;
         self.steps.clear();
+        self.corrected = false;
+        self.retry_floor = None;
+        self.verify_ms = 0;
+        self.rejected_attempts.clear();
+        self.answer_checked = false;
     }
 
     pub(super) fn add_spend(&mut self, usage: &Usage) {
@@ -187,7 +205,11 @@ impl Engine {
         let files: Vec<String> = report.changes.as_ref().map(|c| c.files.iter().map(|f| f.path.clone()).collect()).unwrap_or_default();
         let check = report.verification.as_ref().and_then(Verification::verdict);
         let acceptance = judge(&Evidence { answered: report.status == TurnStatus::Answered, changed_files: !files.is_empty(), check, tool_errors: self.quality.tool_errors });
-        let rework = rework_of(self.quality.prior.as_ref(), &files);
+        let rework = if self.quality.corrected {
+            jev_shared::domain::acceptance::Rework::AfterCorrection
+        } else {
+            rework_of(self.quality.prior.as_ref(), &files)
+        };
         report.quality = Quality {
             task: self.quality.task.clone(),
             acceptance,
@@ -195,10 +217,11 @@ impl Engine {
             retries: report.attempts.saturating_sub(1),
             rework,
             spent_tokens: self.quality.spent,
+            rejected_attempts: std::mem::take(&mut self.quality.rejected_attempts),
         };
         self.quality.prior = Some(Prior { files, failed_check: matches!(check, Some(jev_shared::domain::audit::Verdict::Failed)), reverted: false });
-        if let (Some(provider), Some(model)) = (report.provider, &report.model) {
-            let key = format!("{provider} · {model}");
+        {
+            let key = report.provider.zip(report.model.as_ref()).map(|(provider, model)| format!("{provider} · {model}")).unwrap_or_default();
             let dir = self.dir.display().to_string();
             let past = self.quality.past.get_mut();
             past.outcomes.add_turn(&dir, &key, report.status == TurnStatus::Answered, &report.quality);

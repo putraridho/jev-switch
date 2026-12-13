@@ -31,12 +31,12 @@ impl Repl {
     /// `/effort` with no argument shows the setting; with one, sets it.
     pub(super) fn effort(&mut self, setting: Option<EffortSetting>) {
         let Some(s) = setting else {
-            let text = effort::effort_text(self.engine.effort(), &self.ready_providers());
+            let text = effort::effort_text(self.engine.effort(), self.engine.last_effort(), &self.ready_providers());
             return self.show_effort(&text);
         };
         self.engine.set_effort(s);
         self.remember_pref("effort", |dir| crate::app::preferences::save_effort(dir, s));
-        let text = effort::effort_text(self.engine.effort(), &self.ready_providers());
+        let text = effort::effort_text(self.engine.effort(), self.engine.last_effort(), &self.ready_providers());
         self.page_out(&self.effort_sheet(&text));
     }
 }

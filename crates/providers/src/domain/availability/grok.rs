@@ -8,7 +8,7 @@ use jev_backend::ProviderId;
 pub struct GrokFacts {
     /// A real binary exists, not just the lazy mise command-wrapper.
     pub real_binary: bool,
-    /// `~/.grok` exists: the CLI has been signed in or used.
+    /// A saved login exists. Merely having a settings directory proves no authentication.
     pub home_dir: bool,
     /// `XAI_API_KEY` is set in the environment or `~/.jev-router.env`.
     pub api_key: bool,
@@ -19,7 +19,37 @@ pub fn decide_grok(f: GrokFacts) -> Availability {
     match (f.real_binary, f.api_key, f.home_dir) {
         (false, _, _) => avail(id, State::NotInstalled, "no installed `grok` (only a lazy mise wrapper, if anything)"),
         (true, true, _) => avail(id, State::Ready, "installed, XAI_API_KEY set"),
-        (true, false, true) => avail(id, State::Ready, "installed, ~/.grok present"),
-        (true, false, false) => avail(id, State::NotLoggedIn, "installed, but no ~/.grok or XAI_API_KEY: sign in or set the key"),
+        (true, false, true) => avail(id, State::Ready, "installed, saved Grok login present"),
+        (true, false, false) => avail(id, State::NotLoggedIn, "installed, but no saved Grok login or XAI_API_KEY: sign in or set the key"),
+    }
+}
+
+/// What `grok models` said, asked only of an installed CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GrokListing {
+    /// The models this login may use.
+    Listed(Vec<String>),
+    /// It ran and named no model: a CLI that is not signed in, or another program called
+    /// `grok` (a community CLI opens its chat screen instead of listing models).
+    Unlisted,
+    /// It did not answer in time or could not be started: nothing is learned.
+    NoAnswer,
+}
+
+/// Fold the model listing into a Ready answer. A saved login or key alone does not prove
+/// that this CLI can serve the catalog's models; an unsuccessful probe leaves it out.
+pub fn with_listing(found: Availability, api_key: bool, listing: GrokListing) -> Availability {
+    if found.state != State::Ready {
+        return found;
+    }
+    match listing {
+        GrokListing::Listed(models) => Availability { models: Some(models), ..found },
+        GrokListing::Unlisted if !api_key => avail(
+            ProviderId::Grok,
+            State::NotLoggedIn,
+            "`grok models` listed no models: this `grok` is not signed in (sign in, or set XAI_API_KEY)",
+        ),
+        GrokListing::Unlisted => avail(ProviderId::Grok, State::Unknown, "`grok models` listed no models; this CLI has not proven it can serve them"),
+        GrokListing::NoAnswer => avail(ProviderId::Grok, State::Unknown, "`grok models` could not be verified; retry with /providers refresh"),
     }
 }

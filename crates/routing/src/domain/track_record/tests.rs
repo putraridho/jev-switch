@@ -105,3 +105,33 @@ fn security_work_keeps_its_static_order() {
     assert_eq!(ids(&order_by_evidence(&chain, TaskType::Security, &r)), ids(&chain));
     assert!(find(spec("claude-fable-5-2").provider, "claude-fable-5-2").is_some());
 }
+
+#[test]
+fn a_lower_tier_stands_in_only_with_enough_turns_on_both_and_a_band_no_lower() {
+    let (sonnet, opus) = (spec("claude-sonnet-5-5"), spec("claude-opus-5-5"));
+    let both = |low: TrackRecord, high: TrackRecord| {
+        records(&[("claude-sonnet-5-5", TaskType::HardDebug, low), ("claude-opus-5-5", TaskType::HardDebug, high)])
+    };
+    let level = both(rec(9, 10, None), rec(9, 10, None));
+    assert!(stands_in(sonnet, opus, TaskType::HardDebug, &level));
+    assert_eq!(stand_in_note(sonnet, opus, TaskType::HardDebug, &level).as_deref(), Some("9/10 accepted against 9/10"));
+    assert!(!stands_in(sonnet, opus, TaskType::HardDebug, &both(rec(5, 10, None), rec(10, 10, None))), "a worse record does not");
+    assert!(!stands_in(sonnet, opus, TaskType::HardDebug, &both(rec(9, 9, None), rec(10, 10, None))), "too few turns on the lower model");
+    assert!(!stands_in(sonnet, opus, TaskType::HardDebug, &both(rec(10, 10, None), rec(9, 9, None))), "too few turns on the higher model");
+    assert!(!stands_in(sonnet, opus, TaskType::Review, &level), "a record on one kind of work says nothing about another");
+    assert!(!stands_in(opus, sonnet, TaskType::HardDebug, &level), "only a lower tier stands in for a higher one");
+}
+
+#[test]
+fn security_work_and_another_provider_are_never_stood_in_for() {
+    let (sonnet, opus) = (spec("claude-sonnet-5-5"), spec("claude-opus-5-5"));
+    let security = records(&[
+        ("claude-sonnet-5-5", TaskType::Security, rec(20, 20, None)),
+        ("claude-opus-5-5", TaskType::Security, rec(20, 20, None)),
+    ]);
+    assert!(!stands_in(sonnet, opus, TaskType::Security, &security));
+    let other = default_chain(TaskType::HardDebug, false).into_iter().find(|s| s.provider != sonnet.provider && s.tier == Tier::Top).unwrap();
+    let mut across = records(&[("claude-sonnet-5-5", TaskType::HardDebug, rec(20, 20, None))]);
+    across.insert(other.provider, other.id, TaskType::HardDebug, rec(20, 20, None));
+    assert!(!stands_in(sonnet, other, TaskType::HardDebug, &across));
+}

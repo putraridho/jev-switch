@@ -28,6 +28,7 @@ fn provider_cause(provider: &str, kind: &ErrorKind) -> &'static str {
         ErrorKind::Quota { .. } => "quota: the usage limit was reached",
         ErrorKind::NotEntitled => "plan: the model is not part of the plan",
         ErrorKind::Auth => "login: the login or key is missing or expired",
+        ErrorKind::OutOfCredit => "credit: the account has no credit left",
         ErrorKind::Empty => "provider: it answered with nothing",
         ErrorKind::Stalled => "provider: it stopped responding",
         ErrorKind::UnusableHere => {

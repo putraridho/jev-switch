@@ -43,12 +43,18 @@ pub const SEQUENTIAL_VETO_P: f64 = 0.70;
 /// be tuned from real usage. `JEV_FABLE=off` disables the tier.
 pub const TOP_THRESHOLD: f64 = 0.90;
 
-/// Most consecutive easier turns (confident or not) a tier is held for. A cache
-/// rebuild costs about one turn's worth of re-reading the context at the new model's
-/// write price; against a ~5x Opus premium that is repaid in ~3 turns, so holding
-/// Opus through 4+ vague turns costs more than it saves. On the logged turns, 5 of
-/// 24 holds ran 4-9 turns, all of them unclear/low-confidence ones that never counted
-/// toward `downgrade_after`.
+/// Most consecutive easier turns (confident or not) a tier is held for. Stepping down
+/// rebuilds the context once at the lower model's cache-write price; holding pays the
+/// stronger model's premium on every request of every held turn. With the prices Claude
+/// Code reported on 2026-11-16 (per million tokens: cache write Sonnet 4.02, cache read
+/// Sonnet 0.117 and Opus 0.232, output Sonnet about 10 and Opus about 20; Opus is about 2x
+/// Sonnet, not the 5x first assumed), a held turn of 8 requests and 2,000 output tokens
+/// costs `8 x context x 0.115 + 0.02` dollars more per million context tokens, against
+/// `context x 4.02` for the rebuild. That is repaid after 3 to 4 held turns at any context
+/// size from 50,000 to 200,000 tokens, so the hold stays at 3 turns and the step down comes
+/// on the 4th. A turn with fewer requests makes holding cheaper, one with more makes it
+/// dearer. On the logged turns, 5 of 24 holds ran 4-9 turns, all of them
+/// unclear/low-confidence ones that never counted toward `downgrade_after`.
 pub const MAX_HOLD: u32 = 4;
 
 /// Default `JEV_TIMEOUT_MS`: the longest a routing judgment may take before the turn

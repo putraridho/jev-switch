@@ -1,13 +1,13 @@
 use super::*;
 
 fn task(request: &str) -> TaskType {
-    judge(request).task
+    rules(request).task
 }
 
 #[test]
 fn a_plain_question_is_light_work_and_confident() {
     for q in ["where is the retry policy configured in this repo?", "how does the cache layer expire old entries", "explain the build pipeline", "jelaskan alur build di repo ini"] {
-        let j = judge(q);
+        let j = rules(q);
         assert_eq!(j.task, TaskType::Explain, "{q}");
         assert!(j.task_confidence >= 0.7, "{q}");
     }
@@ -37,10 +37,10 @@ fn review_simple_edits_features_and_frontend_are_recognised() {
 
 #[test]
 fn a_short_follow_up_continues_and_anything_unrecognised_is_unclear() {
-    let j = judge("yes, go ahead");
+    let j = rules("yes, go ahead");
     assert_eq!(j.task, TaskType::Unclear);
     assert!(j.continues_p >= 0.99 && j.task_confidence == 0.0);
-    let j = judge("the numbers on the quarterly dashboard look off compared with last month somehow");
+    let j = rules("the numbers on the quarterly dashboard look off compared with last month somehow");
     assert_eq!(j.task, TaskType::Unclear);
     assert!(j.task_confidence < 0.5, "no cue: never confident enough to switch");
 }
@@ -103,7 +103,7 @@ fn local_judge_on_gateway_prompts() {
         if prompt.trim().is_empty() {
             continue;
         }
-        let j = judge(prompt);
+        let j = rules(prompt);
         let kind = if j.task == TaskType::Unclear && j.continues_p >= 0.99 { "follow-up".to_string() } else { j.task.to_string() };
         *kinds.entry(kind).or_default() += 1;
         let strong = crate::domain::security::security_level(prompt) == crate::domain::security::Security::Strong;
@@ -129,13 +129,13 @@ fn review_round_one_cases() {
     assert_ne!(task("explain the retry loop and then update it to use backoff"), TaskType::Explain);
     assert_eq!(task("how does the build pipeline work"), TaskType::Explain);
     assert_eq!(task("where is the build configured?"), TaskType::Explain);
-    let j = judge("what does the token refresh change?");
+    let j = rules("what does the token refresh change?");
     assert!(j.edit_p < 0.5, "a noun is not an edit: {j:?}");
     let long = "add error handling to the upload endpoint so a failed chunk is retried twice and the user sees a clear message";
     assert_ne!(task(long), TaskType::HardDebug);
-    assert_eq!(judge("please add pagination to the orders endpoint").task_confidence, 0.75);
-    assert_eq!(judge("can you add pagination to the orders endpoint").task_confidence, 0.75);
-    assert_eq!(judge("can you please add pagination to the orders endpoint").task_confidence, 0.75);
+    assert_eq!(rules("please add pagination to the orders endpoint").task_confidence, 0.75);
+    assert_eq!(rules("can you add pagination to the orders endpoint").task_confidence, 0.75);
+    assert_eq!(rules("can you please add pagination to the orders endpoint").task_confidence, 0.75);
     assert_ne!(task("di halaman checkout tombolnya geser ke kanan setelah reload"), TaskType::Explain);
     assert_ne!(task("bagaimana kalau kita menambahkan cache di depan api"), TaskType::Explain);
     assert_eq!(task("the upload doesn\u{2019}t work anymore after last night's deploy of the new storage adapter and only for files larger than ten megabytes"), TaskType::HardDebug);
@@ -159,6 +159,6 @@ fn the_fast_judge_decides_like_the_reference() {
         }
     }
     for case in &cases {
-        assert_eq!(judge(case), reference::judge(case), "{case:?}");
+        assert_eq!(rules(case), reference::judge(case), "{case:?}");
     }
 }

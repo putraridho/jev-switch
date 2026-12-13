@@ -58,6 +58,9 @@ pub struct Frame {
     pub rows: Vec<String>,
     /// Row and column of the text cursor; `None` hides it.
     pub cursor: Option<(usize, usize)>,
+    /// The panes standing side by side in `rows` (the chat and the side panel), for the mouse:
+    /// a selection stays inside one. Empty when the rows are one column of text.
+    pub panes: Vec<crate::views::screen_selection::Pane>,
 }
 
 /// Where the live area is drawn.
@@ -157,7 +160,7 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
         rows.extend(box_rows);
         rows.push(footer(app, w, now, &th));
     }
-    Frame { rows, cursor }
+    Frame { rows, cursor, panes: Vec::new() }
 }
 
 /// The whole terminal, `cols` by `height`: the header pinned on top, the chat under it, and
@@ -193,10 +196,13 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
         Some(view) => worker_view::worker_rows(app, view, cw, chat_h, style),
         None => chat_rows(app, cw, chat_h, now, style),
     };
+    let mut panes = Vec::new();
     if wide || fold.is_some() {
         let mut chat = chat;
         chat.resize(chat_h, String::new());
         let panel = side_panel::panel_rows(app, now, chat_h, &lk);
+        let chat_cols = fold.map_or(cw, |shown| side_panel::folding_chat_width(shown, w));
+        panes.extend(side_panel::panes(rows.len(), chat_h, chat_cols));
         rows.extend(match fold {
             Some(shown) => side_panel::folding(chat, &panel, shown, w, &lk),
             None => side_panel::beside(chat, &panel, cw, &lk),
@@ -230,7 +236,10 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
         overlay::draw_rows(&mut rows, &body, w, &opening, &lk);
         cursor = None;
     }
-    (Frame { rows, cursor }, chat_h)
+    if app.sheet.is_some() || app.stop_menu.is_some() || app.view.is_some() || app.picker.is_some() {
+        panes.clear();
+    }
+    (Frame { rows, cursor, panes }, chat_h)
 }
 
 /// The fewest chat rows that leave room for the narrow terminal's strips.

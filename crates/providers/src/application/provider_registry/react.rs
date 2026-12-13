@@ -30,8 +30,8 @@ impl Runtime {
     /// Every failure adds at least the failed model to `excluded`, so a caller that keeps trying
     /// until routing finds nothing usable always stops. A failure that would hit every model of
     /// the provider (a login, a folder, a retired CLI, a refusal, an answer that its environment
-    /// stopped it) adds all of them; a passing one
-    /// (a stall, an empty answer, a network error, anything unrecognised) adds the provider's
+    /// stopped it, or a network/server failure) adds all of them; a passing one
+    /// (a stall, an empty answer, anything unrecognised) adds the provider's
     /// other models after its second failure in the same turn. `Some` is the note for "try the
     /// next model". `None` only for [`ErrorKind::ToolDenied`] (the user's own tool rules) and
     /// [`ErrorKind::FolderGone`] (the working folder is gone), which every model would hit, so
@@ -62,6 +62,11 @@ impl Runtime {
                 skip_provider(excluded);
                 Some(format!("{provider}: {}. Trying the next model", self.auth_failure_hint(provider)))
             }
+            ErrorKind::OutOfCredit => {
+                skip_provider(excluded);
+                self.refresh_balance();
+                Some(format!("{provider} has no credit left (top up the account, then /providers refresh): trying the next model"))
+            }
             ErrorKind::UnusableHere => {
                 self.blocked.insert(provider, BlockReason::UnusableHere);
                 skip_provider(excluded);
@@ -80,13 +85,12 @@ impl Runtime {
                 skip_provider(excluded);
                 Some(format!("{provider} couldn't do it ({}): trying another provider", by.label()))
             }
-            ErrorKind::Stalled | ErrorKind::Empty | ErrorKind::Network | ErrorKind::Other => {
-                let what = match err.kind {
-                    ErrorKind::Stalled => "stopped answering",
-                    ErrorKind::Empty => "gave an empty answer",
-                    ErrorKind::Network => "hit a network or server error",
-                    _ => "failed",
-                };
+            ErrorKind::Network => {
+                skip_provider(excluded);
+                Some(format!("{provider} cannot serve this turn (network or server error): trying another provider"))
+            }
+            ErrorKind::Stalled | ErrorKind::Empty | ErrorKind::Other => {
+                let what = match err.kind { ErrorKind::Stalled => "stopped answering", ErrorKind::Empty => "gave an empty answer", _ => "failed" };
                 if excluded.iter().filter(|(failed_provider, _)| *failed_provider == provider).count() >= 2 {
                     skip_provider(excluded);
                     return Some(format!("{provider} {what} on {model} too: skipping {provider} for this turn"));

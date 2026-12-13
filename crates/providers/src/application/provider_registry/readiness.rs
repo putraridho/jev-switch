@@ -19,6 +19,10 @@ use super::Runtime;
 /// `<state_dir>/provider-readiness.json`.
 const FILE: &str = "provider-readiness.json";
 
+/// The rung a provider is held at when its account has no credit left (see
+/// [`classify`]: the only failure that holds a whole provider there).
+const CREDIT_RUNG: Rung = Rung::Entitled;
+
 /// What a failure kind says went wrong, for the saved hold.
 fn failure_text(kind: &ErrorKind) -> &'static str {
     match kind {
@@ -26,6 +30,7 @@ fn failure_text(kind: &ErrorKind) -> &'static str {
         ErrorKind::Unsupported => "the service no longer accepts this CLI (retired client)",
         ErrorKind::UnusableHere => "the CLI refuses this folder (untrusted, or not a git repository)",
         ErrorKind::NotEntitled => "the model is not on the plan",
+        ErrorKind::OutOfCredit => "the account has no credit left",
         _ => "failed",
     }
 }
@@ -72,9 +77,12 @@ impl Runtime {
     }
 
     /// The lasting failure that holds `p` in this project, if one is in force.
+    /// A "no credit" hold ends early when a balance read after it shows credit again.
     pub(super) fn held(&self, p: ProviderId, now_ms: u64) -> Option<Failed> {
         let (project, key) = self.scope(p);
-        self.readiness.holding(p, &project, &key, now_ms).cloned()
+        let hold = self.readiness.holding(p, &project, &key, now_ms)?;
+        let topped_up = hold.rung == CREDIT_RUNG && self.credit_reading(p).is_some_and(|r| r.ends_hold(hold.at_ms));
+        (!topped_up).then(|| hold.clone())
     }
 
     /// `p`'s ladder as of now; `None` for a provider that was not probed.
@@ -87,6 +95,12 @@ impl Runtime {
     /// Why routing leaves `p` out, in words that name the rung; `None` when it may be used.
     /// A pinned provider gets this text as its error.
     pub fn exclusion(&self, p: ProviderId, now_ms: u64) -> Option<String> {
+        if self.credit_unverified(p) {
+            return Some("the account balance could not be verified; check the API key and connection, then /providers refresh".into());
+        }
+        if let Some(reading) = self.credit_reading(p).filter(|r| r.empty()) {
+            return Some(format!("the account has no credit left ({}). Top it up, then /providers refresh", reading.credit.text));
+        }
         if let Some(f) = self.held(p, now_ms) {
             if f.rung == Rung::Authenticated && self.grok_uses_api_key(p) {
                 return Some(self.auth_failure_hint(p));
@@ -170,6 +184,18 @@ impl Runtime {
         let mut changed = false;
         for p in ready {
             changed |= self.readiness.forgive(p, Rung::Authenticated, now_ms);
+        }
+        if changed {
+            self.save_readiness();
+        }
+    }
+
+    /// `/providers refresh`: the account may have been topped up, so "no credit" holds end and
+    /// the balance is read again. An account that still cannot pay stays out by that reading.
+    pub(super) fn forgive_credit(&mut self, now_ms: u64) {
+        let mut changed = false;
+        for p in ALL_PROVIDERS {
+            changed |= self.readiness.forgive(p, CREDIT_RUNG, now_ms);
         }
         if changed {
             self.save_readiness();

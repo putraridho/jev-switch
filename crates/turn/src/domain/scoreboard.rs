@@ -55,6 +55,7 @@ pub fn failure_label(kind: &ErrorKind) -> &'static str {
         ErrorKind::Quota { .. } => "limit",
         ErrorKind::NotEntitled => "not on plan",
         ErrorKind::Auth => "login",
+        ErrorKind::OutOfCredit => "no credit",
         ErrorKind::Empty => "empty answer",
         ErrorKind::Stalled => "stalled",
         ErrorKind::UnusableHere => "cannot run here",

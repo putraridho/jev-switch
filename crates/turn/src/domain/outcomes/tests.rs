@@ -48,6 +48,22 @@ fn rework_after_a_revert_takes_the_earlier_acceptance_back_in_the_same_project_o
 }
 
 #[test]
+fn correction_feedback_is_idempotent_and_replayable_without_file_changes() {
+    let first = q("explain", Acceptance::Unverified, 100);
+    let correction = Quality { rework: Rework::AfterCorrection, ..q("explain", Acceptance::Unverified, 200) };
+    let mut live = Outcomes::default();
+    live.add_turn("/p", M, true, &first);
+    live.reject_correction("/p");
+    live.reject_correction("/p");
+    live.add_turn("/p", "claude · opus", true, &correction);
+    let mut replay = Outcomes::default();
+    replay.add_turn("/p", M, true, &first);
+    replay.add_turn("/p", "claude · opus", true, &correction);
+    assert_eq!(snapshot(&live), snapshot(&replay));
+    assert_eq!((live.by_model()[M].rejected, live.by_model()[M].unverified), (1, 0));
+}
+
+#[test]
 fn routing_gets_records_only_for_known_models_and_tasks() {
     let mut o = Outcomes::default();
     for _ in 0..6 {

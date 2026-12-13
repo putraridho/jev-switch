@@ -3,6 +3,7 @@
 use jev_backend::{BlockedBy, McpAttachment, ModelSwap, TurnError, TurnOutcome};
 use jev_catalog::domain::model_table::ModelSpec;
 use jev_routing::domain::decide::RoutingState;
+use crate::domain::effort::EffortFacts;
 use crate::domain::route_facts::RouteFacts;
 use crate::domain::turn_check::ToolStep;
 
@@ -21,6 +22,8 @@ pub(super) struct Chosen {
     /// What the person should be told before it starts: the model they asked for cannot
     /// take the turn.
     pub(super) notice: Option<String>,
+    /// What `/effort auto` reads to pick the turn's reasoning effort.
+    pub(super) effort: EffortFacts,
 }
 
 /// The prompt with what the person added while the turn ran, as the turn (and a retry of it)
@@ -49,6 +52,10 @@ pub(super) struct Attempt {
     pub(super) discarded: bool,
     /// The user cancelled it; `result` then holds a placeholder error that is never acted on.
     pub(super) cancelled: bool,
+    /// Interrupted after repeated failed edits/checks, for one quality retry.
+    pub(super) thrashing: bool,
+    /// A person denied a tool; automatic quality retries must respect that decision.
+    pub(super) tool_denied: bool,
     /// Tool outputs that said they left processes running.
     pub(super) background_results: usize,
     /// The backend already said that work was left running.

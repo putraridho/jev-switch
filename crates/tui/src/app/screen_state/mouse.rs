@@ -13,6 +13,16 @@ pub const WHEEL_LINES: isize = 4;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 impl App {
+    /// New frame geometry invalidates a drag anchored to the old pane boundaries.
+    pub fn set_screen_panes(&mut self, panes: &[sel::Pane]) {
+        if self.screen_panes != panes {
+            self.selection = None;
+            self.dragging = false;
+        }
+        self.screen_panes.clear();
+        self.screen_panes.extend_from_slice(panes);
+    }
+
     /// One mouse event at `now`.
     pub fn on_mouse(&mut self, m: MouseEvent, now: Instant) -> Vec<Action> {
         let cell = (usize::from(m.row), usize::from(m.column));
@@ -41,13 +51,13 @@ impl App {
                     self.dragging = false;
                     return self.select_word(cell);
                 }
-                self.selection = Some(Selection::at(cell));
+                self.selection = Some(Selection::within(sel::pane_at(&self.screen_panes, cell), cell));
                 self.dragging = true;
                 Vec::new()
             }
             MouseEventKind::Drag(MouseButton::Left) if self.dragging => {
                 if let Some(s) = self.selection.as_mut() {
-                    s.head = cell;
+                    s.drag_to(cell);
                 }
                 Vec::new()
             }
@@ -68,7 +78,7 @@ impl App {
     fn select_word(&mut self, (r, c): (usize, usize)) -> Vec<Action> {
         let Some(row) = self.screen_rows.get(r) else { return Vec::new() };
         let Some((from, to)) = sel::word_at(row, c) else { return Vec::new() };
-        let s = Selection { anchor: (r, from), head: (r, to.saturating_sub(1)) };
+        let s = Selection { anchor: (r, from), head: (r, to.saturating_sub(1)), pane: sel::pane_at(&self.screen_panes, (r, c)) };
         self.selection = Some(s);
         self.copy(&s)
     }

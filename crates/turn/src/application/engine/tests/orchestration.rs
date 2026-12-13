@@ -43,8 +43,10 @@ async fn a_multi_part_top_route_runs_on_a_planner_with_the_delegate_tool() {
 }
 
 #[tokio::test]
-async fn a_multi_part_everyday_route_is_planned_by_a_top_model() {
+async fn with_require_top_off_a_multi_part_everyday_route_is_planned_by_a_top_model() {
     let mut r = orchestrating(rig(&[Claude, Codex]));
+    let loose = Setup { bin: Some(PathBuf::from("/bin/delegate_mcp")), config_dir: std::env::temp_dir(), gate: GateSettings { cutoff: 0.7, require_top: false } };
+    r.engine = r.engine.with_orch_setup(Some(loose));
     r.turn("add the endpoint, the page and the docs", multi(TaskType::Feature)).await;
     let started = r.started();
     assert!(find(started[0].provider, &started[0].model).is_some_and(|m| m.tier == catalog::Tier::Top), "{}", started[0].model);
@@ -53,10 +55,8 @@ async fn a_multi_part_everyday_route_is_planned_by_a_top_model() {
 }
 
 #[tokio::test]
-async fn with_require_top_orchestration_needs_both_multi_part_and_a_top_route() {
+async fn by_default_orchestration_needs_both_multi_part_and_a_top_route() {
     let mut r = orchestrating(rig(&[Claude, Codex]));
-    let strict = Setup { bin: Some(PathBuf::from("/bin/delegate_mcp")), config_dir: std::env::temp_dir(), gate: GateSettings { cutoff: 0.7, require_top: true } };
-    r.engine = r.engine.with_orch_setup(Some(strict));
     r.turn("add the endpoint, the page and the docs", multi(TaskType::Feature)).await;
     r.turn("why does this deadlock", ProviderWant { continues_p: 0.1, ..want(TaskType::Review) }).await;
     assert!(r.attached.lock().unwrap().is_empty());

@@ -9,7 +9,7 @@ use jev_judgment::domain::security::{security_level, Security};
 use jev_routing::domain::decide::{SignalSource, Signals};
 /// What Jev (or the legacy tier judgment) said about one turn.
 pub enum Judged {
-    /// Provider routing; `None` when Jev was unavailable.
+    /// Provider routing; `None` when Jev was unavailable or not asked.
     Providers(Option<ProviderWant>),
     /// Routing off: the tier judgment alone, over every ready provider.
     Legacy(CodeWant),

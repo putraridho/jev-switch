@@ -362,7 +362,7 @@ async fn every_usable_model_is_tried_past_six_until_nothing_is_left() {
     let mut r = rig(&all);
     r.engine.runtime.allow = Allowances { credits: true, per_token: true };
     for p in all {
-        r.script(p, NETWORK);
+        r.script(p, OTHER);
     }
     let hard = ProviderWant { very_hard_p: 0.95, ..want(TaskType::HardDebug) };
     let report = r.turn("find why the build hangs", hard).await;
@@ -380,10 +380,23 @@ async fn every_usable_model_is_tried_past_six_until_nothing_is_left() {
     assert_eq!(pairs.len(), started.len(), "no model is tried twice in one turn");
     assert!(report.message.starts_with("[error] No model could finish this turn"), "{}", report.message);
     for s in &started {
-        assert!(report.message.contains(&format!("{} {} (network)", s.provider, s.model)), "{}", report.message);
+        assert!(report.message.contains(&format!("{} {}", s.provider, s.model)), "{}", report.message);
     }
     assert!(report.message.contains("/providers"), "{}", report.message);
     assert!(report.text.is_empty());
+}
+
+#[tokio::test]
+async fn an_unreachable_provider_is_not_retried_on_another_model() {
+    let all = [Claude, DeepSeek, Codex, Gemini, Grok];
+    let mut r = rig(&all);
+    r.engine.runtime.allow = Allowances { credits: true, per_token: true };
+    for p in all { r.script(p, NETWORK); }
+    let report = r.turn("find why the build hangs", ProviderWant { very_hard_p: 0.95, ..want(TaskType::HardDebug) }).await;
+    assert_eq!(report.status, TurnStatus::NoRoute);
+    let started = r.started();
+    let providers: std::collections::HashSet<_> = started.iter().map(|s| s.provider).collect();
+    assert_eq!(providers.len(), started.len(), "one request per unreachable provider");
 }
 
 #[tokio::test]

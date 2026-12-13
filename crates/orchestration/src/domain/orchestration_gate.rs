@@ -95,26 +95,29 @@ pub enum Outcome {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GateSettings {
     pub cutoff: f64,
-    /// Off (the default): a multi-part request on an everyday route is planned by a top model
-    /// instead. On: such a request is not orchestrated (the gateway's rule).
+    /// On (the default, and the gateway's rule): a multi-part request is orchestrated only when
+    /// the turn's normal route is already a top model. A planner plus workers cost several times
+    /// one everyday model on a small task (8.5x on the 2026-11-16 benchmark) and less than a top
+    /// model working alone on a hard one (21% less). Off: a multi-part request on an everyday
+    /// route is planned by a top model instead.
     pub require_top: bool,
 }
 
 impl Default for GateSettings {
     fn default() -> Self {
-        Self { cutoff: CODE_ORCH_TRIGGER_P, require_top: false }
+        Self { cutoff: CODE_ORCH_TRIGGER_P, require_top: true }
     }
 }
 
 impl GateSettings {
     /// From the two settings' text; a cutoff that is not a number between 0 and 1 keeps the
-    /// default, and the route rule is on only for `on`, `1`, `true` or `yes`.
+    /// default, and the route rule is off only for `off`, `0`, `false` or `no`.
     pub fn from_settings(trigger: Option<&str>, require_top: Option<&str>) -> Self {
         let cutoff = trigger
             .and_then(|t| t.trim().parse::<f64>().ok())
             .filter(|p| (0.0..=1.0).contains(p))
             .unwrap_or(CODE_ORCH_TRIGGER_P);
-        let require_top = require_top.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "on" | "1" | "true" | "yes"));
+        let require_top = !jev_shared::domain::switch::switched_off(require_top);
         Self { cutoff, require_top }
     }
 }
@@ -418,21 +421,25 @@ mod tests {
     }
 
     #[test]
-    fn by_default_a_multi_part_request_on_an_everyday_route_gets_a_top_planner() {
+    fn by_default_a_multi_part_request_on_an_everyday_route_stays_with_one_model() {
         let (opus, sonnet) = (spec(Claude, "claude-opus-5-5"), spec(Claude, "claude-sonnet-5-5"));
         let gate = GateSettings::default();
-        assert_eq!(gate, GateSettings { cutoff: CODE_ORCH_TRIGGER_P, require_top: false });
-        assert_eq!(choose_with(gate, true, 0.65, sonnet, true, Some(opus)), Outcome::Planner(opus), "upgraded to a top planner");
-        assert_eq!(choose_with(gate, true, 0.55, sonnet, true, Some(opus)), Outcome::Normal, "below the cutoff");
-        assert!(matches!(choose_with(gate, true, 0.65, sonnet, true, None), Outcome::Unavailable(_)), "no top model to plan with");
-        let strict = GateSettings { require_top: true, ..gate };
-        assert_eq!(choose_with(strict, true, 0.65, sonnet, true, Some(opus)), Outcome::Normal, "JEV_ORCH_REQUIRE_TOP=on keeps the old rule");
+        assert_eq!(gate, GateSettings { cutoff: CODE_ORCH_TRIGGER_P, require_top: true });
+        assert_eq!(choose_with(gate, true, 0.65, sonnet, true, Some(opus)), Outcome::Normal, "an everyday route is not orchestrated");
+        assert_eq!(choose_with(gate, true, 0.65, opus, true, None), Outcome::Planner(opus), "a top route is");
+        let loose = GateSettings { require_top: false, ..gate };
+        assert_eq!(choose_with(loose, true, 0.65, sonnet, true, Some(opus)), Outcome::Planner(opus), "JEV_ORCH_REQUIRE_TOP=off: upgraded to a top planner");
+        assert_eq!(choose_with(loose, true, 0.55, sonnet, true, Some(opus)), Outcome::Normal, "below the cutoff");
+        assert!(matches!(choose_with(loose, true, 0.65, sonnet, true, None), Outcome::Unavailable(_)), "no top model to plan with");
     }
 
     #[test]
     fn gate_settings_read_their_text() {
         assert_eq!(GateSettings::from_settings(None, None), GateSettings::default());
         assert_eq!(GateSettings::from_settings(Some(" 0.5 "), Some("on")), GateSettings { cutoff: 0.5, require_top: true });
+        for off in ["off", " OFF ", "0", "false", "no"] {
+            assert!(!GateSettings::from_settings(None, Some(off)).require_top, "{off}");
+        }
         assert_eq!(GateSettings::from_settings(Some("2"), Some("off")).cutoff, CODE_ORCH_TRIGGER_P, "out of range keeps the default");
         assert_eq!(GateSettings::from_settings(Some("lots"), Some("maybe")), GateSettings::default());
     }

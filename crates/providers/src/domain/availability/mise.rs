@@ -9,6 +9,7 @@ pub fn is_mise_wrapper(path: &Path) -> bool {
     let parts: Vec<&std::ffi::OsStr> = path.components().map(|c| c.as_os_str()).collect();
     parts.iter().any(|c| *c == "command-wrappers")
         || parts.windows(2).any(|w| w[0] == "mise" && w[1] == "shims")
+        || parts.windows(2).any(|w| w[0] == "agent-accounts" && w[1] == "bin")
 }
 
 /// The pure decision: `bin` is really installed when some candidate on PATH is a real

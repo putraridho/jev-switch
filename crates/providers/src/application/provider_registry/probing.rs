@@ -22,6 +22,7 @@ impl Runtime {
         let allow = allowances_for(host.env("JEV_ALLOW_CREDITS").as_deref(), &avail);
         let mut runtime = Self::build(avail, cooldowns, allow, jev_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
         runtime.seed_usage();
+        runtime.read_credit().await;
         runtime
     }
 
@@ -37,7 +38,6 @@ impl Runtime {
         }
         self.plan_path = plan_path;
         self.refresh_codex_plan();
-        self.refresh_balance();
         self.refresh_gemini_plan();
     }
 
@@ -60,6 +60,7 @@ impl Runtime {
         let allow = allowances_for(host.env("JEV_ALLOW_CREDITS").as_deref(), &cached);
         let mut runtime = Self::build(cached.clone(), cooldowns, allow, jev_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
         runtime.seed_usage();
+        runtime.read_credit().await;
         runtime.refresh_in_background(cached, cache);
         (runtime, ProbeSource::Cache)
     }
@@ -95,6 +96,8 @@ impl Runtime {
         self.apply_probe(availability::probe_all(|p| host.probe(p)).await);
         self.forget_pauses(self.host.now_ms());
         self.forgive_logins(self.host.now_ms());
+        self.forgive_credit(self.host.now_ms());
+        self.read_credit().await;
     }
 
     /// The pure half of [`Runtime::refresh`].

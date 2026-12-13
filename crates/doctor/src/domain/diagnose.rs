@@ -106,7 +106,8 @@ pub fn diagnose(inputs: &Inputs) -> Report {
     checks.extend(no_provider_check(&ready));
     checks.push(jev_key_check(inputs.jev_key_present, &env_path));
     checks.extend(jev_reachable_check(inputs));
-    checks.extend(inputs.avail.iter().map(|a| provider_check(a, &env_path, inputs.fundings.get(a.provider))));
+    checks.extend(inputs.avail.iter().filter(|a| a.state != State::Ready || !inputs.blocked.iter().any(|(p, _)| *p == a.provider))
+        .map(|a| provider_check(a, &env_path, inputs.fundings.get(a.provider))));
     checks.extend(git_check(inputs.in_git_repo));
     checks.extend(state_dir_check(inputs.state_dir_writable));
     checks.extend(env_perms_check(inputs.env_file.as_ref()));

@@ -41,7 +41,13 @@ fn cooldown_lines(runtime: &Runtime) -> Vec<String> {
 fn blocked(runtime: &Runtime) -> Vec<(ProviderId, String)> {
     ALL_PROVIDERS
         .iter()
-        .filter_map(|p| Some((*p, block_reason_text(*p, *runtime.blocked.get(p)?))))
+        .filter_map(|p| {
+            let why = runtime.blocked.get(p).map(|reason| block_reason_text(*p, *reason)).or_else(|| {
+                runtime.avail.iter().any(|a| a.provider == *p && a.state == jev_providers::domain::availability::State::Ready)
+                    .then(|| runtime.exclusion(*p, now_ms())).flatten()
+            })?;
+            Some((*p, why))
+        })
         .collect()
 }
 

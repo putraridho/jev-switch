@@ -28,6 +28,26 @@ fn a_drag_selects_and_copies_and_a_key_clears_it() {
 }
 
 #[test]
+fn a_drag_in_the_chat_copies_the_chat_only_when_a_panel_stands_beside_it() {
+    use crate::views::screen_selection::Pane;
+    let mut a = app();
+    a.fullscreen = true;
+    a.screen_rows = vec!["JEV ── header".into(), "  first answer   ┊ TEAM ──".into(), "  second line    ┊ codex 71%".into()];
+    a.screen_panes = vec![Pane { top: 1, bottom: 3, left: 0, right: 16 }, Pane { top: 1, bottom: 3, left: 19, right: usize::MAX }];
+    let now = Instant::now();
+    a.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 1, 2), now);
+    a.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 2, 27), now);
+    let out = a.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 2, 27), now);
+    assert!(matches!(out.as_slice(), [Action::Copy(t)] if t == "first answer\nsecond line"), "{out:?}");
+
+    a.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 1, 19), now + Duration::from_secs(2));
+    a.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 2, 0), now + Duration::from_secs(2));
+    a.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), 2, 40), now + Duration::from_secs(2));
+    let out = a.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 2, 40), now + Duration::from_secs(2));
+    assert!(matches!(out.as_slice(), [Action::Copy(t)] if t == "TEAM ──\ncodex 71%"), "{out:?}");
+}
+
+#[test]
 fn a_double_click_copies_the_word() {
     let mut a = app();
     screen(&mut a);

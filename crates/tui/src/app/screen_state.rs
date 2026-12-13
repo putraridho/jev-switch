@@ -296,6 +296,9 @@ pub struct App {
     pub answer_preview: crate::views::frontend_view::AnswerPreview,
     /// The rows drawn last, without the highlight: what the mouse selects from.
     pub screen_rows: Vec<String>,
+    /// The panes of the rows drawn last (the chat, the side panel): a selection stays inside
+    /// the one it started in. Empty when the screen is one column of text.
+    pub screen_panes: Vec<crate::views::screen_selection::Pane>,
     /// What the mouse has selected, highlighted until the next key or click.
     pub selection: Option<crate::views::screen_selection::Selection>,
     /// The left button is down and a drag extends the selection.
@@ -425,6 +428,7 @@ impl App {
             run_rows: Vec::new(),
             answer_preview: Default::default(),
             screen_rows: Vec::new(),
+            screen_panes: Vec::new(),
             selection: None,
             dragging: false,
             last_press: None,

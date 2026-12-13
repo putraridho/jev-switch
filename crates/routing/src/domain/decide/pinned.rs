@@ -8,7 +8,8 @@ use jev_shared::ProviderId;
 /// and big enough for the session. Delegates to [`pick`] so the one definition of
 /// "may serve" lives in the catalog and cannot drift from it.
 pub(super) fn can_serve(spec: &'static ModelSpec, task: TaskType, input: &RouteInput) -> bool {
-    pick(&[spec], task, input.usable, input.allow, input.context_tokens).is_some()
+    input.minimum_tier.is_none_or(|floor| spec.tier >= floor)
+        && pick(&[spec], task, input.usable, input.allow, input.context_tokens).is_some()
 }
 
 /// Plain-words reason a model cannot serve, checked in [`pick`]'s order.
@@ -32,7 +33,7 @@ pub(super) fn pin_model(provider: ProviderId, id: &str, input: &RouteInput, task
         let why = why_unusable(spec, task, input);
         return Err(NoRoute::PinUnusable { what: format!("pinned model {provider}:{id} cannot be used: {why}") });
     }
-    Ok(Choice { spec, why: "pinned model".into(), dropped_tier: false })
+    Ok(Choice::plain(spec, "pinned model".into(), false))
 }
 
 /// A pinned provider serves with its best model for the task: the task's chain order
@@ -47,5 +48,5 @@ pub(super) fn pin_provider(provider: ProviderId, input: &RouteInput, task: TaskT
         .collect();
     let picked = pick(&candidates, task, input.usable, input.allow, input.context_tokens)
         .ok_or_else(|| NoRoute::PinUnusable { what: format!("pinned provider {provider} has no usable model for {task} work") })?;
-    Ok(Choice { spec: picked.spec, why: format!("pinned provider {provider}"), dropped_tier: false })
+    Ok(Choice::plain(picked.spec, format!("pinned provider {provider}"), false))
 }

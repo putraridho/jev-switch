@@ -104,6 +104,7 @@ enum AcceptanceWire {
     Accepted,
     RejectedCheckFailed,
     RejectedReverted,
+    RejectedCorrected,
     #[default]
     Unverified,
 }
@@ -114,6 +115,7 @@ impl From<Acceptance> for AcceptanceWire {
             Acceptance::Accepted => Self::Accepted,
             Acceptance::Rejected(Rejection::VerificationFailed) => Self::RejectedCheckFailed,
             Acceptance::Rejected(Rejection::Reverted) => Self::RejectedReverted,
+            Acceptance::Rejected(Rejection::Corrected) => Self::RejectedCorrected,
             Acceptance::Unverified => Self::Unverified,
         }
     }
@@ -125,6 +127,7 @@ impl From<AcceptanceWire> for Acceptance {
             AcceptanceWire::Accepted => Self::Accepted,
             AcceptanceWire::RejectedCheckFailed => Self::Rejected(Rejection::VerificationFailed),
             AcceptanceWire::RejectedReverted => Self::Rejected(Rejection::Reverted),
+            AcceptanceWire::RejectedCorrected => Self::Rejected(Rejection::Corrected),
             AcceptanceWire::Unverified => Self::Unverified,
         }
     }
@@ -137,6 +140,7 @@ enum ReworkWire {
     None,
     AfterFailedCheck,
     AfterRevert,
+    AfterCorrection,
 }
 
 impl From<Rework> for ReworkWire {
@@ -145,6 +149,7 @@ impl From<Rework> for ReworkWire {
             Rework::None => Self::None,
             Rework::AfterFailedCheck => Self::AfterFailedCheck,
             Rework::AfterRevert => Self::AfterRevert,
+            Rework::AfterCorrection => Self::AfterCorrection,
         }
     }
 }
@@ -155,6 +160,7 @@ impl From<ReworkWire> for Rework {
             ReworkWire::None => Self::None,
             ReworkWire::AfterFailedCheck => Self::AfterFailedCheck,
             ReworkWire::AfterRevert => Self::AfterRevert,
+            ReworkWire::AfterCorrection => Self::AfterCorrection,
         }
     }
 }
@@ -174,6 +180,15 @@ struct QualityWire {
     rework: ReworkWire,
     #[serde(default)]
     spent_tokens: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rejected_attempts: Vec<RejectedAttemptWire>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+struct RejectedAttemptWire {
+    model: String,
+    task: String,
+    spent_tokens: u64,
 }
 
 impl QualityWire {
@@ -184,13 +199,15 @@ impl QualityWire {
 
 impl From<Quality> for QualityWire {
     fn from(q: Quality) -> Self {
-        Self { task: q.task, acceptance: q.acceptance.into(), verify_ms: q.verify_ms, retries: q.retries, rework: q.rework.into(), spent_tokens: q.spent_tokens }
+        Self { task: q.task, acceptance: q.acceptance.into(), verify_ms: q.verify_ms, retries: q.retries, rework: q.rework.into(), spent_tokens: q.spent_tokens,
+            rejected_attempts: q.rejected_attempts.into_iter().map(|a| RejectedAttemptWire { model: a.model, task: a.task, spent_tokens: a.spent_tokens }).collect() }
     }
 }
 
 impl From<QualityWire> for Quality {
     fn from(q: QualityWire) -> Self {
-        Self { task: q.task, acceptance: q.acceptance.into(), verify_ms: q.verify_ms, retries: q.retries, rework: q.rework.into(), spent_tokens: q.spent_tokens }
+        Self { task: q.task, acceptance: q.acceptance.into(), verify_ms: q.verify_ms, retries: q.retries, rework: q.rework.into(), spent_tokens: q.spent_tokens,
+            rejected_attempts: q.rejected_attempts.into_iter().map(|a| crate::domain::acceptance::RejectedAttempt { model: a.model, task: a.task, spent_tokens: a.spent_tokens }).collect() }
     }
 }
 
@@ -387,7 +404,8 @@ mod tests {
 
     #[test]
     fn quality_survives_a_round_trip() {
-        let q = Quality { task: "feature".into(), acceptance: Acceptance::Rejected(Rejection::Reverted), verify_ms: 1200, retries: 2, rework: Rework::AfterRevert, spent_tokens: 4321 };
+        let q = Quality { task: "feature".into(), acceptance: Acceptance::Rejected(Rejection::Corrected), verify_ms: 1200, retries: 2, rework: Rework::AfterCorrection, spent_tokens: 4321,
+            rejected_attempts: vec![crate::domain::acceptance::RejectedAttempt { model: "claude · sonnet".into(), task: "feature".into(), spent_tokens: 1000 }] };
         let line = serde_json::to_string(&EntryWire::from(&turn(q.clone()))).unwrap();
         let Event::Turn { quality, .. } = Entry::from(serde_json::from_str::<EntryWire>(&line).unwrap()).event else { panic!() };
         assert_eq!(quality, q);

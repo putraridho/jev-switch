@@ -19,6 +19,7 @@ mod parity;
 mod provider_eval;
 mod pty_ux;
 mod task_type_accuracy;
+mod local_classifier;
 
 /// A command: its name, a one-line summary, and its entry point (the exit code it ends with).
 struct Command {
@@ -28,6 +29,7 @@ struct Command {
 }
 
 const COMMANDS: &[Command] = &[
+    Command { name: "local-classifier", about: "train and evaluate an offline local classifier", run: local_classifier::main },
     Command { name: "gate-scope", about: "what the gate has to run for the files a branch changed", run: gate_scope::main },
     Command { name: "arch-ratchet", about: "the architecture baseline may only shrink", run: arch_ratchet::main },
     Command { name: "comment-policy", about: "ban non-doc `//` comments in Rust source", run: comment_policy::main },

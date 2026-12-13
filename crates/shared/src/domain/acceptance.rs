@@ -10,6 +10,8 @@ pub enum Rejection {
     VerificationFailed,
     /// The person undid the turn's changes afterwards.
     Reverted,
+    /// The next user judgment explicitly corrected this answer.
+    Corrected,
 }
 
 /// The verdict on one user turn.
@@ -32,6 +34,7 @@ impl Acceptance {
             Self::Accepted => "accepted",
             Self::Rejected(Rejection::VerificationFailed) => "rejected (check failed)",
             Self::Rejected(Rejection::Reverted) => "rejected (reverted)",
+            Self::Rejected(Rejection::Corrected) => "rejected (corrected)",
             Self::Unverified => "unverified",
         }
     }
@@ -73,6 +76,8 @@ pub enum Rework {
     AfterFailedCheck,
     /// The person undid the turn before and this one edited the same files again.
     AfterRevert,
+    /// The next request corrected the preceding answer, even when no files changed.
+    AfterCorrection,
 }
 
 /// What the turn before left behind, for spotting rework.
@@ -101,6 +106,15 @@ pub fn rework_of(prior: Option<&Prior>, files: &[String]) -> Rework {
 
 /// What a finished turn adds to the audit log beyond its tokens and time. Every field has an
 /// empty default, which is what a line written before these existed reads as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RejectedAttempt {
+    /// The provider and model that failed verification (`provider · model`).
+    pub model: String,
+    pub task: String,
+    pub spent_tokens: u64,
+}
+
+/// Quality of the complete user turn, including a failed check before a bounded retry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Quality {
     /// The task type the router judged ("feature", "security", ...); empty when unknown.
@@ -114,6 +128,7 @@ pub struct Quality {
     /// Tokens the turn consumed over all its attempts, the cached share left out; 0 when the
     /// CLIs did not report them.
     pub spent_tokens: u64,
+    pub rejected_attempts: Vec<RejectedAttempt>,
 }
 
 #[cfg(test)]

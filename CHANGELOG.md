@@ -4,6 +4,14 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Automatic effort follows the task.** New sessions use `/effort auto`: quick edits use low effort, explanations and features use medium, and debugging, reviews and security use high. `/effort default` restores each CLI's own setting.
+- **Failed checks and repeated failed edits can move a turn up.** Automatic routing retries a failed project check once at a higher eligible tier, and can hand off repeated failed edits or checks while the turn is running. Pins, approval decisions, privacy rules, budgets and failover limits still apply.
+- **Routing learns corrections and accepted work.** An explicitly judged user correction rejects the preceding answer, including answer-only turns. A lower-tier model can keep a task type after enough comparable accepted outcomes; security and very hard work retain their stronger routes.
+- **Local judgment uses a trained offline classifier.** Confident non-light predictions refine the fallback rules; plain continuations skip the network judge. Security and light-route safeguards stay in place, and `cargo xtask local-classifier` retrains and evaluates without provider calls.
+- **Switching weighs cache costs and expiring quota.** Large warm sessions can try high effort before upgrading (`JEV_UPGRADE_WAITS=off` disables this); downgrade holds use the measured Opus/Sonnet cost ratio. Spare subscription allowance near reset can raise an everyday route when all reported windows have room.
+- **Workers skip unusable accounts.** Missing or unverified Grok installations and nonpositive, unavailable or unverified DeepSeek API balances are excluded before routing; account and quota failures no longer exhaust the worker's retry allowance. Doctor and the startup summary exclude accounts held by the runtime. Orchestration now defaults to turns already routed to a top model (`JEV_ORCH_REQUIRE_TOP=off` restores tier promotion).
+- **Copying chat text stays inside the chat pane.** Dragging through history leaves the divider and right panel out of the selection and clipboard, including when dragging across the panel.
+
 ## 1.51.1
 
 Clipboard paste fixes for macOS and image formats.

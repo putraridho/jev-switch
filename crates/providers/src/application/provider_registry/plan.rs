@@ -3,6 +3,8 @@
 
 use jev_backend::{PlanUsage, ProviderId};
 
+use crate::domain::credit::{Credit, CreditReading};
+
 use super::Runtime;
 
 /// The least time between two Gemini quota questions: each one starts `agy`.
@@ -18,6 +20,15 @@ pub(super) struct GeminiPlanSlot {
 impl GeminiPlanSlot {
     fn reading(&self) -> Option<PlanUsage> {
         self.reading.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+}
+
+/// Order balance observations by request start, so a slow older response cannot overwrite
+/// a newer empty balance or release a hold raised after that request began.
+fn store_credit(slot: &std::sync::Mutex<Option<CreditReading>>, credit: Credit, at_ms: u64) {
+    let mut reading = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if reading.as_ref().is_none_or(|r| r.at_ms <= at_ms) {
+        *reading = Some(CreditReading { credit, at_ms });
     }
 }
 
@@ -59,10 +70,48 @@ impl Runtime {
         let slot = self.balance.clone();
         let host = self.host.clone();
         handle.spawn(async move {
-            if let Some(b) = host.fetch_credit(key).await {
-                *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(b);
+            let asked_ms = host.now_ms();
+            if let Some(credit) = host.fetch_credit(key).await {
+                store_credit(&slot, credit, asked_ms);
             }
         });
+    }
+
+    /// Read DeepSeek's balance now and wait for the answer (the fetch has its own short
+    /// timeout). For a process whose first routing decision comes right after its start (the
+    /// delegate server), where the background fetch would not have answered yet.
+    pub async fn read_credit(&self) {
+        let Some(key) = self.host.env("DEEPSEEK_API_KEY").filter(|k| !k.trim().is_empty()) else { return };
+        let asked_ms = self.host.now_ms();
+        if let Some(credit) = self.host.fetch_credit(key).await {
+            self.note_credit(credit, asked_ms);
+        }
+    }
+
+    /// Record a balance reading taken at `at_ms`.
+    pub fn note_credit(&self, credit: Credit, at_ms: u64) {
+        store_credit(&self.balance, credit, at_ms);
+    }
+
+    pub(super) fn credit_reading(&self, p: ProviderId) -> Option<CreditReading> {
+        if p != ProviderId::DeepSeek {
+            return None;
+        }
+        self.balance.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    /// Whether the latest balance reading says `p`'s account cannot pay: routing leaves it out
+    /// until a reading shows credit again.
+    pub fn out_of_credit(&self, p: ProviderId) -> bool {
+        self.credit_reading(p).is_some_and(|r| r.empty())
+    }
+
+    /// A configured native API account must prove spendable credit before its first route.
+    /// A failed balance lookup is uncertainty, not permission to spend. Custom backends use
+    /// their own billing policy rather than the public DeepSeek account's balance.
+    pub fn credit_unverified(&self, p: ProviderId) -> bool {
+        p == ProviderId::DeepSeek && self.fundings.of(p) == crate::domain::funding::Funding::ApiKey
+            && self.credit_reading(p).is_none()
     }
 
     /// Update what a finished turn may have changed: Codex's and Gemini's plan readings,
@@ -83,10 +132,7 @@ impl Runtime {
 
     /// DeepSeek's remaining balance for display, `$12.34 left`, once the fetch has answered.
     pub fn credit_left(&self, p: ProviderId) -> Option<String> {
-        if p != ProviderId::DeepSeek {
-            return None;
-        }
-        self.balance.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        self.credit_reading(p).map(|r| r.credit.text)
     }
 
     pub fn note_plan(&mut self, p: ProviderId, plan: PlanUsage) {
@@ -103,6 +149,14 @@ impl Runtime {
     /// its window has not reset since.
     pub fn plan_utilization(&self, p: ProviderId) -> Option<f64> {
         self.plan_usage(p).map(|u| u.utilization)
+    }
+
+    /// Unused allowance about to reset can buy more reasoning on a native subscription.
+    /// Keys, custom endpoints and unknown funding never acquire a quota boost.
+    pub fn expiring_headroom(&self, p: ProviderId) -> bool {
+        self.fundings.of(p).is_native() && self.plan_usage(p).is_some_and(|plan| {
+            crate::domain::plan_headroom::expiring_headroom(&plan, self.host.now_ms() / 1000)
+        })
     }
 
     /// The plan window's reading (which window, how much is used), if one exists and its

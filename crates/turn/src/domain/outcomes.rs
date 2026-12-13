@@ -95,20 +95,22 @@ struct Last {
     task: String,
     acceptance: Acceptance,
     spent_tokens: u64,
+    answered: bool,
 }
 
 impl Last {
-    fn new(model: &str, task: &str, acceptance: Acceptance, spent_tokens: u64) -> Self {
-        Self { model: model.to_owned(), task: task.to_owned(), acceptance, spent_tokens }
+    fn new(model: &str, task: &str, acceptance: Acceptance, spent_tokens: u64, answered: bool) -> Self {
+        Self { model: model.to_owned(), task: task.to_owned(), acceptance, spent_tokens, answered }
     }
 
-    fn replace(&mut self, model: &str, task: &str, acceptance: Acceptance, spent_tokens: u64) {
+    fn replace(&mut self, model: &str, task: &str, acceptance: Acceptance, spent_tokens: u64, answered: bool) {
         self.model.clear();
         self.model.push_str(model);
         self.task.clear();
         self.task.push_str(task);
         self.acceptance = acceptance;
         self.spent_tokens = spent_tokens;
+        self.answered = answered;
     }
 }
 
@@ -154,27 +156,40 @@ impl Outcomes {
 
     /// [`Self::add_turn`] with the turn's acceptance given apart from its quality.
     fn count(&mut self, project: &str, model: &str, answered: bool, q: &Quality, acceptance: Acceptance) {
+        if q.rework == Rework::AfterRevert {
+            self.reject_last(project, Rejection::Reverted);
+        } else if q.rework == Rework::AfterCorrection {
+            self.reject_last(project, Rejection::Corrected);
+        }
+        let mut current = q.clone();
+        for failed in &q.rejected_attempts {
+            let quality = Quality { task: failed.task.clone(), spent_tokens: failed.spent_tokens, ..Quality::default() };
+            entry_mut(entry_mut(&mut self.by, &failed.model), &failed.task).add(&quality, Acceptance::Rejected(Rejection::VerificationFailed));
+            current.spent_tokens = current.spent_tokens.saturating_sub(failed.spent_tokens);
+        }
         if model.is_empty() {
             return;
         }
         let task = if q.task.is_empty() { UNKNOWN_TASK } else { q.task.as_str() };
-        if q.rework == Rework::AfterRevert {
-            self.reject_last(project);
-        }
         let acceptance = if answered { acceptance } else { Acceptance::Unverified };
-        entry_mut(entry_mut(&mut self.by, model), task).add(q, acceptance);
+        entry_mut(entry_mut(&mut self.by, model), task).add(&current, acceptance);
         match self.last.get_mut(project) {
-            Some(last) => last.replace(model, task, acceptance, q.spent_tokens),
+            Some(last) => last.replace(model, task, acceptance, current.spent_tokens, answered),
             None => {
-                self.last.insert(project.to_owned(), Last::new(model, task, acceptance, q.spent_tokens));
+                self.last.insert(project.to_owned(), Last::new(model, task, acceptance, current.spent_tokens, answered));
             }
         }
     }
 
     /// Take back the acceptance of `project`'s last turn. The caller records the turn that
     /// redid it as the new last turn right after, so the old one is never taken back twice.
-    fn reject_last(&mut self, project: &str) {
-        let Some(last) = self.last.get(project) else { return };
+    pub fn reject_correction(&mut self, project: &str) {
+        self.reject_last(project, Rejection::Corrected);
+    }
+
+    /// Idempotently revise the preceding answered turn; a failed attempt is never an answer.
+    fn reject_last(&mut self, project: &str, reason: Rejection) {
+        let Some(last) = self.last.get_mut(project).filter(|last| reason != Rejection::Corrected || last.answered) else { return };
         let Some(t) = self.by.get_mut(last.model.as_str()).and_then(|tasks| tasks.get_mut(last.task.as_str())) else { return };
         match last.acceptance {
             Acceptance::Rejected(_) => {}
@@ -188,6 +203,7 @@ impl Outcomes {
                 t.checked_tokens += last.spent_tokens;
             }
         }
+        last.acceptance = Acceptance::Rejected(reason);
     }
 
     /// Every (model, task type) with its tally.

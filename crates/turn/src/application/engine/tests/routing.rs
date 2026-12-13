@@ -323,7 +323,7 @@ async fn routing_off_picks_the_tiers_best_model_from_any_ready_provider_and_fail
     let report = r.engine.run_judged("thanks", Judged::Legacy(easy), &mut r.ui).await;
     assert_eq!(report.model.as_deref(), Some(top[0]), "downgrades slowly");
 
-    r.script(Codex, "printf 'FAIL:Connection reset by peer\\n'");
+    r.script(Codex, "printf 'FAIL:provider exploded\\n'");
     let again = CodeWant { tier: 1, confident: true, reason: "everyday".into(), signals: Value::Null.into() };
     let before = r.started().len();
     let report = r.engine.run_judged("and now", Judged::Legacy(again), &mut r.ui).await;
@@ -584,4 +584,54 @@ async fn a_turn_with_images_never_goes_to_a_model_that_cannot_see_them() {
     let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
     assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
     assert_eq!(r.started()[0].model, "deepseek-v4-pro");
+}
+
+#[tokio::test]
+async fn cascade_skips_only_settled_follow_ups() {
+    use jev_judgment::application::ports::{BoxFut, JevTransport};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountingTransport(Arc<AtomicUsize>);
+    impl JevTransport for CountingTransport {
+        fn ask_many(&self, _state: Value, _questions: Value) -> BoxFut<'_, anyhow::Result<Value>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Err(anyhow::anyhow!("fake failure")) })
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut r = rig(&[Claude]);
+    r.engine.router = Router::new(CountingTransport(calls.clone()), 1.0);
+    r.engine.previous = Some(("earlier".into(), "answer".into()));
+    assert!(matches!(r.engine.judge("yes do it", &mut r.ui).await, Judged::Providers(None)));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert!(r.ui.notes.is_empty());
+    r.engine.judge("no", &mut r.ui).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    r.engine.previous = None;
+    r.engine.judge("yes do it", &mut r.ui).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    r.engine.previous = Some(("earlier".into(), "answer".into()));
+    r.engine.attach_images(vec![PathBuf::from("shot.png")]);
+    r.engine.judge("yes do it", &mut r.ui).await;
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn auto_effort_follows_the_work_and_a_plain_follow_up_keeps_its_level() {
+    use jev_backend::Effort;
+    let mut r = rig(&[Claude]);
+    assert_eq!(r.engine.effort(), crate::domain::effort::EffortSetting::Auto, "the setting a session starts with");
+    assert_eq!(r.engine.last_effort(), None);
+    r.turn("rename the helper", want(TaskType::SimpleEdit)).await;
+    assert_eq!(r.engine.last_effort(), Some(Effort::Low));
+    r.turn("why does the importer deadlock under load", ProviderWant { continues_p: 0.1, ..want(TaskType::HardDebug) }).await;
+    assert_eq!(r.engine.last_effort(), Some(Effort::High));
+    r.turn("ok go on", ProviderWant { continues_p: 0.95, ..want(TaskType::Unclear) }).await;
+    assert_eq!(r.engine.last_effort(), Some(Effort::High), "a plain follow-up keeps the level of the turn it continues");
+    r.turn("add a paragraph to the readme", ProviderWant { continues_p: 0.1, ..want(TaskType::Docs) }).await;
+    assert_eq!(r.engine.last_effort(), Some(Effort::Low));
+    r.engine.set_effort(crate::domain::effort::EffortSetting::Default);
+    r.turn("add another", ProviderWant { continues_p: 0.1, ..want(TaskType::Docs) }).await;
+    assert_eq!(r.engine.last_effort(), None, "default passes nothing to the CLI");
 }

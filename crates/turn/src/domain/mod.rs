@@ -2,6 +2,7 @@ pub mod verification;
 pub mod checkpoints;
 pub mod verify_mode;
 pub mod turn_check;
+pub mod thrashing;
 pub mod outcomes;
 pub mod admission;
 pub mod budget;

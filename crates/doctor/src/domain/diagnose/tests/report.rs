@@ -21,6 +21,7 @@ fn a_blocked_provider_is_not_counted_ready() {
     let r = diagnose(&i);
     assert_eq!(r.ready_providers, vec![Claude]);
     assert!(find(&r, "blocked").detail.contains("codex: its login failed"));
+    assert!(!r.checks.iter().any(|c| c.title == "codex is ready"));
 }
 
 #[test]

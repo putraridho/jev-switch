@@ -280,6 +280,22 @@ async fn a_denied_tool_call_tells_the_model_why_and_the_turn_goes_on() {
 }
 
 #[tokio::test]
+async fn a_failed_check_after_a_tool_denial_never_starts_a_quality_retry() {
+    let repo = Repo::new("deny-quality-retry", true);
+    let script = "read p; echo more >> a.txt; echo 'ASK:Bash:cargo test --quiet'; read ans; echo FIN:partial";
+    let mut r = rig_in(repo.0.clone(), &states_for(&[Claude]), OK);
+    let checks = super::quality::FakeChecks::new(vec![super::quality::failing()], None);
+    r.engine = r.engine.with_track_changes(true)
+        .with_verify(crate::domain::verify_mode::VerifyMode::Command("c".into()), Some(checks), None)
+        .with_backend_factory(Box::new(move |_| Box::new(AskFake(script))));
+    let mut ui = Asked { answers: [Some(Decision::Deny { reason: "do not run it".into() })].into(), ..Asked::default() };
+    let report = ask_turn(&mut r.engine, &mut ui).await;
+    assert_eq!(report.attempts, 1);
+    assert!(matches!(report.verification, Some(crate::domain::verification::Verification::Failed { .. })));
+    assert_eq!(ui.questions.len(), 1);
+}
+
+#[tokio::test]
 async fn ctrl_c_at_the_question_cancels_the_turn_and_kills_the_cli() {
     let (mut engine, dir) = ask_engine("interrupt");
     let mut ui = Asked { answers: [None].into(), ..Asked::default() };

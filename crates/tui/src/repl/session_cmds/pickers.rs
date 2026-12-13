@@ -149,7 +149,7 @@ pub(in crate::repl) fn effort_picker(setting: EffortSetting, detail: &str, lk: &
     let choice = |name: &str, about: String, to: EffortSetting| Choice::new(name, about, setting == to).runs(format!("/effort {name}"));
     let choices = vec![
         choice("default", "each CLI's own setting".into(), EffortSetting::Default),
-        choice("auto", "follows the model's tier: light low, top high".into(), EffortSetting::Auto),
+        choice("auto", "follows the work: quick edits low, hard bugs high".into(), EffortSetting::Auto),
         choice("low", level(1, "fast, cheap"), EffortSetting::Fixed(Effort::Low)),
         choice("medium", level(2, ""), EffortSetting::Fixed(Effort::Medium)),
         choice("high", level(3, "slow, thorough"), EffortSetting::Fixed(Effort::High)),
@@ -381,7 +381,7 @@ Every turn goes to claude-opus-5-5 (claude), context up to 1M.
 ━━ EFFORT ────────────────────────────────────────── /effort
 
   default  each CLI's own setting
-▸ auto     follows the model's tier: light low, top high
+▸ auto     follows the work: quick edits low, hard bugs high
   low      ●○○  fast, cheap
   medium   ●●○
   high     ●●●  slow, thorough
@@ -407,7 +407,7 @@ effort: auto
 PLANNER ────────────────────────────────────────────────────────────────
 
 a top model: the turn's own when it can take the delegate tool
-a multi-part request on an everyday route gets a top planner
+a multi-part request on an everyday route stays with one model
 claude-opus-5-5 · gpt-6.1-sol
 
 WORKERS ────────────────────────────────────────────────────────────────

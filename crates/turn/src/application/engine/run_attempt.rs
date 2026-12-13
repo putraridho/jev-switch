@@ -73,7 +73,7 @@ impl Engine {
         Some(format!(".jev/handoff/{name}"))
     }
 
-    pub(super) async fn run_attempt(&mut self, chosen: Chosen, prompt: &str, ui: &mut dyn Ui, cancel: &Cancel) -> Attempt {
+    pub(super) async fn run_attempt(&mut self, chosen: Chosen, prompt: &str, ui: &mut dyn Ui, cancel: &Cancel, may_escalate: bool) -> Attempt {
         let provider = chosen.spec.provider;
         let named_mcp = self.named_mcp.clone();
         let sent = self.prompt_for(provider, chosen.spec.id, prompt);
@@ -83,9 +83,11 @@ impl Engine {
                     chosen.spec.id, (self.now)())) {
             ui.switch_cost(&cache::switch_note(&est, warm, &format!("{provider} {}", chosen.spec.id)));
         }
-        if let Some(effort) = self.effort.resolve(chosen.spec.tier) {
+        let effort = self.effort.resolve(&chosen.effort);
+        if let Some(effort) = effort {
             backend.set_effort(effort);
         }
+        self.last_effort = effort;
         if let Some(on) = self.persistent {
             backend.set_persistent(on);
         }
@@ -116,6 +118,9 @@ impl Engine {
         let mut seen = jev_session::domain::turn_record::TurnShown::default();
         let mut steps: Vec<ToolStep> = Vec::new();
         let mut tool_errors = 0u32;
+        let mut thrashing = crate::domain::thrashing::Thrashing::default();
+        let thrash_signal = tokio::sync::Notify::new();
+        let thrashed = std::sync::atomic::AtomicBool::new(false);
         let mut failed_tools: Vec<String> = Vec::new();
         let mut steered: Vec<String> = Vec::new();
         let mut swap: Option<backend::ModelSwap> = None;
@@ -166,8 +171,17 @@ impl Engine {
                         _ => {}
                     }
                     match other {
-                        Event::Tool(summary) => steps.push(ToolStep::Call(summary.clone())),
-                        Event::ToolResult { ok, .. } => steps.push(ToolStep::Result { ok: *ok }),
+                        Event::Tool(summary) => {
+                            steps.push(ToolStep::Call(summary.clone()));
+                            thrashing.call(summary);
+                        }
+                        Event::ToolResult { ok, .. } => {
+                            steps.push(ToolStep::Result { ok: *ok });
+                            if thrashing.result(*ok) && may_escalate && !approver.said_no.load(std::sync::atomic::Ordering::SeqCst) {
+                                thrashed.store(true, std::sync::atomic::Ordering::SeqCst);
+                                thrash_signal.notify_one();
+                            }
+                        }
                         _ => {}
                     }
                     match other {
@@ -193,6 +207,7 @@ impl Engine {
             let result = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => None,
+                _ = thrash_signal.notified() => Some(Err(TurnError::new(ErrorKind::Other, "repeated failed edits or project checks; handing the partial work to a stronger model"))),
                 r = backend::run_turn_steered(&*backend, &req, idle, &mut on_event, &approver, steering) => Some(r),
             }
             .filter(|_| !cancel.is_cancelled());
@@ -203,6 +218,10 @@ impl Engine {
         let cancelled = result.is_none();
         runtime.after_turn(provider);
         let mut result = result.unwrap_or_else(|| Err(TurnError::new(ErrorKind::Other, "cancelled by the user")));
+        let thrashing = thrashed.load(std::sync::atomic::Ordering::SeqCst);
+        if thrashing {
+            result = Err(TurnError::new(if said_no { ErrorKind::ToolDenied } else { ErrorKind::Other }, format!("repeated failed edits or project checks; partial changes remain in the working tree\n{}", failed_tools.join("\n"))));
+        }
         if let Ok(out) = &result {
             if crate::domain::mcp_access::access_refusal_for(&out.text, &named_mcp) {
                 result = Err(TurnError::new(ErrorKind::Other, out.text.clone()).with_usage(out.usage));
@@ -236,6 +255,6 @@ impl Engine {
             }
         }
         let shown_live = stream && (!held.is_empty() || streamed_any);
-        Attempt { chosen, tools, seen, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, background_results, background_noticed, saved_rule, swap, blocked, unshown, shown_live, kept_answer: None }
+        Attempt { chosen, tools, seen, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, thrashing: thrashing && !said_no, tool_denied: said_no, background_results, background_noticed, saved_rule, swap, blocked, unshown, shown_live, kept_answer: None }
     }
 }

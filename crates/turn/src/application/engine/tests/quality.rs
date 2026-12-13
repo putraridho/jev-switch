@@ -7,14 +7,14 @@ use crate::domain::outcomes::Outcomes;
 use crate::domain::verify_mode::VerifyMode;
 
 /// A fake project check: answers from a queue (the last answer repeats) and records what it ran.
-struct FakeChecks {
+pub(super) struct FakeChecks {
     runs: Mutex<Vec<String>>,
     answers: Mutex<Vec<CheckRun>>,
     quick: Option<&'static str>,
 }
 
 impl FakeChecks {
-    fn new(answers: Vec<CheckRun>, quick: Option<&'static str>) -> Arc<Self> {
+    pub(super) fn new(answers: Vec<CheckRun>, quick: Option<&'static str>) -> Arc<Self> {
         Arc::new(Self { runs: Mutex::new(Vec::new()), answers: Mutex::new(answers), quick })
     }
     fn ran(&self) -> Vec<String> {
@@ -47,7 +47,7 @@ fn rig_with_checks(repo: &Repo, mode: VerifyMode, checks: &Arc<FakeChecks>) -> R
     r
 }
 
-fn failing() -> CheckRun {
+pub(super) fn failing() -> CheckRun {
     CheckRun::Failed { output: "boom: a.txt does not compile".into() }
 }
 
@@ -80,6 +80,7 @@ async fn a_failed_check_rejects_the_turn_and_is_told_to_the_next_turn_once() {
     let repo = Repo::new("failed", true);
     let checks = FakeChecks::new(vec![failing(), CheckRun::Passed], None);
     let mut r = rig_with_checks(&repo, VerifyMode::Command("make check".into()), &checks);
+    r.engine.set_pin(Pin::Model(Claude, "claude-sonnet-5-5".into()));
     let first = r.turn("edit a", want(TaskType::Feature)).await;
     assert_eq!(first.quality.acceptance, Acceptance::Rejected(Rejection::VerificationFailed));
     assert!(r.ui.notes.iter().any(|n| n.contains("failed")), "{:?}", r.ui.notes);
@@ -177,6 +178,7 @@ async fn reuse_off_always_runs_the_check() {
     let repo = Repo::new("reuse-off", true);
     let checks = FakeChecks::new(vec![failing()], Some("cargo check"));
     let mut r = rig_with_checks(&repo, VerifyMode::Auto, &checks);
+    r.engine.guards.failover.max_attempts = Some(1);
     r.engine = r.engine.with_verify_reuse(false);
     r.script(Claude, edits_then_runs("cargo check", "ok"));
     let report = r.turn("edit a", want(TaskType::Feature)).await;
@@ -196,7 +198,7 @@ async fn a_check_that_did_not_decide_accepts_nothing() {
 }
 
 #[tokio::test]
-async fn redoing_a_turn_the_person_undid_is_rework_and_takes_the_acceptance_back() {
+async fn redoing_a_turn_the_person_undid_is_rework_on_the_next_model_up_and_takes_the_acceptance_back() {
     let repo = Repo::new("revert", true);
     let checks = FakeChecks::new(vec![CheckRun::Passed], None);
     let mut r = rig_with_checks(&repo, VerifyMode::Command("c".into()), &checks);
@@ -204,8 +206,13 @@ async fn redoing_a_turn_the_person_undid_is_rework_and_takes_the_acceptance_back
     r.engine.undo_last().unwrap();
     let redo = r.turn("edit a again", want(TaskType::Feature)).await;
     assert_eq!(redo.quality.rework, Rework::AfterRevert);
-    let t = &r.engine.outcomes().by_model()["claude · claude-sonnet-5-5"];
-    assert_eq!((t.accepted, t.rejected, t.rework), (1, 1, 1));
+    assert_eq!(r.started()[1].model, "claude-opus-5-5", "an undone change moves the redo one tier up");
+    assert!(r.ui.routes[1].contains("moved up from claude-sonnet-5-5 after an undone change"), "{:?}", r.ui.routes);
+    let by_model = r.engine.outcomes().by_model();
+    let undone = &by_model["claude · claude-sonnet-5-5"];
+    assert_eq!((undone.accepted, undone.rejected, undone.rework), (0, 1, 0), "the undone turn is a rejection of the model that wrote it");
+    let redone = &by_model["claude · claude-opus-5-5"];
+    assert_eq!((redone.accepted, redone.rejected, redone.rework), (1, 0, 1));
 }
 
 #[tokio::test]
@@ -258,4 +265,79 @@ async fn a_pin_still_wins_over_learned_outcomes() {
     r.engine = r.engine.with_outcomes(records_favouring("codex · gpt-6.1-terra", "claude · claude-sonnet-5-5"), true);
     r.engine.set_pin(Pin::Model(Claude, "claude-sonnet-5-5".into()));
     assert_eq!(r.turn(LONG, new_task(TaskType::Feature)).await.provider, Some(Claude));
+}
+
+#[tokio::test]
+async fn a_failed_check_retries_once_a_tier_up_and_keeps_both_outcomes_and_spend() {
+    let repo = Repo::new("quality-retry", true);
+    let checks = FakeChecks::new(vec![failing(), CheckRun::Passed], None);
+    let mut r = rig_with_checks(&repo, VerifyMode::Command("make check".into()), &checks);
+    let report = r.turn("edit a", want(TaskType::Feature)).await;
+    let started = r.started();
+    assert_eq!(started.len(), 2);
+    assert_eq!(started[0].model, "claude-sonnet-5-5");
+    assert_eq!(started[1].model, "claude-opus-5-5");
+    assert!(started[1].prompt.contains("[verification failed]") && started[1].prompt.contains("boom: a.txt"));
+    assert_eq!((report.attempts, report.quality.spent_tokens, report.quality.retries), (2, 14, 1));
+    assert_eq!(report.quality.acceptance, Acceptance::Accepted);
+    assert_eq!(report.quality.rejected_attempts.len(), 1);
+    let models = r.engine.outcomes().by_model();
+    assert_eq!((models["claude · claude-sonnet-5-5"].rejected, models["claude · claude-opus-5-5"].accepted), (1, 1));
+    assert_eq!(models.values().map(|m| m.checked_tokens).sum::<u64>(), 14, "retry tokens count once");
+    assert_eq!(checks.ran(), ["make check", "make check"]);
+}
+
+#[tokio::test]
+async fn a_quality_retry_stops_after_one_even_if_the_check_still_fails() {
+    let repo = Repo::new("quality-bounded", true);
+    let checks = FakeChecks::new(vec![failing()], None);
+    let mut r = rig_with_checks(&repo, VerifyMode::Command("c".into()), &checks);
+    let report = r.turn("edit a", want(TaskType::Feature)).await;
+    assert_eq!(report.attempts, 2);
+    assert_eq!(report.quality.acceptance, Acceptance::Rejected(Rejection::VerificationFailed));
+    assert_eq!(checks.ran().len(), 2);
+}
+
+#[tokio::test]
+async fn an_explicit_correction_rejects_an_answer_only_turn_but_a_follow_up_does_not() {
+    let mut r = rig(&[Claude]);
+    let first = r.turn("explain", want(TaskType::Explain)).await;
+    assert_eq!(first.quality.acceptance, Acceptance::Unverified);
+    let mut correction = want(TaskType::Explain);
+    correction.correction_p = Some(0.9);
+    let second = r.turn("that is wrong; check the caller", correction).await;
+    assert_eq!(second.quality.rework, Rework::AfterCorrection);
+    let model = format!("claude · {}", first.model.unwrap());
+    assert_eq!(r.engine.outcomes().by_model()[model.as_str()].rejected, 1);
+    r.turn("yes go ahead", want(TaskType::Explain)).await;
+    assert_eq!(r.engine.outcomes().by_model().values().map(|m| m.rejected).sum::<u32>(), 1);
+}
+
+#[tokio::test]
+async fn repeated_failed_edits_interrupt_and_continue_once_on_a_stronger_model() {
+    let mut r = rig_with(&states_for(&[Claude]), "printf 'TOOL:Edit a.rs\\nRESULT:failed\\nTOOL:Edit a.rs\\nRESULT:failed\\nTOOL:Edit a.rs\\nRESULT:failed\\n'; sleep 0.05; printf 'FIN:done\\n'");
+    let report = r.turn("edit a", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered);
+    assert_eq!(report.attempts, 2);
+    assert_eq!(r.started()[1].model, "claude-opus-5-5");
+    assert!(r.started()[1].prompt.contains("partial working tree"));
+    assert!(r.ui.notes.iter().any(|n| n.contains("repeated failed edits/checks")));
+}
+
+#[tokio::test]
+async fn a_kept_blocked_answer_still_snapshots_and_checks_its_partial_changes() {
+    let repo = Repo::new("kept-blocked-check", true);
+    let checks = FakeChecks::new(vec![CheckRun::Passed], None);
+    let ready = [Claude, Codex];
+    let mut r = rig_in(repo.0.clone(), &states_for(&ready), OK);
+    r.engine = r.engine.with_track_changes(true).with_verify(VerifyMode::Command("c".into()), Some(checks.clone()), None);
+    let a = first_choice(TaskType::Feature, &ready);
+    let b = if a == Claude { Codex } else { Claude };
+    r.script(a, "echo more >> a.txt; printf 'TOOL:Edit a.txt\\nRESULT:ok\\nTOOL:Bash cargo test\\nFAILED:could not resolve host\\nFIN:I cannot run the tests because my sandbox has no network access.\\n'");
+    r.script(b, AUTH);
+    let report = r.turn("edit a and test it", want(TaskType::Feature)).await;
+    assert_eq!(report.status, TurnStatus::Answered);
+    assert!(report.changes.is_some());
+    assert_eq!(checks.ran(), ["c"]);
+    assert_eq!(report.verification, Some(crate::domain::verification::Verification::Passed));
 }

@@ -94,8 +94,46 @@ const SENSITIVE_WORDS: &[&str] = &[
     "encryption",
 ];
 
-/// Judge `request` with the local rules.
+pub(super) fn contains_words(request: &str, words: &[&str]) -> bool {
+    Text::new(request).any_phrase(words)
+}
+
+/// The trained model shipped with the executable. Only weights are embedded, never prompts.
+static MODEL: LazyLock<super::classifier::Model> = LazyLock::new(|| {
+    super::classifier::Model::from_bytes(include_bytes!("classifier/weights.bin")).expect("validated embedded classifier")
+});
+
+/// Judge locally with a trained classifier, retaining conservative structural signals.
 pub fn judge(request: &str) -> LocalJudgment {
+    with_model(request, &MODEL)
+}
+
+/// A network-free simple edit requires both a structural edit cue and a very confident
+/// trained prediction. The score is a selection threshold, not a calibrated probability.
+pub fn settled_edit(request: &str) -> bool {
+    rules(request).task == TaskType::SimpleEdit && MODEL.predict_with(request, super::classifier::Thresholds { confidence: 0.98, margin: 0.95 }).is_some_and(|p| p.task == TaskType::SimpleEdit)
+}
+
+/// The same policy with explicit weights, for held-out evaluation and offline training.
+/// A light prediction cannot widen the rule's light routes: the held-out set still contains
+/// too many top-task misses there. A confident non-light prediction can correct the rules.
+pub fn with_model(request: &str, model: &super::classifier::Model) -> LocalJudgment {
+    let mut local = rules(request);
+    if super::cascade::plain_follow_up(request) { return local; }
+    if let Some(prediction) = model.predict_with(request, super::classifier::Thresholds::default()) {
+        let light = matches!(prediction.task, TaskType::SimpleEdit | TaskType::Explain | TaskType::Docs | TaskType::CurrentInfo);
+        let rule_light = matches!(local.task, TaskType::SimpleEdit | TaskType::Explain | TaskType::Docs | TaskType::CurrentInfo);
+        if !light || rule_light {
+            local.task = prediction.task;
+            local.task_confidence = CLEAR_CONFIDENCE;
+            local.continues_p = NEW_TASK_CONTINUES;
+        }
+    }
+    local
+}
+
+/// Structural rules retained for fallback, edit/continuation signals and the evaluation baseline.
+pub fn rules(request: &str) -> LocalJudgment {
     let text = Text::new(request);
     let opens_with_edit = text.starts_with(EDIT | NOUN_VERB);
     let edits = opens_with_edit || text.any_word(EDIT) || text.joined_verb;

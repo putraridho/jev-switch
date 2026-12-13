@@ -107,6 +107,7 @@ fn frame(app: &mut App, style: Style) -> view::Frame {
             sheet.scroll = sheet.scroll.min(sheet.max_scroll());
         }
         app.screen_rows.clone_from(&frame.rows);
+        app.set_screen_panes(&frame.panes);
         if let Some(sel) = &app.selection {
             crate::views::screen_selection::highlight(&mut frame.rows, sel);
         }
