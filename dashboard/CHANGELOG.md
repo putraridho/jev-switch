@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The preview shows the page again after you change its width.** On a busy computer, switching the preview to another width could leave the pane with no picture until the page changed by itself, because the browser ignored the request for new pictures while it was already sending them. The preview now asks for a fresh picture once the new width is in place.
 - **Worktree merges handle local Claude settings on newer Git versions.** Staging names only project files, so excluding `.claude/settings.local.json` no longer makes Git reject the merge. Local permission rules still travel with the session and stay out of commits.
 
 ## 1.1.1
