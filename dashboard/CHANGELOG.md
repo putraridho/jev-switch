@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.1.1
+
+Tables in Chat's replies can be selected.
+
+### Fixed
+
+- **Select and copy text in a table.** Dragging across a reply skipped the table entirely, so nothing in it could be marked or copied. Table cells now take part in the selection, and copying a table gives one row per line with the cells tab-separated, ready to paste into a spreadsheet.
+
 ## 1.1.0
 
 A side panel and the Usage dashboard, text selection in Chat, clearer folder changes, steadier scrolling.
