@@ -6,10 +6,12 @@ use super::*;
 fn security_rule_beats_jevs_task_type() {
     let strong = Signals { security_keywords: Security::Strong, ..sig(TaskType::Docs) };
     let by_p = Signals { security_p: 0.9, ..sig(TaskType::Docs) };
-    let weak_edit = Signals { security_keywords: Security::Weak, edit_p: 0.6, ..sig(TaskType::Docs) };
-    let weak_no_edit = Signals { security_keywords: Security::Weak, edit_p: 0.1, ..sig(TaskType::Docs) };
+    let weak_edit = Signals { security_keywords: Security::Weak, edit_p: 0.6, security_p: 0.5, ..sig(TaskType::Docs) };
+    let weak_no_edit = Signals { security_keywords: Security::Weak, edit_p: 0.1, security_p: 0.5, ..sig(TaskType::Docs) };
+    let weak_edit_jev_doubts = Signals { security_keywords: Security::Weak, edit_p: 0.6, security_p: 0.2, ..sig(TaskType::Docs) };
+    let weak_edit_no_jev = Signals { source: SignalSource::LocalRules, ..weak_edit_jev_doubts.clone() };
     let f = Fixture::new(&PROVIDERS);
-    for (s, security) in [(strong, true), (by_p, true), (weak_edit, true), (weak_no_edit, false)] {
+    for (s, security) in [(strong, true), (by_p, true), (weak_edit, true), (weak_no_edit, false), (weak_edit_jev_doubts, false), (weak_edit_no_jev, true)] {
         let d = f.run(&mut RoutingState::default(), Some(&s), NEW_TASK_WORDS).unwrap();
         assert_eq!(d.task == TaskType::Security, security, "{s:?}");
         if security {

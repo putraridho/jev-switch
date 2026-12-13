@@ -25,7 +25,7 @@ pub struct Autopsy {
 
 fn provider_cause(provider: &str, kind: &ErrorKind) -> &'static str {
     match kind {
-        ErrorKind::Quota { .. } => "quota: the usage limit was reached",
+        ErrorKind::Quota { .. } | ErrorKind::ModelQuota { .. } => "quota: the usage limit was reached",
         ErrorKind::NotEntitled => "plan: the model is not part of the plan",
         ErrorKind::Auth => "login: the login or key is missing or expired",
         ErrorKind::OutOfCredit => "credit: the account has no credit left",

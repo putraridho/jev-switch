@@ -77,7 +77,7 @@ impl Delegator {
                     match react {
                         Some(note) if counted < MAX_WORKER_ATTEMPTS => {
                             retries.push(note);
-                            let limit = matches!(f.err.kind, jev_backend::ErrorKind::Quota { .. });
+                            let limit = matches!(f.err.kind, jev_backend::ErrorKind::Quota { .. } | jev_backend::ErrorKind::ModelQuota { .. });
                             part = part.retry(TakeOver { worker_id: f.id.clone(), provider: f.spec.provider.to_string(), limit });
                         }
                         _ => {

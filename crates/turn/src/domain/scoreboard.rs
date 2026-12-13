@@ -52,7 +52,7 @@ pub struct Scoreboard {
 /// A failure in the words of the scoreboard.
 pub fn failure_label(kind: &ErrorKind) -> &'static str {
     match kind {
-        ErrorKind::Quota { .. } => "limit",
+        ErrorKind::Quota { .. } | ErrorKind::ModelQuota { .. } => "limit",
         ErrorKind::NotEntitled => "not on plan",
         ErrorKind::Auth => "login",
         ErrorKind::OutOfCredit => "no credit",

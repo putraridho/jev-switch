@@ -127,3 +127,22 @@ fn a_turn_without_extra_folders_never_sends_the_field() {
     let sent: Value = serde_json::from_str(&acp.drain()[0]).unwrap();
     assert!(sent["params"].get("additionalDirectories").is_none(), "{sent}");
 }
+
+#[test]
+fn antigravity_third_party_quota_banner_with_no_usage_fails_instead_of_finishing() {
+    let banner = "\n⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 40h18m44s.\n";
+    let mut acp = Acp::for_agent(Agent::Antigravity);
+    setup(&mut acp, Mode::Auto, None);
+    acp.parse(&update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":banner}})));
+    let events = acp.parse(&json!({"id":5,"result":{"stopReason":"end_turn"}}));
+    assert!(
+        matches!(events.as_slice(), [Event::Failed { message }] if message.contains("Third-party quota reached") && message.contains("40h18m44s")),
+        "{events:?}"
+    );
+
+    let mut acp = Acp::for_agent(Agent::Antigravity);
+    setup(&mut acp, Mode::Auto, None);
+    acp.parse(&update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":banner}})));
+    let events = acp.parse(&json!({"id":5,"result":{"stopReason":"end_turn","usage":{"inputTokens":100,"outputTokens":25}}}));
+    assert!(matches!(events.last(), Some(Event::Finished(_))), "a real answer with reported usage finishes normally: {events:?}");
+}

@@ -180,14 +180,14 @@ fn scratch_repo(task: &Task, root: &Path) -> anyhow::Result<()> {
 }
 
 /// What a command printed and how it ended; `None` when it ran out of time.
-struct Finished {
-    stdout: String,
-    stderr: String,
-    code: Option<i32>,
+pub(crate) struct Finished {
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+    pub(crate) code: Option<i32>,
 }
 
 /// Run `command` in `cwd`, killing it when `timeout` passes. An error is the failure to start it.
-fn run_timed(command: &mut Command, cwd: &Path, timeout: Duration) -> std::io::Result<Option<Finished>> {
+pub(crate) fn run_timed(command: &mut Command, cwd: &Path, timeout: Duration) -> std::io::Result<Option<Finished>> {
     let mut child = command.current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let drain = |mut pipe: Box<dyn Read + Send>| std::thread::spawn(move || {
         let mut bytes = Vec::new();

@@ -124,6 +124,23 @@ impl Runtime {
         (!ladder.ready_for(needed_rung(p))).then(|| format!("below the {} rung it needs", needed_rung(p).label()))
     }
 
+    /// Why a `/model` pin on `p` cannot run right now: a usage-limit cooldown, a session
+    /// block, or the readiness exclusion. Separate from [`Self::exclusion`] so status views
+    /// that show cooldowns and blocks in their own sections do not repeat them.
+    pub fn pin_exclusion(&self, p: ProviderId, now_ms: u64) -> Option<String> {
+        if let Some(left) = self.cooldown_left(p, now_ms) {
+            return Some(format!("hit its usage limit (cooling down for {})", format_left(left)));
+        }
+        if let Some(reason) = self.blocked.get(&p) {
+            return Some(match reason {
+                super::BlockReason::Auth => self.auth_failure_hint(p),
+                super::BlockReason::UnusableHere => crate::domain::login_hints::unusable_here_hint(p).to_string(),
+                super::BlockReason::Unsupported => crate::domain::login_hints::unsupported_hint(p).to_string(),
+            });
+        }
+        self.exclusion(p, now_ms)
+    }
+
     /// One view per provider that is ready by its probe: the rung reached, when it was last
     /// proven, when it is tried again, and what to do about a failed rung.
     pub fn readiness_views(&self, now_ms: u64) -> Vec<ReadinessView> {

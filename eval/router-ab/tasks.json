@@ -1,0 +1,169 @@
+[
+  {
+    "id": "images-blind-model",
+    "kind": "feature",
+    "commit": "845e2546",
+    "hidden": [
+      "crates/catalog/src/domain/model_table/tests/catalog.rs",
+      "crates/turn/src/application/engine/tests/routing.rs"
+    ],
+    "checks": [
+      { "package": "jev-catalog", "tests": ["only_deepseek_v4_pro_is_blind_to_attached_images"] },
+      { "package": "jev-turn", "tests": ["a_turn_with_images_never_goes_to_a_model_that_cannot_see_them"] }
+    ],
+    "prompt": "DeepSeek's API replaces every image sent to the model deepseek-v4-pro with the text [Unsupported Image] (deepseek-flash does read images). Make jev-code never send a turn with attached images to a model that cannot see them:\n\n- In jev-catalog, add `pub fn sees_images(spec: &ModelSpec) -> bool`, exported from the model table module next to `models` and `find`. deepseek-v4-pro is the only catalogued model it returns false for.\n- In jev-turn's model choice, when the turn has attached images, routing and failover skip models that cannot see them. With no images attached nothing changes.\n- When the person pinned a model that cannot see the attached images, the turn ends with NoRoute without starting any model, and its message contains \"cannot see the attached images\".\n\nAdd tests for the new behaviour and keep the existing tests passing."
+  },
+  {
+    "id": "older-claude-models",
+    "kind": "simple_edit",
+    "commit": "8b0e69a2",
+    "hidden": ["crates/catalog/src/domain/model_table/tests/catalog.rs"],
+    "checks": [
+      { "package": "jev-catalog", "tests": ["older_claude_models_are_listed_after_the_current_ones_and_never_routed_by_default"] }
+    ],
+    "prompt": "Add the older Claude models to the model catalog (jev-catalog's model table) so a person can pin them by id: claude-fable-5-1, claude-fable-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6, claude-sonnet-5, claude-sonnet-4-6 and claude-haiku-4-5.\n\n- List them after the current Claude models, so the first Claude model in the table for each family (opus, sonnet, haiku, fable) is still the current one.\n- None of them may appear in any default routing chain (`default_chain`) for any task type, very hard or not.\n- claude-haiku-4-5 has a 200,000-token context window. Fill the other fields with values consistent with the current models of the same family.\n\nKeep the existing tests passing."
+  },
+  {
+    "id": "gemini-neon",
+    "kind": "simple_edit",
+    "commit": "4b13b7e1",
+    "hidden": [
+      "crates/catalog/src/domain/model_table/tests/catalog.rs",
+      "crates/catalog/src/domain/model_table/tests/pick.rs"
+    ],
+    "checks": [
+      { "package": "jev-catalog", "tests": ["gemini_neon_comes_before_argon_in_the_frontier_chains"] }
+    ],
+    "prompt": "Add Google's Gemini 4 Neon (model id gemini-4-neon, provider Gemini) to the model catalog in jev-catalog as a Top-tier model that is not reserved for very hard work. In the default routing chains for security, hard debugging and review, put it right before gemini-4-argon. Leave the rest of the chains as they are, and update existing tests whose expectations change because of the new model."
+  },
+  {
+    "id": "mcp-ineligible-provider",
+    "kind": "hard_debug",
+    "commit": "b985e9f4",
+    "hidden": ["crates/turn/src/application/engine/tests/failover.rs"],
+    "checks": [
+      { "package": "jev-turn", "tests": ["a_named_mcp_server_on_an_ineligible_provider_does_not_block_auto_routing", "failover_keeps_routing_when_the_remaining_mcp_provider_is_ineligible"] }
+    ],
+    "prompt": "Bug: when a prompt names an MCP server (for example \"Use Linear to find my issues\") and the only providers configured with that server are not eligible to be routed to automatically (for example Gemini, which auto routing leaves out by default), auto routing does not fall back to the other usable providers: the turn ends without an answer instead of going to, say, Codex. The same happens on failover: if the provider that has the server hits its usage limit and the only other provider with it is ineligible, the turn should fail over to an eligible provider that lacks the server.\n\nExpected: prefer providers configured with every named MCP server only when one of them is eligible for the route; otherwise route normally among all usable providers, and say so in the route note (\"MCP: no eligible provider is configured for <names>; routing normally\"). A user or team pin keeps working as it does now. The logic lives in jev-turn's `choose_model.rs`.\n\nFix it and add tests that reproduce both cases."
+  },
+  {
+    "id": "acp-reported-usage",
+    "kind": "feature",
+    "commit": "d43e97d3",
+    "hidden": ["crates/backend/src/infrastructure/gemini/acp/tests/session.rs"],
+    "checks": [
+      { "package": "jev-backend", "tests": ["consumption_reported_with_the_finished_prompt_is_used_and_half_reports_are_not"] }
+    ],
+    "prompt": "ACP agents (Antigravity, Grok) may report token usage in the result of a finished `session/prompt`: `result.usage` with optional `inputTokens`, `outputTokens` and `cachedReadTokens`. jev-backend's ACP client (crates/backend/src/infrastructure/gemini/acp.rs) ignores it, so the consumption of these turns is always unavailable.\n\nUse it: when `result.usage` gives both `inputTokens` and `outputTokens` as numbers, the finished event's usage is Reported with those counts; `cached_input_tokens` comes from `cachedReadTokens` (0 when absent), capped at the input count; `context_tokens` stays what the session already measured from `usage_update`. Anything less (a count missing, a count that is not a number, null, not an object) leaves the usage as it is today: Unavailable with zero counts, never a half-reported number.\n\nAdd tests."
+  },
+  {
+    "id": "dsh-unresumable-session",
+    "kind": "hard_debug",
+    "commit": "54c7e79e",
+    "hidden": ["crates/backend/src/infrastructure/gemini/acp/tests/deepseek.rs"],
+    "checks": [
+      { "package": "jev-backend", "tests": ["unresumable_session_falls_back_to_session_new", "fallback_session_new_error_fails_instead_of_looping"] }
+    ],
+    "prompt": "Bug: when jev-code resumes a DeepSeek (dsh) ACP session with `session/resume` and dsh rejects it (an error answering that request, e.g. code -32602 \"Invalid params\" with data \"session is not resumable: <id>\"), the turn fails. It should recover: send `session/new` instead, with the same cwd and MCP servers and reusing the request id of the rejected `session/resume`, then carry on exactly as after any `session/new` (the usual setup requests, then the prompt), and finish the turn with the new session id. If that fallback `session/new` fails too, the turn fails with the error's message; it must never loop.\n\nThe ACP client is crates/backend/src/infrastructure/gemini/acp.rs (`Agent::DeepSeek`). Fix it and add tests."
+  },
+  {
+    "id": "grok-reasoning-effort",
+    "kind": "feature",
+    "commit": "40660cb2",
+    "hidden": [
+      "crates/backend/src/infrastructure/gemini/acp/tests/grok.rs",
+      "crates/backend/src/infrastructure/grok/grok_cli/tests/command.rs"
+    ],
+    "checks": [
+      { "package": "jev-backend", "tests": ["a_set_effort_becomes_the_grok_session_option_before_the_prompt", "an_effort_grok_refuses_fails_the_turn_with_its_reason", "antigravity_never_gets_an_effort_option", "a_set_effort_reaches_headless_grok_and_none_passes_nothing"] }
+    ],
+    "prompt": "Grok turns ignore the reasoning effort chosen in jev-code. Make both ways of running Grok take it:\n\n- Headless grok CLI backend (crates/backend/src/infrastructure/grok/grok_cli): when an effort is set with `set_effort`, pass `--reasoning-effort <effort.name()>`; with none set, pass nothing.\n- ACP (`grok agent stdio`, crates/backend/src/infrastructure/gemini/acp.rs) takes no such flag. Add `Acp::set_effort(&mut self, effort: Effort)`. For `Agent::Grok`, after the session setup requests and before `session/prompt`, send `session/set_config_option` with params `{sessionId, configId: \"reasoning_effort\", value: <effort.name()>}`, wait for its result, then send the prompt. The effort stays set for later turns. If Grok answers that request with an error, the turn fails with that error, reported the way other ACP request errors are. Other agents (Antigravity) never get this option.\n\nAdd tests."
+  },
+  {
+    "id": "codex-network-access",
+    "kind": "feature",
+    "commit": "b3c95c06",
+    "hidden": [
+      "crates/backend/src/infrastructure/codex/codex_cli/tests/command.rs",
+      "crates/backend/src/infrastructure/codex/codex_cli/tests/stream_events.rs"
+    ],
+    "checks": [
+      { "package": "jev-backend", "tests": ["network_is_opened_only_when_asked_and_only_in_workspace_write", "a_command_the_sandbox_blocked_gets_one_hint_and_only_while_the_network_is_closed"] }
+    ],
+    "prompt": "Commands Codex runs in its `workspace-write` sandbox cannot use the network or open local ports, so things like test runners that listen on 127.0.0.1 fail with no explanation. In jev-backend's Codex CLI backend (crates/backend/src/infrastructure/codex/codex_cli):\n\n- Add `CodexBackend::with_network(self, on: bool) -> Self` (off by default), set from `CODEX_NETWORK` in the environment or ~/.jev-router.env (on, true, yes or 1, any case). When on, new and resumed turns pass `-c sandbox_workspace_write.network_access=true`, but only when the sandbox is workspace-write and the turn is not in plan mode.\n- While the network is off, when a command fails and its output looks like the sandbox refused the network or a port (a permission error such as EPERM or \"operation not permitted\" together with a network word like listen, bind, connect, socket, localhost or 127.0.0.1, or \"could not resolve host\", or \"network is unreachable\"), emit one `Event::Hint` after its tool result saying the sandbox may have blocked it and how to turn CODEX_NETWORK on. At most one such hint per turn, and none while the network is on.\n\nAdd tests."
+  },
+  {
+    "id": "markdown-tables-edge-cases",
+    "kind": "frontend",
+    "commit": "64b796bb",
+    "hidden": ["crates/tui/src/render/markdown/tests/tables.rs"],
+    "checks": [
+      { "package": "jev-tui", "tests": ["a_pipe_inside_inline_code_stays_in_its_cell", "a_table_without_outer_pipes_matches_the_piped_form", "a_pipe_in_prose_keeps_inline_code_styled", "malformed_tables_fall_back_to_prose"] }
+    ],
+    "prompt": "jev-code renders Markdown tables in terminal replies (crates/tui/src/render/markdown.rs and markdown/table.rs), but only the simplest form. Make these work:\n\n- A table written without the outer pipes (`name | n` / `--|--` / `alpha | 1`) renders exactly like the same table with them.\n- A `|` inside an inline code span, or escaped as `\\|`, does not split a cell; the cell shows `a|b` or `x | y`.\n- A line of prose that contains a pipe inside inline code is not a table, and its code span is still styled as code.\n- Something that looks like a table but is malformed (no delimiter row, a delimiter row with the wrong number of columns, rows wider than the header) falls back to prose, rendered with the normal inline styling.\n\nAdd tests."
+  },
+  {
+    "id": "replies-cut-off",
+    "kind": "frontend",
+    "commit": "213a452d",
+    "hidden": [
+      "crates/tui/src/render/markdown/tests/code.rs",
+      "crates/tui/src/render/markdown/tests/layout.rs",
+      "crates/tui/src/render/markdown/tests/tables.rs"
+    ],
+    "checks": [
+      { "package": "jev-tui", "tests": ["wide_tables_wrap_inside_their_columns", "tables_with_too_many_columns_are_stacked", "long_code_lines_wrap_instead_of_being_cut"] }
+    ],
+    "prompt": "Terminal replies get cut off: a Markdown table wider than the window and a code line longer than the window both end in an ellipsis (crates/tui/src/render/markdown.rs and markdown/table.rs, rendered by `answer_text(text, look, width)`). Nothing should be cut:\n\n- A table that does not fit narrows its widest columns, one at a time, and wraps each cell inside its column, with a rule (`─`) between rows. Columns are never squeezed below 8 characters; when the table cannot fit that way it is stacked instead: each row as `header: value` lines (wrapped to the width), with a blank line between rows. At width 20, `| a | b |\\n|---|---|\\n| a very long cell that does not fit | x |\\n| `y` | z |` renders (ANSI styling stripped) as:\n\n```\na                  b\n─────────────────  ─\na very long cell   x\nthat does not fit\n─────────────────  ─\ny                  z\n```\n\nand at width 20, `| first | second | third |\\n|---|---|---|\\n| one two three | four five six | seven |` renders as:\n\n```\nfirst: one two three\nsecond: four five\nsix\nthird: seven\n```\n\n- A code line longer than the width wraps onto the next line, keeping the code block's indent: at width 16, a fenced block holding `alpha beta gamma delta` renders as `    alpha beta gamma` then `    delta`.\n- URLs are still never broken.\n\nAdd tests."
+  },
+  {
+    "id": "grok-api-key-over-login",
+    "kind": "hard_debug",
+    "commit": "7465ec9a",
+    "hidden": [
+      "crates/backend/src/infrastructure/grok/grok_cli/tests/key_home.rs",
+      "crates/backend/src/infrastructure/grok/grok_cli/tests/mod.rs"
+    ],
+    "checks": [
+      { "package": "jev-backend", "tests": ["the_mirror_is_needed_only_when_a_key_meets_a_saved_login", "real_home_follows_grok_home_else_dot_grok", "the_mirror_links_everything_but_the_login_and_writes_reach_the_real_home"] }
+    ],
+    "prompt": "Bug: a person who set XAI_API_KEY still gets Grok turns billed to their saved `grok login` (its free plan, which stops at its usage limit), because the Grok CLI prefers a saved login (`auth.json` in its home folder) over the key. Fix it in jev-backend's headless Grok backend (crates/backend/src/infrastructure/grok/grok_cli): when a key is set and a login is saved, run Grok with `GROK_HOME` pointing at a mirror folder under jev-code's state folder that has everything of the real Grok home except the login, so Grok uses the key while sessions, config, skills and memory stay shared. The person's own login must never be touched.\n\nPut the logic in a new module `grok_cli/key_home.rs` (`mod key_home;` in grok_cli.rs), with these functions:\n\n- `needs_mirror(env: &[(String, String)], real: &Path) -> bool`: true only when `env` sets XAI_API_KEY and `real` holds a saved login (`auth.json`).\n- `real_home(lookup: &dyn Fn(&str) -> Option<String>, home: Option<&Path>) -> Option<PathBuf>`: Grok's real home: `GROK_HOME` when `lookup` gives a non-blank value, else `<home>/.grok`, else None.\n- `sync_mirror(real: &Path, mirror: &Path) -> std::io::Result<()>`: create `mirror` if needed and make it hold a symlink to every entry of `real` except the login files (`auth.json` and anything starting with `auth.json`, such as its lock file), so writes through the mirror land in the real home. Run again each turn: entries that left `real` leave the mirror, new ones are added, and a login written into the mirror is removed (never the real one).\n\nUse it for every headless Grok turn. Add tests in grok_cli/tests/key_home.rs."
+  },
+  {
+    "id": "queued-messages-sync",
+    "kind": "hard_debug",
+    "commit": "fd69e54b",
+    "hidden": [
+      "crates/tui/src/app/frontend_loop/tests.rs",
+      "crates/tui/src/app/screen_state/tests/keys.rs",
+      "crates/tui/src/console/terminal_ui/tests/front_tests.rs"
+    ],
+    "checks": [
+      { "package": "jev-tui", "tests": ["up_does_not_withdraw_a_message_already_taken_by_the_model", "ctrl_c_withdraws_each_waiting_message_before_stopping", "clearing_the_queue_withdraws_every_pending_copy_from_the_turn"] }
+    ],
+    "prompt": "Bug, in jev-code's terminal UI: messages a person queues while a turn runs can get out of sync with the turn. Two cases:\n\n1. Up takes the last queued message back into the editor for editing. If the model already took that message (the provider reported it as `FrontMsg::Steered` and that update is waiting in the front end's channel) but the key is handled before the update, Up withdraws a message the model already has. In crates/tui/src/app/frontend_loop.rs, apply every update already waiting in the channel before handling a key: add `fn key_after_updates(app: &mut App, rx: &mut mpsc::UnboundedReceiver<FrontMsg>, key: KeyEvent, now: Instant) -> Vec<Action>` that drains `rx` through `app.on_front` and then runs `app.on_key`, and use it in the event loop. Put this module's unit tests in crates/tui/src/app/frontend_loop/tests.rs (`#[cfg(test)] mod tests;`).\n2. Ctrl-C while a turn runs clears the queue and stops the turn, but the provider still holds the queued messages and can send them after they vanished from the screen. Ctrl-C must emit `Action::Unsteer(text)` for each queued message, in order, before `Action::Stop`. Likewise the terminal console's `clear_queue` (crates/tui/src/console/terminal_ui/console_api.rs) must withdraw every dropped copy from the running turn, so none of them is sent later, while a message steered afresh after the clear still goes through.\n\nFix both and add tests."
+  },
+  {
+    "id": "codex-thread-config",
+    "kind": "feature",
+    "commit": "d9d5e74f",
+    "hidden": [
+      "crates/backend/src/infrastructure/codex/codex_cli/tests/app_server.rs",
+      "crates/backend/src/infrastructure/codex/codex_cli/tests/command.rs"
+    ],
+    "checks": [
+      { "package": "jev-backend", "tests": ["the_turn_settings_go_in_the_config_of_a_new_and_a_resumed_thread", "effort_goes_in_the_thread_config_on_new_and_resumed_turns_and_only_when_set", "every_turn_runs_the_app_server_in_the_project_with_goals_off_and_no_deprecated_overrides", "attached_mcp_server_goes_in_the_thread_config"] }
+    ],
+    "prompt": "Codex 0.175.0 deprecates the `-c/--config` override (\"Override a legacy configuration key\") and fails a run on an unknown key. jev-backend's Codex backend (crates/backend/src/infrastructure/codex/codex_cli) still passes turn settings that way when it starts `codex app-server`. Move them into the `config` object of the `thread/start` and `thread/resume` requests instead:\n\n- The command line becomes exactly `codex app-server --disable goals`, run in the project folder, for new and resumed turns alike, whatever is set.\n- Add `CodexBackend::thread_config(&self, request: &TurnRequest) -> Option<serde_json::Value>`: the config object for the turn, or None when there is nothing to set (then the request carries no `config` key at all). It holds what the overrides held, with the same meaning: `model_reasoning_effort` when an effort is set; `sandbox_workspace_write.network_access: true` when the network is on, the sandbox is workspace-write and the turn is not in plan or ask mode; `sandbox_workspace_write.writable_roots` for the turn's extra folders in a workspace-write sandbox; and the attached MCP server under `mcp_servers.<name>` with its `command`, its `args` (split like a shell would, so a quoted argument stays one argument), `tool_timeout_sec: 3600`, and `default_tools_approval_mode: \"approve\"` only in edit and auto modes.\n- Both `thread/start` and `thread/resume` send it.\n\nUpdate the tests that expected `-c` overrides, and add tests."
+  },
+  {
+    "id": "worker-search-commands",
+    "kind": "security",
+    "commit": "1b388d08",
+    "hidden": ["crates/approval/src/domain/tests/worker_command.rs"],
+    "checks": [
+      { "package": "jev-approval", "tests": ["a_worker_runs_read_only_and_project_commands_inside_its_folder", "a_worker_never_commits_uses_the_network_or_runs_what_a_person_must_allow", "a_worker_stays_inside_its_worktree"] }
+    ],
+    "prompt": "Delegated workers (jev-approval's `worker_may_run(command)`, crates/approval/src/domain/worker_command.rs) cannot search the project: `rg`, `find` and `fd` are refused, because no \"always\" rule can allow them safely (a rule for `find` would also allow `find -exec`). Since a worker's command is judged as typed, judge these directly. Allow a simple command (each segment of a `&&`/`|` chain, alongside the existing rules) when it only searches or reports a version:\n\n- `rg` without `--pre` or `--hostname-bin` (both run a program);\n- `find` without `-exec`, `-execdir`, `-ok`, `-okdir`, `-delete`, `-fls`, `-fprint`, `-fprint0` or `-fprintf`;\n- `fd` (or `fdfind`) without `--exec`, or a short flag group containing `x` or `X`;\n- `<program> --version` with nothing else, where the program is a plain unquoted name (letters, digits, `_`, `-`, `.`), not a path such as `./build`.\n\nEverything else stays as it is: a command that leaves the worktree (an absolute path, `~`, `..`) is still refused, and so is a chain where any segment is refused (committing, adding, the network, ...).\n\nAdd tests."
+  }
+]

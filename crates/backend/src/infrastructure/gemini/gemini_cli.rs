@@ -16,11 +16,11 @@ use crate::{classify_common, Backend, Decision, ErrorKind, Event, PermissionRequ
 
 pub mod auth;
 mod command;
-mod errors;
+pub(super) mod errors;
 pub(super) mod stream_events;
 
 use command::{bin_from_env, gemini_args};
-use errors::{classify_text, reset_after};
+use errors::{classify_text, is_third_party_quota, reset_after};
 
 #[cfg(test)]
 mod tests;
@@ -172,6 +172,9 @@ impl Backend for GeminiBackend {
     }
 
     fn classify_error(&self, message: &str) -> ErrorKind {
+        if is_third_party_quota(message) {
+            return ErrorKind::ModelQuota { resets_at: reset_after(message).map(String::into_boxed_str) };
+        }
         match classify_common(message).or_else(|| classify_text(message)) {
             Some(ErrorKind::Quota { resets_at: None }) => ErrorKind::Quota { resets_at: reset_after(message) },
             Some(kind) => kind,

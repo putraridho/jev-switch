@@ -8,6 +8,14 @@ pub const CODE_EDIT_P: f64 = 0.5;
 /// keyword-less security questions Sonnet missed and Opus fixed scored 0.86-0.97;
 /// 0.85 catches all but one at 0.60, for 0.9% more turns on Opus than 0.90.
 pub const CODE_SECURITY_P: f64 = 0.85;
+/// Code mode: an edit whose only security signal is a weak keyword ("session", "token",
+/// "sandbox", "permission") counts as security work only when Jev rates it at least this likely
+/// to be about security. Those words name ordinary plumbing too: on 2026-12-13 the rule sent an
+/// ACP `session/resume` fix, a reasoning-effort option and a Codex network setting to Opus,
+/// and Sonnet did each correctly when pinned. On lunagraph, 34 of the 52 weak-keyword edits
+/// scored below 0.5; Sonnet was correct on all 10 graded ones in every band (a small sample),
+/// so no miss Opus fixed is lost. Without Jev's answer the keyword alone still decides.
+pub const WEAK_SECURITY_P: f64 = 0.5;
 /// Code mode default for `CODE_STRONG_THRESHOLD`: Jev `reasoning` confidence at or
 /// above which a turn goes strong. On lunagraph, Sonnet's answers with reasoning
 /// confidence 0.75-0.85 were 31 correct and 2 partial that Opus didn't fix either;

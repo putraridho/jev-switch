@@ -35,3 +35,12 @@ use super::*;
         assert_eq!(b.classify_error("the sign in page redirects twice"), ErrorKind::Other);
         assert_eq!(b.classify_error("Authentication failed: please sign in again"), ErrorKind::Auth);
     }
+
+    #[test]
+    fn third_party_quota_is_model_quota_with_reset_duration() {
+        let msg = "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 40h18m44s.";
+        assert_eq!(
+            agy().classify_error(msg),
+            ErrorKind::ModelQuota { resets_at: Some("40h18m44s".into()) }
+        );
+    }

@@ -141,7 +141,7 @@ impl Engine {
                 }
             }
             let pinned = pin.provider();
-            if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.exclusion(p, now)?))) {
+            if let Some((p, why)) = pinned.and_then(|p| Some((p, self.runtime.pin_exclusion(p, now)?))) {
                 return Err(NoRoute::PinUnusable { what: format!("pinned provider {p} cannot be used: {why}") });
             }
             if let Some(steered) = base.steered_off.filter(|p| pinned == Some(*p)) {

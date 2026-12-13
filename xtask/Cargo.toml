@@ -21,6 +21,7 @@ jev-judgment = { path = "../crates/judgment" }
 jev-catalog = { path = "../crates/catalog" }
 libc = "0.2"
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 

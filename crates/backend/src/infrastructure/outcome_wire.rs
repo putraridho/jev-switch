@@ -10,6 +10,7 @@ use jev_shared::infrastructure::token_usage_wire::UsageWire;
 pub fn error_kind_name(kind: &ErrorKind) -> &'static str {
     match kind {
         ErrorKind::Quota { .. } => "quota",
+        ErrorKind::ModelQuota { .. } => "model_quota",
         ErrorKind::NotEntitled => "not_entitled",
         ErrorKind::Auth => "auth",
         ErrorKind::OutOfCredit => "out_of_credit",

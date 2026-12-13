@@ -18,6 +18,7 @@ mod orch_report;
 mod parity;
 mod provider_eval;
 mod pty_ux;
+mod router_ab;
 mod task_type_accuracy;
 mod local_classifier;
 
@@ -45,6 +46,7 @@ const COMMANDS: &[Command] = &[
     Command { name: "baseline", about: "run a fixed task set on fixed providers and record it", run: baseline::main },
     Command { name: "orch-report", about: "does orchestrate mode save money", run: orch_report::main },
     Command { name: "task-type-accuracy", about: "does Jev's task_type judgment agree with the labels", run: task_type_accuracy::main },
+    Command { name: "router-ab", about: "does the router beat a pinned model on real past commits", run: router_ab::main },
     Command { name: "provider-eval", about: "measure the provider routing table from data", run: provider_eval::main },
 ];
 

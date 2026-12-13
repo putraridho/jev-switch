@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Weak security keywords now check Jev before forcing the security chain.** Edits mentioning ordinary plumbing words such as `session`, `token`, `sandbox` or `permission` only override routing to the security chain when Jev rates them at least 0.5 likely to be about security; local rules without Jev still use the keyword alone.
+- **Antigravity third-party quota warnings now fail over to Gemini models.** When Antigravity returns its inline "Third-party quota reached" notice with no usage, jev-code treats it as a model-level limit, skips Antigravity's third-party models for the session, and moves on to first-party Gemini models instead of ending the turn with the warning text.
+- **Rate-limited `/model` pins name the cooldown.** Pinning a model or provider that is cooling down after a usage limit (or blocked for the session) now reports that reason instead of saying "not logged in or not entitled".
+
 ## 1.52.0
 
 Adaptive routing, automatic effort, reliable provider failover, and cleaner chat copying.

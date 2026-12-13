@@ -217,6 +217,7 @@ fn other_text(provider: &str, model: &str) -> KindText {
 fn kind_text(kind: &ErrorKind, provider: &str, model: &str) -> KindText {
     match kind {
         ErrorKind::Quota { resets_at } => quota_text(resets_at.as_deref(), provider),
+        ErrorKind::ModelQuota { resets_at } => quota_text(resets_at.as_deref(), &format!("{provider}:{model}")),
         ErrorKind::NotEntitled => entitlement_text(provider, model),
         ErrorKind::Auth => auth_text(provider),
         ErrorKind::OutOfCredit => out_of_credit_text(provider),
@@ -241,7 +242,7 @@ pub fn next_steps_for(kind: &ErrorKind, provider: &str) -> Vec<String> {
 /// The mark for a failure kind (never colour alone): `■` a limit, `◌` a login, `✗` the rest.
 fn kind_mark(kind: &ErrorKind) -> &'static str {
     match kind {
-        ErrorKind::Quota { .. } => "■",
+        ErrorKind::Quota { .. } | ErrorKind::ModelQuota { .. } => "■",
         ErrorKind::Auth => "◌",
         _ => "✗",
     }

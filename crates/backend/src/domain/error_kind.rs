@@ -7,6 +7,9 @@ use super::blocked_answer::BlockedBy;
 pub enum ErrorKind {
     /// Usage limit or rate limit; `resets_at` is the CLI's own wording, if any.
     Quota { resets_at: Option<String> },
+    /// Usage limit for one model (or third-party model family on a host like Antigravity);
+    /// the provider's other models can still serve. `resets_at` is the CLI's own wording, if any.
+    ModelQuota { resets_at: Option<Box<str>> },
     /// The model or feature is not part of the user's plan.
     NotEntitled,
     /// Not logged in, or the login or key expired.
@@ -55,6 +58,6 @@ impl ErrorKind {
     /// than that the work went wrong. Such a failure costs no retry: the provider or model
     /// is left out and the next one is tried.
     pub fn unavailable(&self) -> bool {
-        matches!(self, Self::Quota { .. } | Self::NotEntitled | Self::Auth | Self::OutOfCredit | Self::UnusableHere | Self::Unsupported)
+        matches!(self, Self::Quota { .. } | Self::ModelQuota { .. } | Self::NotEntitled | Self::Auth | Self::OutOfCredit | Self::UnusableHere | Self::Unsupported)
     }
 }

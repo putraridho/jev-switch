@@ -146,3 +146,12 @@ fn a_new_session_ends_a_folder_hold_after_the_folder_was_fixed() {
     rt.forget_unusable_here();
     assert!(rt.usable(NOW + 1).has_provider(Gemini));
 }
+
+#[test]
+fn pin_exclusion_names_usage_limit_cooldown_instead_of_leaving_it_blank() {
+    let mut rt = runtime();
+    rt.cool_down(Claude, None, NOW);
+    assert!(rt.exclusion(Claude, NOW + 1).is_none(), "status views report cooldowns separately");
+    let why = rt.pin_exclusion(Claude, NOW + 1).unwrap();
+    assert!(why.contains("usage limit") && why.contains("cooling down"), "{why}");
+}

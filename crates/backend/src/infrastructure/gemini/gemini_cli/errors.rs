@@ -3,16 +3,45 @@
 use crate::ErrorKind;
 
 /// How long until a quota resets, from Gemini's "Your quota will reset after
-/// 3h20m5s." (the shared classifier only knows the "resets ..." wording).
+/// 3h20m5s." or Antigravity's "Resets in 40h18m44s." (the shared classifier only
+/// knows the "resets <time>" wording).
 pub(super) fn reset_after(message: &str) -> Option<String> {
-    const KEY: &str = "reset after ";
-    let at = message.to_ascii_lowercase().find(KEY)? + KEY.len();
-    let word = message[at..].split_whitespace().next()?.trim_end_matches(['.', ',']);
-    (!word.is_empty()).then(|| word.to_string())
+    let lower = message.to_ascii_lowercase();
+    for key in ["reset after ", "resets in "] {
+        let Some(pos) = lower.find(key) else { continue };
+        let at = pos + key.len();
+        if let Some(word) = message[at..].split_whitespace().next().map(|w| w.trim_end_matches(['.', ','])) {
+            if !word.is_empty() {
+                return Some(word.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Whether `message` reports Antigravity's third-party model quota rather than the
+/// whole provider's quota: first-party Gemini models can still serve.
+pub(super) fn is_third_party_quota(message: &str) -> bool {
+    message.to_ascii_lowercase().contains("third-party quota")
+}
+
+/// Antigravity ACP reports third-party quota exhaustion as plain warning text with
+/// `stopReason: "end_turn"` and no usage or tool calls. Detect that banner so the
+/// turn fails over instead of finishing as a green answer.
+pub(in crate::infrastructure::gemini) fn inline_quota_notice(text: &str) -> bool {
+    let trimmed = text.trim();
+    if !trimmed.starts_with('⚠') {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    lower.contains("third-party quota") || lower.contains("quota reached")
 }
 
 /// What only these CLIs say: their capacity and auth wording, and a blank answer.
 pub(super) fn classify_text(message: &str) -> Option<ErrorKind> {
+    if is_third_party_quota(message) {
+        return Some(ErrorKind::ModelQuota { resets_at: reset_after(message).map(String::into_boxed_str) });
+    }
     let lower = message.to_lowercase();
     let has = |phrases: &[&str]| phrases.iter().any(|p| lower.contains(p));
     if has(&["resource_exhausted", "exhausted your capacity", "too many requests"]) {

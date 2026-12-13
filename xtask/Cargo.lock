@@ -1675,6 +1675,7 @@ dependencies = [
  "jev-judgment",
  "libc",
  "regex",
+ "serde",
  "serde_json",
  "sha2",
 ]

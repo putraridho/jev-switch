@@ -246,3 +246,22 @@ use crate::application::provider_registry::BlockReason;
         rt.note_credit(Credit { text: "$1.00 left".into(), spendable: true }, NOW);
         assert!(rt.usable(NOW).has_provider(ProviderId::DeepSeek));
     }
+
+    #[test]
+    fn antigravity_third_party_quota_skips_third_party_models_and_keeps_gemini_usable() {
+        let mut rt = Runtime::for_tests(vec![availability(ProviderId::Gemini, State::Ready)]);
+        let mut excluded = HashSet::new();
+        let err = TurnError::new(
+            ErrorKind::ModelQuota { resets_at: Some("40h18m44s".into()) },
+            "⚠ Third-party quota reached. Please switch to Gemini models. Resets in 40h18m44s.",
+        );
+        let note = rt.react(ProviderId::Gemini, "claude-opus-5-5-high", &err, &mut excluded, NOW).unwrap();
+        assert!(note.contains("antigravity:claude-opus-5-5-high") || note.contains("gemini:claude-opus-5-5-high"), "{note}");
+        assert!(note.contains("40h18m44s"), "{note}");
+        assert!(rt.cooldown_left(ProviderId::Gemini, NOW).is_none(), "Gemini models must not be cooled down");
+        let usable = rt.usable(NOW);
+        assert!(usable.has_provider(ProviderId::Gemini));
+        assert!(rt.unusable_models.contains(&(ProviderId::Gemini, "claude-opus-5-5-high".into())));
+        assert!(rt.unusable_models.contains(&(ProviderId::Gemini, "claude-sonnet-5-5-high".into())));
+        assert!(!rt.unusable_models.contains(&(ProviderId::Gemini, "gemini-4-neon-high".into())));
+    }

@@ -53,6 +53,19 @@ impl Runtime {
                 let when = resets_at.as_deref().map(|r| format!(" (resets {r})")).unwrap_or_default();
                 Some(format!("{provider} hit its limit{when}: trying the next model"))
             }
+            ErrorKind::ModelQuota { resets_at } => {
+                self.mark_unusable(provider, model);
+                if provider == ProviderId::Gemini && !model.starts_with("gemini-") && err.message.to_ascii_lowercase().contains("third-party") {
+                    for (_, id) in every_model_of(provider) {
+                        if !id.starts_with("gemini-") {
+                            self.mark_unusable(provider, &id);
+                            excluded.insert((provider, id));
+                        }
+                    }
+                }
+                let when = resets_at.as_deref().map(|r| format!(" (resets {r})")).unwrap_or_default();
+                Some(format!("{provider}:{model} hit its limit{when}: trying the next model"))
+            }
             ErrorKind::NotEntitled => {
                 self.mark_unusable(provider, model);
                 Some(format!("{provider}:{model} is not on your plan: trying the next model"))
