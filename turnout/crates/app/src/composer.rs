@@ -225,6 +225,14 @@ impl Workspace {
                 "Queue a message for when {} finishes this turn…",
                 self.asker().replace("The AI", "the AI")
             ),
+            None if !busy && self.session.elsewhere.turn.is_some() => format!(
+                "Queue a message for when the turn {} finishes…",
+                self.session
+                    .elsewhere
+                    .turn
+                    .as_ref()
+                    .map_or("elsewhere", |r| r.place.phrase())
+            ),
             None if matches!(
                 self.session.status(),
                 turnout_core::domain::session::Status::Failed
@@ -232,7 +240,10 @@ impl Workspace {
             {
                 "Tell the AI what to do next…".to_string()
             }
-            None => "Ask anything…".to_string(),
+            None => match self.session.elsewhere.place() {
+                Some(place) => format!("Ask anything. It also shows {}.", place.phrase()),
+                None => "Ask anything…".to_string(),
+            },
         };
         self.composer
             .update(cx, |a, cx| a.set_placeholder(placeholder, cx));
@@ -280,7 +291,7 @@ impl Workspace {
                     "Reply"
                 } else if asking {
                     "Tell it"
-                } else if busy {
+                } else if busy || self.session.must_wait() {
                     "Queue"
                 } else {
                     "Send"

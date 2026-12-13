@@ -24,6 +24,7 @@ impl HistoryPort for Saved {
     fn sessions(&self, _: usize) -> Vec<SessionRow> {
         let now = now_ms();
         let row = |key: &str, title: &str, ago_min: u64, turns| SessionRow {
+            also_open: None,
             key: key.into(),
             title: title.into(),
             folder: "/tmp/parser".into(),
@@ -253,6 +254,35 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             if scene == "switch-details" {
                 ws.open_switches.insert(0);
             }
+        }
+        "shared" => {
+            use turnout_core::domain::elsewhere::{Elsewhere, Place, RunningThere};
+            let mut first = working_turn();
+            for step in &mut first.steps {
+                step.state = StepState::Done;
+            }
+            first.end = Some(TurnEnd::Done);
+            first.took_ms = Some(72_000);
+            first.asked_ms = now_ms() - 6 * 60_000;
+            let mut followed = done_turn();
+            followed.prompt = "Make the error say which line was blank.".into();
+            followed.typed_in = Some(Place::Terminal);
+            followed.asked_ms = now_ms() - 3 * 60_000;
+            ws.take(open(vec![first, followed]), cx);
+            ws.session.pick = Pick::Provider("codex".into());
+            ws.take(
+                Update::Elsewhere(Elsewhere {
+                    open_in: Some(Place::Terminal),
+                    turn: Some(RunningThere {
+                        place: Place::Terminal,
+                        prompt: "Also treat non-breaking spaces and tabs as empty.".into(),
+                        doing: "Edit src/parser.rs".into(),
+                        started_ms: now_ms() - 20_000,
+                        by: "Codex".into(),
+                    }),
+                }),
+                cx,
+            );
         }
         "session-menu" | "rename" => ws.take(open(vec![failed_turn()]), cx),
         "failed" | "command-menu" | "command-filter" => {

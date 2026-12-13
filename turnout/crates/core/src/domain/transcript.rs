@@ -210,6 +210,8 @@ pub struct Turn {
     pub asked_ms: u64,
     /// How long it took, once it ended.
     pub took_ms: Option<u64>,
+    /// Where it was typed, when that was another program with the session open.
+    pub typed_in: Option<super::elsewhere::Place>,
 }
 
 /// The lines of output kept for a failed step.

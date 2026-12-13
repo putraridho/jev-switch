@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **One session can be open in the terminal and in Turnout at once.** When another program saves newer turns into the session, jev-code takes them in before your next message instead of splitting the session in two. If a turn is still running there, jev-code waits for it (Ctrl-C keeps your message back) and then shows the turns that came in.
+
 ## 1.52.1
 
 Fewer false security upgrades, Antigravity third-party quota failover, and clearer pin cooldown messages.

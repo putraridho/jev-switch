@@ -335,6 +335,22 @@ impl Workspace {
             Update::Undone(line) => self.notice = Some(line),
             Update::Problem(line) => self.notice = Some(line),
             Update::Workers(w) => self.session.workers = w,
+            Update::Elsewhere(now) => {
+                if let Some(next) = self.session.elsewhere_now(now, now_ms()) {
+                    self.host.send(Command::Send {
+                        text: next,
+                        attachments: Vec::new(),
+                        steer: self.steer(),
+                    });
+                    self.start_tick(cx);
+                }
+                self.follow();
+            }
+            Update::Followed { turns, place } => {
+                self.session.followed(turns, place);
+                self.reload_saved(cx);
+                self.follow();
+            }
         }
         cx.notify();
     }
@@ -766,6 +782,44 @@ impl Workspace {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .when(in_settings, |d| d.text_center().pl(t.control()))
                     .child(title),
+            )
+            .when_some(
+                self.session.elsewhere.place().filter(|_| !in_settings),
+                |d, place| {
+                    let running = self.session.elsewhere.turn.is_some();
+                    d.child(
+                        div()
+                            .id("elsewhere-pill")
+                            .flex()
+                            .items_center()
+                            .gap(t.len(6.0))
+                            .h(t.control())
+                            .px(t.len(10.0))
+                            .rounded(px(8.0))
+                            .border_1()
+                            .border_color(Palette::line_strong())
+                            .text_size(t.small())
+                            .text_color(Palette::text2())
+                            .tooltip(crate::tooltip::text(if running {
+                                format!(
+                                    "A turn is running {}. Messages you send wait for it.",
+                                    place.phrase()
+                                )
+                            } else {
+                                format!(
+                                    "This session is open {} too. Turns from either show in both.",
+                                    place.phrase()
+                                )
+                            }))
+                            .child(div().size(t.len(6.0)).rounded_full().bg(if running {
+                                Palette::text()
+                            } else {
+                                Palette::faint()
+                            }))
+                            .child(Icon::Terminal.view(t.icon(), Palette::text2()))
+                            .child(format!("Also open {}", place.short())),
+                    )
+                },
             )
             .when(!files.is_empty() && !in_settings, |d| {
                 d.child(

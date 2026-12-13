@@ -67,6 +67,18 @@ impl Workspace {
                 },
             ),
         };
+        let (color, line) = match (&self.session.elsewhere.turn, self.session.elsewhere.place()) {
+            (Some(there), _) if status == Status::Idle => (
+                Some(Palette::text().into()),
+                if there.by.is_empty() {
+                    format!("Running {}", there.place.phrase())
+                } else {
+                    format!("{} running {}", there.by, there.place.phrase())
+                },
+            ),
+            (_, Some(place)) => (color, format!("{line} · also open {}", place.short())),
+            _ => (color, line),
+        };
         let line_color: Hsla = match status {
             Status::NeedsYou => Palette::needs().into(),
             Status::Failed => Palette::failed().into(),
@@ -113,8 +125,14 @@ impl Workspace {
                 );
             }
             let (folder, key) = (s.folder.clone(), s.key.clone());
-            let note: Option<SharedString> =
-                (s.folder != self.session.folder).then(|| folder_name(&s.folder).to_owned().into());
+            let mut note: Vec<String> = Vec::new();
+            if s.folder != self.session.folder {
+                note.push(folder_name(&s.folder).to_owned());
+            }
+            if let Some(place) = s.also_open {
+                note.push(format!("Also open {}", place.short()));
+            }
+            let note: Option<SharedString> = (!note.is_empty()).then(|| note.join(" · ").into());
             list = list.child(
                 row(
                     ("saved", i),

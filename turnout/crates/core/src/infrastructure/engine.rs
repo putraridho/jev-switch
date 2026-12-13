@@ -14,8 +14,10 @@ use tokio::sync::{oneshot, Mutex};
 
 use crate::application::{Command, EnginePort, PlanRow, Provider, Steer, Update};
 use crate::domain::asks::{Approval, ApprovalAnswer, Choice, Question, Questions, Reply};
+use crate::domain::elsewhere::{Elsewhere, Place, RunningThere};
 use crate::domain::session::{Effort, Mode, Pick};
 use crate::domain::transcript::{Edit, Route, Step, StepState, Switch, Turn, TurnEnd, TurnEvent};
+use crate::infrastructure::history::place_of;
 
 /// Milliseconds since the epoch.
 pub fn now_ms() -> u64 {
@@ -62,6 +64,7 @@ impl EngineHost {
             cancel: None,
             questions,
         };
+        runtime.spawn(watch_elsewhere(host.engine.clone(), host.updates.clone()));
         runtime.spawn(host.run(inbox));
         (Self { commands }, outbox)
     }
@@ -236,6 +239,20 @@ impl Host {
                     }
                 });
             }
+            if let Some(turns) = engine::follow_session(eng) {
+                followed(&updates, turns, Place::Terminal);
+            }
+            let state = eng.state_dir().map(Path::to_path_buf);
+            if let Some(state) = &state {
+                engine::live::begin_in(
+                    state,
+                    eng.dir(),
+                    eng.session_path(),
+                    engine::live::DESKTOP,
+                    &text,
+                    now_ms(),
+                );
+            }
             eng.read_prompt_route(&text);
             let images: Vec<PathBuf> = attachments
                 .iter()
@@ -248,8 +265,13 @@ impl Host {
                 updates: updates.clone(),
                 waits,
                 answering: false,
+                steps: state.clone(),
             };
             let report = eng.run_cancellable(&prompt, &mut ui, &cancel).await;
+            if let Some(state) = &state {
+                engine::live::end(state);
+                engine::live::announce(state, engine::live::DESKTOP, eng.session_path(), now_ms());
+            }
             if let Some(usage) = &report.usage {
                 if let (Some(used), Some(window)) = (usage.context_tokens, usage.window_tokens) {
                     let _ = updates.send(Update::Turn(TurnEvent::Context {
@@ -295,6 +317,73 @@ impl Host {
             Err(error) => format!("Nothing was undone: {error}"),
         };
         self.tell(Update::Undone(line));
+    }
+}
+
+/// How often Turnout looks at the session in the other program.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// While no turn runs here: says which session this window holds, takes in the turns the
+/// terminal saved into it, and tells the window where else it is open and what runs there.
+async fn watch_elsewhere(
+    slot: Arc<Mutex<Option<engine::Engine>>>,
+    updates: UnboundedSender<Update>,
+) {
+    let mut last: Option<Elsewhere> = None;
+    loop {
+        tokio::time::sleep(LOOK_EVERY).await;
+        if updates.is_closed() {
+            return;
+        }
+        let Ok(mut guard) = slot.try_lock() else {
+            continue;
+        };
+        let Some(eng) = guard.as_mut() else { continue };
+        let (Some(state), Some(key)) = (
+            eng.state_dir().map(Path::to_path_buf),
+            eng.session_path().map(Path::to_path_buf),
+        ) else {
+            continue;
+        };
+        engine::live::announce(&state, engine::live::DESKTOP, Some(&key), now_ms());
+        let alive = |pid: u32| engine::live::process_alive(pid);
+        let holders = engine::live::open_elsewhere(&state, &key, &|o| alive(o.pid));
+        let running = engine::live::running_elsewhere(&state, &key, &|m| alive(m.pid));
+        let came = engine::follow_session(eng);
+        drop(guard);
+        let now = Elsewhere {
+            open_in: holders.first().map(|o| place_of(&o.surface)),
+            turn: running.map(|m| RunningThere {
+                place: place_of(&m.surface),
+                prompt: m.prompt,
+                doing: m.doing,
+                started_ms: m.started_ms,
+                by: if m.by.is_empty() {
+                    String::new()
+                } else {
+                    provider_name(&m.by)
+                },
+            }),
+        };
+        if let Some(turns) = came {
+            followed(&updates, turns, now.place().unwrap_or(Place::Terminal));
+        }
+        if last.as_ref() != Some(&now) {
+            let _ = updates.send(Update::Elsewhere(now.clone()));
+            last = Some(now);
+        }
+    }
+}
+
+/// Tells the window about turns another program saved into the session.
+fn followed(updates: &UnboundedSender<Update>, turns: Vec<engine::SavedTurn>, place: Place) {
+    let turns: Vec<Turn> = turns
+        .into_iter()
+        .filter(|t| !t.note)
+        .map(saved_turn)
+        .collect();
+    if !turns.is_empty() {
+        let _ = updates.send(Update::Followed { turns, place });
     }
 }
 
@@ -450,6 +539,7 @@ fn saved_turn(t: engine::SavedTurn) -> Turn {
         }),
         asked_ms: t.shown.asked_ms,
         took_ms: (t.shown.took_ms > 0).then_some(t.shown.took_ms),
+        typed_in: None,
     }
 }
 
@@ -499,6 +589,8 @@ struct TurnoutUi {
     waits: Shared<Waits>,
     /// Whether answer text has started (the whole text arrives again at the end).
     answering: bool,
+    /// The state folder, where each step is noted for a terminal with the session open.
+    steps: Option<PathBuf>,
 }
 
 impl TurnoutUi {
@@ -513,6 +605,9 @@ impl engine::Ui for TurnoutUi {
     }
 
     fn route_facts(&mut self, facts: &engine::RouteFacts) {
+        if let Some(state) = &self.steps {
+            engine::live::routed(state, &facts.provider);
+        }
         self.turn(TurnEvent::Routed(Route {
             provider: provider_name(&facts.provider),
             model: facts.model.clone(),
@@ -523,7 +618,12 @@ impl engine::Ui for TurnoutUi {
 
     fn event(&mut self, e: &engine::Event) {
         match e {
-            engine::Event::Tool(summary) => self.turn(TurnEvent::StepStarted(summary.clone())),
+            engine::Event::Tool(summary) => {
+                if let Some(state) = &self.steps {
+                    engine::live::doing(state, summary);
+                }
+                self.turn(TurnEvent::StepStarted(summary.clone()));
+            }
             engine::Event::Thinking(_) => self.turn(TurnEvent::Thinking),
             engine::Event::ToolResult { ok, text, exit } => {
                 let ok = *ok && exit.is_none_or(|code| code == 0);

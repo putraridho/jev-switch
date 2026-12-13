@@ -99,6 +99,13 @@ pub enum Update {
     Problem(String),
     /// The workers the turn's planner started, as they are now.
     Workers(Vec<crate::domain::team::Worker>),
+    /// Where else the session is open now, and what runs there.
+    Elsewhere(crate::domain::elsewhere::Elsewhere),
+    /// Turns another program saved into the session, typed there.
+    Followed {
+        turns: Vec<Turn>,
+        place: crate::domain::elsewhere::Place,
+    },
 }
 
 /// The engine, as the window sees it.

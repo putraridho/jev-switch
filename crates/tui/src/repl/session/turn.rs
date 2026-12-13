@@ -17,6 +17,9 @@ impl Repl {
         if let Some(flow) = self.auto_compact_first(io).await {
             return flow;
         }
+        if !self.catch_up(io).await {
+            return Flow::Continue;
+        }
         let typed = self.take_attachments(text);
         self.engine.read_prompt_route(&typed);
         let sent = self.with_carry(&typed);

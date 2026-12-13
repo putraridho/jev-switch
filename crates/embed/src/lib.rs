@@ -35,9 +35,18 @@ pub use jev_turn::infrastructure::desktop_engine::{
     build_desktop_engine, build_desktop_engine_asking, catalog_models, provider_readiness, DesktopEngine, ProviderReadiness,
 };
 pub use jev_turn::infrastructure::desktop_history::{
-    archived_page, chat_page, mark_chat, name_session, saved_chat, saved_turns, search_page,
+    archived_page, chat_page, follow_session, mark_chat, name_session, saved_chat, saved_turns, search_page,
     ChatPage, SavedChat, SavedTurn,
 };
+
+/// One session open in jev-code and Turnout at once: which program holds which session,
+/// and the turn running in it, with the step it is on.
+pub mod live {
+    pub use jev_turn::infrastructure::inflight::{
+        begin_in, doing, end, marker_alive, process_alive, routed, running_elsewhere, Marker, DESKTOP, TERMINAL,
+    };
+    pub use jev_turn::infrastructure::presence::{announce, leave, open_alive, open_elsewhere, others, Open};
+}
 pub use jev_session::application::session_library::marks::Mark;
 
 /// The workers a conversation's planner started, as jev-code's workers panel reads them:

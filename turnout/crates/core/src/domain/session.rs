@@ -2,6 +2,7 @@
 //! turn, what the turn waits on, and the choices that steer the next turn.
 
 use super::asks::{Approval, Questions};
+use super::elsewhere::{Elsewhere, Place};
 use super::transcript::{Turn, TurnEnd, TurnEvent};
 
 /// How much the AI may do without asking: jev-code's modes, with the same meaning.
@@ -101,6 +102,8 @@ pub struct SessionRow {
     pub turns: usize,
     /// Whether it's pinned.
     pub pinned: bool,
+    /// Another program that has it open too.
+    pub also_open: Option<Place>,
 }
 
 /// What the session is doing, for its row and the title bar.
@@ -145,6 +148,8 @@ pub struct Session {
     pub orchestrate: bool,
     /// Context tokens used and the window, after the last turn.
     pub context: Option<(u64, u64)>,
+    /// The same session open in another program, and the turn running there.
+    pub elsewhere: Elsewhere,
 }
 
 impl Session {
@@ -162,9 +167,41 @@ impl Session {
         self.turns.last().filter(|t| t.running())
     }
 
-    /// Whether a turn runs.
+    /// Whether a turn runs here.
     pub fn busy(&self) -> bool {
         self.running().is_some()
+    }
+
+    /// Whether a message has to wait: a turn runs here or in the other program.
+    pub fn must_wait(&self) -> bool {
+        self.busy() || self.elsewhere.turn.is_some()
+    }
+
+    /// Takes in where else the session is open now. When the turn there just ended and
+    /// nothing runs here, the next queued message is returned to start.
+    pub fn elsewhere_now(&mut self, now: Elsewhere, now_ms: u64) -> Option<String> {
+        let ended = self.elsewhere.turn.is_some() && now.turn.is_none();
+        self.elsewhere = now;
+        if !ended || self.busy() || self.queue.is_empty() {
+            return None;
+        }
+        let next = self.queue.remove(0);
+        self.turns.push(Turn::new(next.clone(), vec![], now_ms));
+        Some(next)
+    }
+
+    /// Takes in turns the other program saved into the session, typed in `place`.
+    pub fn followed(&mut self, turns: Vec<Turn>, place: Place) {
+        let at = if self.busy() {
+            self.turns.len().saturating_sub(1)
+        } else {
+            self.turns.len()
+        };
+        let came = turns.into_iter().map(|mut t| {
+            t.typed_in = Some(place);
+            t
+        });
+        self.turns.splice(at..at, came);
     }
 
     /// What the session is doing.
@@ -190,7 +227,7 @@ impl Session {
         if text.is_empty() && attachments.is_empty() {
             return Submitted::Nothing;
         }
-        if self.busy() {
+        if self.must_wait() {
             self.queue.push(text.to_owned());
             return Submitted::Queued;
         }
@@ -317,6 +354,54 @@ mod tests {
             0,
         );
         assert_eq!(s.context_percent(), Some(62));
+    }
+
+    #[test]
+    fn a_message_waits_for_a_turn_in_the_terminal_and_goes_when_it_ends() {
+        use crate::domain::elsewhere::RunningThere;
+        let mut s = Session::new("/src");
+        let there = Elsewhere {
+            open_in: Some(Place::Terminal),
+            turn: Some(RunningThere {
+                place: Place::Terminal,
+                prompt: "speed up the lexer".into(),
+                doing: "Edit src/lexer.rs".into(),
+                started_ms: 1,
+                by: String::new(),
+            }),
+        };
+        assert_eq!(s.elsewhere_now(there, 2), None);
+        assert_eq!(s.submit("then this", vec![], 3), Submitted::Queued);
+        assert!(!s.busy() && s.must_wait());
+        let mut saved = Turn::new("speed up the lexer", vec![], 1);
+        saved.end = Some(crate::domain::transcript::TurnEnd::Done);
+        s.followed(vec![saved], Place::Terminal);
+        assert_eq!(s.turns[0].typed_in, Some(Place::Terminal));
+        let idle = Elsewhere {
+            open_in: Some(Place::Terminal),
+            turn: None,
+        };
+        assert_eq!(
+            s.elsewhere_now(idle.clone(), 4).as_deref(),
+            Some("then this")
+        );
+        assert_eq!(s.turns.len(), 2);
+        assert!(s.busy() && s.queue.is_empty());
+        assert_eq!(
+            s.elsewhere_now(idle, 5),
+            None,
+            "only when the turn there ends"
+        );
+    }
+
+    #[test]
+    fn turns_that_come_in_during_a_turn_here_go_before_it() {
+        let mut s = Session::new("/src");
+        s.submit("mine", vec![], 0);
+        s.followed(vec![Turn::new("theirs", vec![], 0)], Place::Terminal);
+        let prompts: Vec<&str> = s.turns.iter().map(|t| t.prompt.as_str()).collect();
+        assert_eq!(prompts, ["theirs", "mine"]);
+        assert!(s.busy());
     }
 
     #[test]

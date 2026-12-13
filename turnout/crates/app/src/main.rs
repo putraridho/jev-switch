@@ -7,6 +7,7 @@ mod commands;
 mod composer;
 mod conversation;
 mod details;
+mod elsewhere;
 mod icon;
 mod input;
 mod prose;

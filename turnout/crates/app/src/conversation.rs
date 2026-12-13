@@ -84,6 +84,12 @@ impl Workspace {
         for (i, turn) in self.session.turns.iter().enumerate() {
             column = column.child(self.turn_view(i, turn, t, cx));
         }
+        if let Some(there) = &self.session.elsewhere.turn {
+            column = column.child(crate::elsewhere::running_there(there, t));
+        }
+        if let Some(place) = self.session.elsewhere.place() {
+            column = column.child(crate::elsewhere::two_places(place, t));
+        }
         if let Some(notice) = &self.notice {
             column = column.child(
                 div()
@@ -155,6 +161,9 @@ impl Workspace {
         if !turn.attachments.is_empty() {
             sent = sent.child(self.sent_attachments(index, &turn.attachments, t, cx));
         }
+        if let Some(place) = turn.typed_in {
+            sent = sent.child(crate::elsewhere::typed_label(place, turn.asked_ms, t));
+        }
         if !turn.prompt.is_empty() {
             sent = sent.child(
                 div()
@@ -166,7 +175,7 @@ impl Workspace {
                     .child(turn.prompt.clone()),
             );
         }
-        if !turn.prompt.is_empty() || !turn.attachments.is_empty() {
+        if turn.typed_in.is_none() && (!turn.prompt.is_empty() || !turn.attachments.is_empty()) {
             sent = sent.child(
                 div()
                     .text_size(t.small())
