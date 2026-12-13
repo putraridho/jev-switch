@@ -1,0 +1,86 @@
+//! Turnout: jev-code in a desktop window. Sessions, the engine and its settings are jev-code's
+//! own, so the terminal and this window share them.
+
+mod changes;
+mod composer;
+mod conversation;
+mod details;
+mod icon;
+mod input;
+mod prose;
+mod sessions;
+mod settings;
+mod theme;
+mod tooltip;
+mod ui;
+mod window;
+
+use std::borrow::Cow;
+
+use gpui::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};
+
+/// A key binding with the platform's command key: `secondary!("n")` is `cmd-n` on macOS and
+/// `ctrl-n` elsewhere.
+#[macro_export]
+macro_rules! secondary {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
+
+const FONTS: [&[u8]; 4] = [
+    include_bytes!("../../../assets/fonts/DMSans-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/DMSans-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/DMMono-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/InstrumentSerif-Regular.ttf"),
+];
+
+fn folder() -> String {
+    std::env::args()
+        .nth(1)
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .and_then(|p| p.canonicalize().ok().or(Some(p)))
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| ".".into())
+}
+
+fn main() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("turnout-engine").build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("Turnout couldn't start its engine: {e}");
+            std::process::exit(1);
+        }
+    };
+    let handle = runtime.handle().clone();
+    let folder = folder();
+    gpui_platform::application().with_assets(icon::Assets).run(move |cx: &mut App| {
+        if let Err(e) = cx.text_system().add_fonts(FONTS.iter().map(|b| Cow::Borrowed(*b)).collect()) {
+            eprintln!("Turnout couldn't load its fonts: {e}");
+        }
+        cx.set_global(theme::Type { size: settings::load() });
+        input::bind_keys(cx);
+        window::bind_keys(cx);
+        let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(gpui::TitlebarOptions { title: Some("Turnout".into()), ..Default::default() }),
+            app_id: Some("turnout".into()),
+            ..Default::default()
+        };
+        cx.open_window(options, move |window, cx| cx.new(|cx| window::Workspace::new(folder, &handle, window, cx))).detach();
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        cx.activate(true);
+    });
+    drop(runtime);
+}

@@ -1,0 +1,385 @@
+//! The conversation: each turn with what was sent, where it went and why, its steps (folded
+//! when there are many, failed ones kept in view), the answer as it streams, the files it
+//! changed and how it ended.
+
+use gpui::{div, prelude::*, px, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, StyledText};
+use turnout_core::domain::transcript::{fold_steps, Step, StepState, Turn, TurnEnd};
+use turnout_core::infrastructure::engine::{now_ms, provider_name};
+
+use crate::icon::{self, Icon};
+use crate::prose::{blocks, Block, Line, Mark};
+use crate::sessions::folder_name;
+use crate::theme::{face, Palette, Type};
+use crate::ui::counts;
+use crate::window::Workspace;
+
+/// "0:42" or "12:05" for a span in ms.
+pub fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+impl Workspace {
+    pub(crate) fn conversation(&self, t: Type, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut column = div().flex().flex_col().w_full().max_w(t.len(820.0)).mx_auto().px(t.len(32.0)).py(t.len(24.0)).gap(t.len(18.0));
+        column = column.child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap(t.len(12.0))
+                .child(div().flex_1().min_w_0().font_family(face::SERIF).text_size(t.headline()).line_height(gpui::relative(1.2)).child(self.session.title.clone()))
+                .child(div().flex_none().text_size(t.small()).text_color(Palette::muted()).child(folder_name(&self.session.folder).to_owned())),
+        );
+        if self.session.turns.is_empty() {
+            column = column.child(self.first_run(t));
+        }
+        for (i, turn) in self.session.turns.iter().enumerate() {
+            column = column.child(self.turn_view(i, turn, t, cx));
+        }
+        if let Some(notice) = &self.notice {
+            column = column.child(div().text_size(t.small()).text_color(Palette::text2()).child(notice.clone()));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(div().id("conversation").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(column))
+            .child(self.composer_dock(t, cx))
+    }
+
+    fn first_run(&self, t: Type) -> Div {
+        let mut list = div().flex().flex_col().gap(t.len(6.0));
+        for p in &self.providers {
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(t.len(8.0))
+                    .child(icon::provider(&p.id, t.icon(), Palette::text2()))
+                    .child(div().w(t.len(110.0)).child(p.name.clone()))
+                    .child(
+                        div()
+                            .text_size(t.small())
+                            .text_color(if p.ready { Palette::muted() } else { Palette::faint() })
+                            .child(if p.ready { "Ready".to_owned() } else { p.detail.clone() }),
+                    ),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(t.len(12.0))
+            .p(t.len(16.0))
+            .rounded(px(14.0))
+            .border_1()
+            .border_color(Palette::line())
+            .text_color(Palette::text2())
+            .child("Ask for anything in this folder. Turnout runs on jev-code, so the terminal sees this session too.")
+            .when(!self.providers.is_empty(), |d| d.child(list))
+    }
+
+    fn turn_view(&self, index: usize, turn: &Turn, t: Type, cx: &mut Context<Self>) -> Div {
+        let mut col = div().flex().flex_col().gap(t.len(12.0));
+        // What was sent.
+        let mut sent = div().flex().flex_col().items_end().gap(t.len(6.0));
+        if !turn.attachments.is_empty() {
+            let mut chips = div().flex().flex_wrap().justify_end().gap(t.len(6.0));
+            for a in &turn.attachments {
+                chips = chips.child(file_chip(a, 0, 0, t));
+            }
+            sent = sent.child(chips);
+        }
+        if !turn.prompt.is_empty() {
+            sent = sent.child(
+                div().max_w(gpui::relative(0.8)).px(t.len(14.0)).py(t.len(8.0)).rounded(px(14.0)).bg(Palette::surface()).child(turn.prompt.clone()),
+            );
+        }
+        col = col.child(sent);
+
+        // Where it went, and why.
+        if let Some(route) = &turn.route {
+            if !route.reason.is_empty() {
+                col = col.child(note_line(Some(&route.provider), route.reason.clone(), t));
+            }
+        }
+        for s in &turn.switches {
+            col = col.child(note_line(None, s.clone(), t));
+        }
+        for n in &turn.notes {
+            col = col.child(note_line(None, n.clone(), t));
+        }
+
+        // Who's answering.
+        let running = turn.running();
+        let took = turn.took_ms.unwrap_or_else(|| now_ms().saturating_sub(turn.asked_ms));
+        let (state, state_color): (&str, Hsla) = match &turn.end {
+            None if index + 1 == self.session.turns.len() && self.session.approval.is_some() => ("Needs you", Palette::needs().into()),
+            None => (if turn.thinking && turn.steps.is_empty() && turn.answer.is_empty() { "Thinking" } else { "Working" }, Palette::text().into()),
+            Some(TurnEnd::Done) => ("Done", Palette::muted().into()),
+            Some(TurnEnd::Stopped) => ("Stopped", Palette::muted().into()),
+            Some(TurnEnd::Failed(_)) => ("Failed", Palette::failed().into()),
+            Some(TurnEnd::NoRoute(_)) => ("No model", Palette::failed().into()),
+        };
+        let (who_id, who) = match &turn.route {
+            Some(r) => (r.provider.clone(), format!("{} · {}", provider_name(&r.provider), r.model)),
+            None => (String::new(), "Choosing a model".to_owned()),
+        };
+        col = col.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(t.len(8.0))
+                .child(if who_id.is_empty() { Icon::Auto.view(t.icon(), Palette::text()).into_any_element() } else { icon::provider(&who_id, t.icon(), Palette::text()).into_any_element() })
+                .child(div().font_weight(FontWeight::MEDIUM).child(who))
+                .child(div().font_family(face::MONO).text_size(t.mono()).text_color(Palette::muted()).child(clock(took)))
+                .child(div().flex().items_center().gap(t.len(6.0)).text_size(t.small()).text_color(state_color).child(crate::ui::dot(Some(state_color))).child(state)),
+        );
+
+        // Steps.
+        if !turn.steps.is_empty() {
+            col = col.child(self.steps_box(index, turn, t, cx));
+        }
+
+        // The answer.
+        if !turn.answer.is_empty() {
+            col = col.child(answer(&turn.answer, running, t));
+        }
+
+        // Files it changed.
+        let files = turn.files();
+        if !files.is_empty() && !running {
+            let mut chips = div().flex().flex_wrap().gap(t.len(6.0));
+            for f in &files {
+                chips = chips.child(file_chip(&f.path, f.added, f.removed, t));
+            }
+            col = col.child(chips);
+        }
+
+        // How it ended, when that needs saying.
+        match &turn.end {
+            Some(TurnEnd::Failed(why)) => col = col.child(problem_box("The turn stopped with an error", why, t)),
+            Some(TurnEnd::NoRoute(why)) => col = col.child(problem_box("No model could take this turn", why, t)),
+            Some(TurnEnd::Stopped) => col = col.child(div().text_size(t.small()).text_color(Palette::muted()).child("You stopped this turn.")),
+            _ => {}
+        }
+        col
+    }
+
+    fn steps_box(&self, index: usize, turn: &Turn, t: Type, cx: &mut Context<Self>) -> Div {
+        let open = self.open_steps.contains(&index);
+        let fold = fold_steps(&turn.steps, open);
+        let total = turn.steps.len();
+        let failed = turn.failed_steps();
+        let mut head = div()
+            .flex()
+            .items_center()
+            .gap(t.len(8.0))
+            .text_size(t.small())
+            .text_color(Palette::text2())
+            .child(format!("{total} {}", if total == 1 { "step" } else { "steps" }));
+        if failed > 0 {
+            head = head.child(div().text_color(Palette::failed()).child(format!("{failed} failed")));
+        }
+        head = head.child(div().flex_1());
+        if total > turnout_core::domain::transcript::OPEN_STEPS + 1 {
+            head = head.child(
+                div()
+                    .id(("toggle-steps", index))
+                    .flex()
+                    .items_center()
+                    .gap(t.len(4.0))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(Palette::text()))
+                    .child(if open { "Fold steps" } else { "Show all" })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.open_steps.remove(&index) {
+                            this.open_steps.insert(index);
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        let mut rows = div().flex().flex_col().gap(t.len(2.0));
+        if fold.folded > 0 {
+            rows = rows.child(
+                div()
+                    .id(("folded-steps", index))
+                    .flex()
+                    .items_center()
+                    .gap(t.len(10.0))
+                    .h(t.len(28.0))
+                    .text_color(Palette::muted())
+                    .cursor_pointer()
+                    .child(Icon::Done.view(t.icon(), Palette::muted()))
+                    .child(format!("{} steps done", fold.folded))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_steps.insert(index);
+                        cx.notify();
+                    })),
+            );
+        }
+        for &i in &fold.shown {
+            if let Some(step) = turn.steps.get(i) {
+                rows = rows.child(step_row(i + 1, step, t));
+            }
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(t.len(8.0))
+            .p(t.len(14.0))
+            .rounded(px(14.0))
+            .border_1()
+            .border_color(Palette::line())
+            .bg(Palette::well())
+            .child(head)
+            .child(rows)
+    }
+}
+
+fn note_line(provider: Option<&str>, text: String, t: Type) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(t.len(8.0))
+        .text_size(t.small())
+        .text_color(Palette::text2())
+        .child(match provider {
+            Some(p) => icon::provider(p, t.icon(), Palette::muted()).into_any_element(),
+            None => Icon::ArrowRight.view(t.icon(), Palette::muted()).into_any_element(),
+        })
+        .child(text)
+}
+
+fn step_row(number: usize, step: &Step, t: Type) -> Div {
+    let (mark, color): (gpui::AnyElement, Hsla) = match step.state {
+        StepState::Running => (crate::ui::dot(Some(Palette::text().into())).into_any_element(), Palette::text().into()),
+        StepState::Done => (Icon::Done.view(t.icon(), Palette::muted()).into_any_element(), Palette::text2().into()),
+        StepState::Failed => (Icon::Failed.view(t.icon(), Palette::failed()).into_any_element(), Palette::failed().into()),
+    };
+    let mut line = div()
+        .flex()
+        .items_center()
+        .gap(t.len(10.0))
+        .min_h(t.len(28.0))
+        .child(div().flex().flex_none().justify_center().w(t.icon()).child(mark))
+        .child(div().flex_none().w(t.len(28.0)).font_family(face::MONO).text_size(t.mono()).text_color(Palette::faint()).child(number.to_string()))
+        .child(div().flex_1().min_w_0().truncate().text_color(color).child(step.label.clone()));
+    if let Some(edit) = &step.edit {
+        line = line.child(counts(edit.added, edit.removed, t));
+    }
+    let mut row = div().flex().flex_col().child(line);
+    if step.state == StepState::Failed && !step.output.is_empty() {
+        row = row.child(log_block(&step.output, true, t));
+    }
+    row
+}
+
+/// Command output in DM Mono on the well, red-edged when it failed.
+pub fn log_block(text: &str, failed: bool, t: Type) -> Div {
+    div()
+        .ml(t.len(54.0))
+        .mt(t.len(4.0))
+        .px(t.len(12.0))
+        .py(t.len(8.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(if failed { Palette::failed() } else { Palette::line() })
+        .bg(Palette::chrome())
+        .font_family(face::MONO)
+        .text_size(t.mono())
+        .text_color(Palette::text2())
+        .child(text.to_owned())
+}
+
+fn problem_box(title: &str, why: &str, t: Type) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(t.len(4.0))
+        .p(t.len(14.0))
+        .rounded(px(14.0))
+        .border_1()
+        .border_color(Palette::failed())
+        .child(div().flex().items_center().gap(t.len(8.0)).text_color(Palette::failed()).font_weight(FontWeight::MEDIUM).child(Icon::Failed.view(t.icon(), Palette::failed())).child(title.to_owned()))
+        .child(div().text_size(t.small()).text_color(Palette::text2()).child(why.to_owned()))
+}
+
+/// A file's chip: its icon, path and +/- counts; the whole path in a tooltip when cut.
+pub fn file_chip(path: &str, added: u32, removed: u32, t: Type) -> Div {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned();
+    div()
+        .flex()
+        .items_center()
+        .gap(t.len(6.0))
+        .h(t.control())
+        .max_w(t.len(320.0))
+        .px(t.len(10.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(Palette::line())
+        .child(Icon::FileText.view(t.icon(), Palette::text2()))
+        .child(div().min_w_0().truncate().font_family(face::MONO).text_size(t.mono()).child(name))
+        .child(counts(added, removed, t))
+}
+
+fn styled(line: &Line, t: Type) -> StyledText {
+    let highlights = line
+        .marks
+        .iter()
+        .map(|(range, mark)| {
+            let style = match mark {
+                Mark::Code => HighlightStyle { background_color: Some(Palette::raised().into()), color: Some(Palette::text().into()), ..Default::default() },
+                Mark::Bold => HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() },
+            };
+            (range.clone(), style)
+        })
+        .collect::<Vec<_>>();
+    let _ = t;
+    StyledText::new(SharedString::from(line.text.clone())).with_highlights(highlights)
+}
+
+fn answer(text: &str, streaming: bool, t: Type) -> Div {
+    let mut col = div().flex().flex_col().gap(t.len(10.0));
+    for block in blocks(text) {
+        col = col.child(match block {
+            Block::Para(line) => div().child(styled(&line, t)),
+            Block::Heading(line) => div().font_weight(FontWeight::MEDIUM).child(styled(&line, t)),
+            Block::Item(line) => div()
+                .flex()
+                .gap(t.len(8.0))
+                .child(div().flex_none().text_color(Palette::muted()).child("•"))
+                .child(div().flex_1().child(styled(&line, t))),
+            Block::Code(code) => div()
+                .px(t.len(14.0))
+                .py(t.len(10.0))
+                .rounded(px(8.0))
+                .border_1()
+                .border_color(Palette::line())
+                .bg(Palette::well())
+                .font_family(face::MONO)
+                .text_size(t.mono())
+                .text_color(Palette::text2())
+                .child(code),
+        });
+    }
+    if streaming {
+        col = col.child(div().size(t.len(8.0)).bg(Palette::text2()));
+    }
+    col
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn clocks_read_like_a_stopwatch() {
+        assert_eq!(super::clock(42_000), "0:42");
+        assert_eq!(super::clock(725_000), "12:05");
+        assert_eq!(super::clock(3_725_000), "1:02:05");
+    }
+}
