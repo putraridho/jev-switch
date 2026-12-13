@@ -31,6 +31,7 @@ impl TitleWriter for ClaudeTitles {
 
 #[tokio::main]
 async fn main() {
+    jev_router::backend::infrastructure::ask_mcp::serve_if_asked();
     jev_router::shared::infrastructure::platform::ensure_home();
     install_title_writer(Box::new(ClaudeTitles));
     let code = jev_router::tui::app::code::entry::run().await;

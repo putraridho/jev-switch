@@ -60,6 +60,8 @@ fn folder() -> String {
 }
 
 fn main() {
+    // An agent may start this program as its question tool's server; that run ends here.
+    turnout_core::infrastructure::engine::serve_question_tool_if_asked();
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

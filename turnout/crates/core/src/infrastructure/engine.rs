@@ -2,6 +2,9 @@
 //! session store as the terminal. Commands arrive on a channel; a turn runs as its own task,
 //! so Stop and the answers to its waits get through while it runs.
 
+/// Call first thing in `main`: an agent may start the program as its question tool's server.
+pub use jev_embed::serve_question_tool_if_asked;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};

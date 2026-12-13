@@ -4,6 +4,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Codex, Antigravity and DeepSeek can ask you questions too.** Their questions show on the same card as Claude's, in the full-screen UI and in Turnout. Codex uses its own question tool; Antigravity and the DeepSeek harness get an `ask_user` tool that jev-code serves itself. Where nobody can answer, they still get no question tool.
 - **One session can be open in the terminal and in Turnout at once.** When another program saves newer turns into the session, jev-code takes them in before your next message instead of splitting the session in two. If a turn is still running there, jev-code waits for it (Ctrl-C keeps your message back) and then shows the turns that came in.
 
 ## 1.52.1

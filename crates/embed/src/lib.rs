@@ -41,6 +41,11 @@ pub use jev_turn::infrastructure::desktop_history::{
 
 /// One session open in jev-code and Turnout at once: which program holds which session,
 /// and the turn running in it, with the step it is on.
+/// Call first thing in `main`: started by an agent as the `ask_user` tool's server, the
+/// program serves it and exits; otherwise it returns, and the program's Antigravity and
+/// DeepSeek turns can ask the person questions.
+pub use jev_backend::infrastructure::ask_mcp::serve_if_asked as serve_question_tool_if_asked;
+
 pub mod live {
     pub use jev_turn::infrastructure::inflight::{
         begin_in, doing, end, marker_alive, process_alive, routed, running_elsewhere, Marker, DESKTOP, TERMINAL,
