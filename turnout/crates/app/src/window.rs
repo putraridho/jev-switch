@@ -7,19 +7,31 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    actions, div, prelude::*, px, App, Context, Entity, FocusHandle, Focusable, KeyBinding, PathPromptOptions,
-    ScrollHandle, SharedString, Subscription, Task, Window,
+    actions, div, prelude::*, px, App, Context, Entity, FocusHandle, Focusable, KeyBinding,
+    PathPromptOptions, ScrollHandle, SharedString, Subscription, Task, Window,
 };
-use turnout_core::application::{Command, EnginePort, HistoryPort, PlanRow, Provider, Steer, Update};
+use tokio::sync::mpsc::UnboundedReceiver;
+use turnout_core::application::{
+    Command, EnginePort, HistoryPort, PlanRow, Provider, Steer, Update,
+};
 use turnout_core::domain::asks::{click_counts, ApprovalAnswer, Picks};
 use turnout_core::domain::session::{Session, SessionRow, Submitted};
 use turnout_core::infrastructure::engine::now_ms;
-use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::input::{FieldEvent, Height, TextArea};
 use crate::theme::{face, Palette, TextSize, Type};
 
-actions!(turnout, [NewSession, OpenSettings, StopTurn, TextLarger, TextSmaller, AllowOnce]);
+actions!(
+    turnout,
+    [
+        NewSession,
+        OpenSettings,
+        StopTurn,
+        TextLarger,
+        TextSmaller,
+        AllowOnce
+    ]
+);
 
 /// Binds the window's keys: Cmd-N, Cmd-, Esc, and Cmd-+ / Cmd-- for the text size (Enter and
 /// Shift-Enter belong to the composer).
@@ -55,6 +67,8 @@ pub enum Menu {
     Models(String),
     /// Effort and orchestration.
     Effort,
+    /// The text size, on the welcome.
+    TextSize,
 }
 
 /// Below this width the details pane folds by itself.
@@ -72,11 +86,20 @@ pub struct Workspace {
     pub(crate) composer: Entity<TextArea>,
     pub(crate) attachments: Vec<String>,
     pub(crate) left_open: bool,
+    /// Sessions, when the window is narrow: folded until opened.
+    pub(crate) left_narrow: bool,
     pub(crate) right_open: bool,
     pub(crate) centre: Centre,
+    pub(crate) settings_page: crate::settings::Page,
+    /// The first window, until it's left.
+    pub(crate) welcome: bool,
     pub(crate) menu: Option<Menu>,
     pub(crate) open_steps: HashSet<usize>,
     pub(crate) picks: Option<Picks>,
+    /// The diff the changes view shows, once read.
+    pub(crate) diffs: Option<turnout_core::infrastructure::diff::Diffs>,
+    /// Files whose whole diff is showing.
+    pub(crate) diff_open: HashSet<String>,
     /// Which of the AI's questions is showing.
     pub(crate) page: usize,
     pub(crate) notice: Option<String>,
@@ -113,17 +136,28 @@ impl Workspace {
         });
         let composer = cx.new(|cx| {
             let mut area = TextArea::new("Ask anything…", None, cx);
-            area.set_height(Height { min: px(20.0), max_rows: 10 }, cx);
+            area.set_height(
+                Height {
+                    min: px(20.0),
+                    max_rows: 10,
+                },
+                cx,
+            );
             area
         });
-        let subs = vec![
-            cx.subscribe_in(&composer, window, |this, _, event: &FieldEvent, window, cx| match event {
+        let subs = vec![cx.subscribe_in(
+            &composer,
+            window,
+            |this, _, event: &FieldEvent, window, cx| match event {
                 FieldEvent::Submit => this.submit(window, cx),
                 FieldEvent::Escape => this.stop(cx),
                 FieldEvent::Changed => {}
-            }),
-        ];
-        host.send(Command::Open { folder: folder.clone(), resume: None });
+            },
+        )];
+        host.send(Command::Open {
+            folder: folder.clone(),
+            resume: None,
+        });
         let mut this = Self {
             host,
             history,
@@ -135,12 +169,17 @@ impl Workspace {
             composer,
             attachments: Vec::new(),
             left_open: true,
+            left_narrow: false,
             right_open: true,
             centre: Centre::Conversation,
+            settings_page: crate::settings::Page::default(),
+            welcome: crate::settings::first_run(),
             menu: None,
             open_steps: HashSet::new(),
             picks: None,
             page: 0,
+            diffs: None,
+            diff_open: HashSet::new(),
             notice: None,
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -156,13 +195,17 @@ impl Workspace {
 
     /// The type sizes in use.
     pub(crate) fn t(cx: &App) -> Type {
-        cx.try_global::<Type>().copied().unwrap_or(Type { size: TextSize::Default })
+        cx.try_global::<Type>().copied().unwrap_or(Type {
+            size: TextSize::Default,
+        })
     }
 
     /// Reads the saved sessions off the UI thread.
     pub(crate) fn reload_saved(&mut self, cx: &mut Context<Self>) {
         let history = self.history.clone();
-        let task = cx.background_executor().spawn(async move { history.sessions(200) });
+        let task = cx
+            .background_executor()
+            .spawn(async move { history.sessions(200) });
         cx.spawn(async move |this, cx| {
             let rows = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -176,9 +219,20 @@ impl Workspace {
     pub(crate) fn take(&mut self, update: Update, cx: &mut Context<Self>) {
         let now = now_ms();
         match update {
-            Update::Opened { key, title, folder, turns } => {
+            Update::Opened {
+                key,
+                title,
+                folder,
+                turns,
+            } => {
                 let keep = std::mem::take(&mut self.session);
-                self.session = Session { key, title, folder, turns, ..Session::new("") };
+                self.session = Session {
+                    key,
+                    title,
+                    folder,
+                    turns,
+                    ..Session::new("")
+                };
                 self.session.mode = keep.mode;
                 self.session.pick = keep.pick;
                 self.session.effort = keep.effort;
@@ -188,7 +242,11 @@ impl Workspace {
             }
             Update::Turn(event) => {
                 if let Some(next) = self.session.apply(event, now) {
-                    self.host.send(Command::Send { text: next, attachments: Vec::new(), steer: self.steer() });
+                    self.host.send(Command::Send {
+                        text: next,
+                        attachments: Vec::new(),
+                        steer: self.steer(),
+                    });
                 }
                 if !self.session.busy() {
                     self._tick = None;
@@ -249,6 +307,25 @@ impl Workspace {
         }
     }
 
+    /// Sends the last turn's message again.
+    pub(crate) fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some(last) = self.session.turns.last() else {
+            return;
+        };
+        let (text, attachments) = (last.prompt.clone(), last.attachments.clone());
+        if let Submitted::Started(text) = self.session.submit(&text, attachments.clone(), now_ms())
+        {
+            self.host.send(Command::Send {
+                text,
+                attachments,
+                steer: self.steer(),
+            });
+            self.start_tick(cx);
+            self.scroll.scroll_to_bottom();
+        }
+        cx.notify();
+    }
+
     /// Enter: start a turn, or queue the message behind the running one.
     pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.session.approval.is_some() {
@@ -270,7 +347,11 @@ impl Workspace {
         match self.session.submit(&text, attachments.clone(), now_ms()) {
             Submitted::Nothing => return,
             Submitted::Started(text) => {
-                self.host.send(Command::Send { text, attachments, steer: self.steer() });
+                self.host.send(Command::Send {
+                    text,
+                    attachments,
+                    steer: self.steer(),
+                });
                 self.start_tick(cx);
             }
             Submitted::Queued => {}
@@ -316,18 +397,25 @@ impl Workspace {
 
     /// Answers the approval, if the click came after the guard.
     pub(crate) fn approve(&mut self, answer: ApprovalAnswer, cx: &mut Context<Self>) {
-        let Some(approval) = &self.session.approval else { return };
+        let Some(approval) = &self.session.approval else {
+            return;
+        };
         if !click_counts(approval.shown_ms, now_ms()) {
             return;
         }
-        self.host.send(Command::Approve { id: approval.id, answer });
+        self.host.send(Command::Approve {
+            id: approval.id,
+            answer,
+        });
         self.session.approval = None;
         cx.notify();
     }
 
     /// No, with whatever is typed in the composer as what to do instead.
     pub(crate) fn refuse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(approval) = &self.session.approval else { return };
+        let Some(approval) = &self.session.approval else {
+            return;
+        };
         if !click_counts(approval.shown_ms, now_ms()) {
             return;
         }
@@ -338,9 +426,14 @@ impl Workspace {
     /// Moves to the next of the AI's questions once this one is answered; sends them all after
     /// the last.
     pub(crate) fn next_question(&mut self, cx: &mut Context<Self>) {
-        let (Some(qs), Some(picks)) = (&self.session.questions, &self.picks) else { return };
+        let (Some(qs), Some(picks)) = (&self.session.questions, &self.picks) else {
+            return;
+        };
         let answered = picks.labels.get(self.page).is_some_and(|l| !l.is_empty())
-            || picks.other.get(self.page).is_some_and(|o| !o.trim().is_empty());
+            || picks
+                .other
+                .get(self.page)
+                .is_some_and(|o| !o.trim().is_empty());
         if !answered {
             return;
         }
@@ -354,7 +447,9 @@ impl Workspace {
 
     /// Sends the picks for the AI's questions; `skip` declines them all.
     pub(crate) fn answer(&mut self, skip: bool, cx: &mut Context<Self>) {
-        let (Some(questions), Some(picks)) = (&self.session.questions, &self.picks) else { return };
+        let (Some(questions), Some(picks)) = (&self.session.questions, &self.picks) else {
+            return;
+        };
         if !click_counts(questions.shown_ms, now_ms()) || (!skip && !picks.complete()) {
             return;
         }
@@ -363,7 +458,10 @@ impl Workspace {
         } else {
             picks.replies()
         };
-        self.host.send(Command::Answer { id: questions.id, replies });
+        self.host.send(Command::Answer {
+            id: questions.id,
+            replies,
+        });
         self.session.questions = None;
         self.picks = None;
         cx.notify();
@@ -383,7 +481,12 @@ impl Workspace {
 
     /// Picks another folder and opens a new session there.
     pub(crate) fn choose_folder(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open".into()),
+        });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
                 if let Some(path) = paths.into_iter().next() {
@@ -397,7 +500,12 @@ impl Workspace {
 
     /// Adds files to the next message.
     pub(crate) fn attach(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Attach".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Attach".into()),
+        });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
                 let _ = this.update(cx, |this, cx| {
@@ -420,7 +528,11 @@ impl Workspace {
     }
 
     fn settings(&mut self, _: &OpenSettings, _: &mut Window, cx: &mut Context<Self>) {
-        self.centre = if self.centre == Centre::Settings { Centre::Conversation } else { Centre::Settings };
+        self.centre = if self.centre == Centre::Settings {
+            Centre::Conversation
+        } else {
+            Centre::Settings
+        };
         cx.notify();
     }
 
@@ -449,8 +561,11 @@ impl Render for Workspace {
         let centre = match self.centre {
             Centre::Conversation => self.conversation(t, cx).into_any_element(),
             Centre::Changes => self.changes(t, cx).into_any_element(),
-            Centre::Settings => self.settings_view(t, cx).into_any_element(),
+            Centre::Settings => div().into_any_element(),
         };
+        let welcome = self.welcome.then(|| self.welcome_view(t, cx));
+        let settings =
+            (!self.welcome && self.centre == Centre::Settings).then(|| self.settings_view(t, cx));
         div()
             .id("turnout")
             .key_context("Turnout")
@@ -465,8 +580,12 @@ impl Render for Workspace {
                     this.next_question(cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &TextLarger, _, cx| this.set_text_size(Self::t(cx).size.larger(), cx)))
-            .on_action(cx.listener(|this, _: &TextSmaller, _, cx| this.set_text_size(Self::t(cx).size.smaller(), cx)))
+            .on_action(cx.listener(|this, _: &TextLarger, _, cx| {
+                this.set_text_size(Self::t(cx).size.larger(), cx)
+            }))
+            .on_action(cx.listener(|this, _: &TextSmaller, _, cx| {
+                this.set_text_size(Self::t(cx).size.smaller(), cx)
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -476,15 +595,31 @@ impl Render for Workspace {
             .line_height(gpui::relative(1.5))
             .text_color(Palette::text())
             .child(self.title_bar(t, narrow, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .when(self.left_open, |d| d.child(self.sessions_pane(t, cx)))
-                    .child(div().flex().flex_col().flex_1().min_w_0().child(centre))
-                    .when(right, |d| d.child(self.details_pane(t, cx))),
-            )
+            .children(welcome)
+            .children(settings)
+            .when(!self.welcome && self.centre != Centre::Settings, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .when(
+                            if narrow {
+                                self.left_narrow
+                            } else {
+                                self.left_open
+                            },
+                            |d| d.child(self.sessions_pane(t, cx)),
+                        )
+                        .child(div().flex().flex_col().flex_1().min_w_0().child(centre))
+                        .when(right && self.centre == Centre::Changes, |d| {
+                            d.child(self.changes_files_pane(t))
+                        })
+                        .when(right && self.centre != Centre::Changes, |d| {
+                            d.child(self.details_pane(t, cx))
+                        }),
+                )
+            })
     }
 }
 
@@ -493,8 +628,17 @@ impl Workspace {
         use crate::icon::Icon;
         use crate::ui::{counts, icon_button};
         let files = self.changed_files();
-        let (added, removed) = files.iter().fold((0, 0), |(a, r), f| (a + f.added, r + f.removed));
-        let title: SharedString = self.session.title.clone().into();
+        let (added, removed) = files
+            .iter()
+            .fold((0, 0), |(a, r), f| (a + f.added, r + f.removed));
+        let in_settings = self.centre == Centre::Settings || self.welcome;
+        let title: SharedString = if self.welcome {
+            "Turnout".into()
+        } else if in_settings {
+            "Settings".into()
+        } else {
+            self.session.title.clone().into()
+        };
         div()
             .flex()
             .flex_none()
@@ -505,16 +649,39 @@ impl Workspace {
             .bg(Palette::chrome())
             .border_b_1()
             .border_color(Palette::line())
-            .child(
-                icon_button("toggle-sessions", Icon::PanelLeft, self.left_open, t)
+            .when(!in_settings, |d| {
+                d.child(
+                    icon_button(
+                        "toggle-sessions",
+                        Icon::PanelLeft,
+                        if narrow {
+                            self.left_narrow
+                        } else {
+                            self.left_open
+                        },
+                        t,
+                    )
                     .tooltip(crate::tooltip::text("Sessions"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.left_open = !this.left_open;
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if narrow {
+                            this.left_narrow = !this.left_narrow;
+                        } else {
+                            this.left_open = !this.left_open;
+                        }
                         cx.notify();
                     })),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .when(in_settings, |d| d.text_center().pl(t.control()))
+                    .child(title),
             )
-            .child(div().flex_1().min_w_0().truncate().font_weight(gpui::FontWeight::MEDIUM).child(title))
-            .when(!files.is_empty(), |d| {
+            .when(!files.is_empty() && !in_settings, |d| {
                 d.child(
                     div()
                         .id("files-pill")
@@ -531,20 +698,35 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(|s| s.bg(Palette::hover()))
                         .child(Icon::Changes.view(t.icon(), Palette::text2()))
-                        .child(format!("{} {}", files.len(), if files.len() == 1 { "file" } else { "files" }))
+                        .child(format!(
+                            "{} {}",
+                            files.len(),
+                            if files.len() == 1 { "file" } else { "files" }
+                        ))
                         .child(counts(added, removed, t))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.centre = if this.centre == Centre::Changes { Centre::Conversation } else { Centre::Changes };
-                            cx.notify();
+                            if this.centre == Centre::Changes {
+                                this.centre = Centre::Conversation;
+                                cx.notify();
+                            } else {
+                                this.show_changes(cx);
+                            }
                         })),
                 )
             })
-            .child(
-                icon_button("open-settings", Icon::Settings, self.centre == Centre::Settings, t)
+            .when(!self.welcome, |d| {
+                d.child(
+                    icon_button(
+                        "open-settings",
+                        Icon::Settings,
+                        self.centre == Centre::Settings,
+                        t,
+                    )
                     .tooltip(crate::tooltip::text("Settings"))
                     .on_click(cx.listener(|this, _, w, cx| this.settings(&OpenSettings, w, cx))),
-            )
-            .when(!narrow, |d| {
+                )
+            })
+            .when(!narrow && !in_settings, |d| {
                 d.child(
                     icon_button("toggle-details", Icon::PanelRight, self.right_open, t)
                         .tooltip(crate::tooltip::text("Details"))

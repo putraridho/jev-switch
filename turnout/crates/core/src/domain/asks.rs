@@ -75,7 +75,10 @@ pub struct Questions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
     /// The labels picked and, when typed, the Other text.
-    Picked { labels: Vec<String>, other: Option<String> },
+    Picked {
+        labels: Vec<String>,
+        other: Option<String>,
+    },
     /// Skipped.
     Skipped,
 }
@@ -93,14 +96,19 @@ impl Picks {
     /// Empty picks for `questions`.
     pub fn for_questions(questions: &Questions) -> Self {
         let n = questions.questions.len();
-        Self { labels: vec![Vec::new(); n], other: vec![String::new(); n] }
+        Self {
+            labels: vec![Vec::new(); n],
+            other: vec![String::new(); n],
+        }
     }
 
     /// Picks `label` on question `q`: a single-choice question keeps only it, a multi-choice
     /// one toggles it.
     pub fn pick(&mut self, questions: &Questions, q: usize, label: &str) {
         let multi = questions.questions.get(q).is_some_and(|x| x.multi);
-        let Some(picked) = self.labels.get_mut(q) else { return };
+        let Some(picked) = self.labels.get_mut(q) else {
+            return;
+        };
         if multi {
             match picked.iter().position(|l| l == label) {
                 Some(i) => {
@@ -115,7 +123,10 @@ impl Picks {
 
     /// Whether every question has an answer, picked or typed.
     pub fn complete(&self) -> bool {
-        self.labels.iter().zip(&self.other).all(|(l, o)| !l.is_empty() || !o.trim().is_empty())
+        self.labels
+            .iter()
+            .zip(&self.other)
+            .all(|(l, o)| !l.is_empty() || !o.trim().is_empty())
     }
 
     /// The replies to send.
@@ -125,7 +136,10 @@ impl Picks {
             .zip(&self.other)
             .map(|(labels, other)| {
                 let other = other.trim();
-                Reply::Picked { labels: labels.clone(), other: (!other.is_empty()).then(|| other.to_owned()) }
+                Reply::Picked {
+                    labels: labels.clone(),
+                    other: (!other.is_empty()).then(|| other.to_owned()),
+                }
             })
             .collect()
     }
@@ -139,10 +153,23 @@ mod tests {
         let q = |multi| Question {
             header: "H".into(),
             text: "T".into(),
-            choices: vec![Choice { label: "A".into(), description: String::new() }, Choice { label: "B".into(), description: String::new() }],
+            choices: vec![
+                Choice {
+                    label: "A".into(),
+                    description: String::new(),
+                },
+                Choice {
+                    label: "B".into(),
+                    description: String::new(),
+                },
+            ],
             multi,
         };
-        Questions { id: 1, questions: vec![q(false), q(true)], shown_ms: 0 }
+        Questions {
+            id: 1,
+            questions: vec![q(false), q(true)],
+            shown_ms: 0,
+        }
     }
 
     #[test]
@@ -160,7 +187,10 @@ mod tests {
         picks.pick(&qs, 1, "A");
         picks.pick(&qs, 1, "B");
         picks.pick(&qs, 1, "A");
-        assert_eq!(picks.labels, vec![vec!["B".to_owned()], vec!["B".to_owned()]]);
+        assert_eq!(
+            picks.labels,
+            vec![vec!["B".to_owned()], vec!["B".to_owned()]]
+        );
     }
 
     #[test]
@@ -173,6 +203,12 @@ mod tests {
             *other = " something else ".into();
         }
         assert!(picks.complete());
-        assert_eq!(picks.replies().get(1), Some(&Reply::Picked { labels: vec![], other: Some("something else".into()) }));
+        assert_eq!(
+            picks.replies().get(1),
+            Some(&Reply::Picked {
+                labels: vec![],
+                other: Some("something else".into())
+            })
+        );
     }
 }

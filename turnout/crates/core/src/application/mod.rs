@@ -19,9 +19,16 @@ pub struct Steer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// Open a folder: a new session, or a saved one by its key.
-    Open { folder: String, resume: Option<String> },
+    Open {
+        folder: String,
+        resume: Option<String>,
+    },
     /// Run a turn.
-    Send { text: String, attachments: Vec<String>, steer: Steer },
+    Send {
+        text: String,
+        attachments: Vec<String>,
+        steer: Steer,
+    },
     /// Stop the running turn.
     Stop,
     /// Answer the approval the turn waits on.
@@ -62,7 +69,12 @@ pub struct PlanRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
     /// A session is open: its key once saved, title, folder and the turns it already has.
-    Opened { key: Option<String>, title: String, folder: String, turns: Vec<Turn> },
+    Opened {
+        key: Option<String>,
+        title: String,
+        folder: String,
+        turns: Vec<Turn>,
+    },
     /// An event of the running turn.
     Turn(TurnEvent),
     /// The turn waits for an approval.

@@ -2,15 +2,17 @@
 //! when there are many, failed ones kept in view), the answer as it streams, the files it
 //! changed and how it ended.
 
-use gpui::{div, prelude::*, px, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, StyledText};
-use turnout_core::domain::transcript::{fold_steps, Step, StepState, Turn, TurnEnd};
+use gpui::{
+    div, prelude::*, px, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, StyledText,
+};
+use turnout_core::domain::transcript::{fold_steps, step_words, Step, StepState, Turn, TurnEnd};
 use turnout_core::infrastructure::engine::{now_ms, provider_name};
 
 use crate::icon::{self, Icon};
 use crate::prose::{blocks, Block, Line, Mark};
 use crate::sessions::folder_name;
 use crate::theme::{face, Palette, Type};
-use crate::ui::counts;
+use crate::ui::{counts, Button, Kind};
 use crate::window::Workspace;
 
 /// "0:42" or "12:05" for a span in ms.
@@ -25,14 +27,34 @@ pub fn clock(ms: u64) -> String {
 
 impl Workspace {
     pub(crate) fn conversation(&self, t: Type, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut column = div().flex().flex_col().w_full().max_w(t.len(820.0)).mx_auto().px(t.len(32.0)).py(t.len(24.0)).gap(t.len(18.0));
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .px(t.len(32.0))
+            .py(t.len(24.0))
+            .gap(t.len(18.0));
         column = column.child(
             div()
                 .flex()
                 .items_baseline()
                 .gap(t.len(12.0))
-                .child(div().flex_1().min_w_0().font_family(face::SERIF).text_size(t.headline()).line_height(gpui::relative(1.2)).child(self.session.title.clone()))
-                .child(div().flex_none().text_size(t.small()).text_color(Palette::muted()).child(folder_name(&self.session.folder).to_owned())),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(face::SERIF)
+                        .text_size(t.headline())
+                        .line_height(gpui::relative(1.2))
+                        .child(self.session.title.clone()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(t.small())
+                        .text_color(Palette::muted())
+                        .child(folder_name(&self.session.folder).to_owned()),
+                ),
         );
         if self.session.turns.is_empty() {
             column = column.child(self.first_run(t));
@@ -41,14 +63,27 @@ impl Workspace {
             column = column.child(self.turn_view(i, turn, t, cx));
         }
         if let Some(notice) = &self.notice {
-            column = column.child(div().text_size(t.small()).text_color(Palette::text2()).child(notice.clone()));
+            column = column.child(
+                div()
+                    .text_size(t.small())
+                    .text_color(Palette::text2())
+                    .child(notice.clone()),
+            );
         }
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(div().id("conversation").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(column))
+            .child(
+                div()
+                    .id("conversation")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(column),
+            )
             .child(self.composer_dock(t, cx))
     }
 
@@ -65,8 +100,16 @@ impl Workspace {
                     .child(
                         div()
                             .text_size(t.small())
-                            .text_color(if p.ready { Palette::muted() } else { Palette::faint() })
-                            .child(if p.ready { "Ready".to_owned() } else { p.detail.clone() }),
+                            .text_color(if p.ready {
+                                Palette::muted()
+                            } else {
+                                Palette::faint()
+                            })
+                            .child(if p.ready {
+                                "Ready".to_owned()
+                            } else {
+                                p.detail.clone()
+                            }),
                     ),
             );
         }
@@ -96,7 +139,13 @@ impl Workspace {
         }
         if !turn.prompt.is_empty() {
             sent = sent.child(
-                div().max_w(gpui::relative(0.8)).px(t.len(14.0)).py(t.len(8.0)).rounded(px(14.0)).bg(Palette::surface()).child(turn.prompt.clone()),
+                div()
+                    .max_w(gpui::relative(0.8))
+                    .px(t.len(14.0))
+                    .py(t.len(8.0))
+                    .rounded(px(14.0))
+                    .bg(Palette::surface())
+                    .child(turn.prompt.clone()),
             );
         }
         col = col.child(sent);
@@ -116,17 +165,33 @@ impl Workspace {
 
         // Who's answering.
         let running = turn.running();
-        let took = turn.took_ms.unwrap_or_else(|| now_ms().saturating_sub(turn.asked_ms));
+        let took = turn
+            .took_ms
+            .unwrap_or_else(|| now_ms().saturating_sub(turn.asked_ms));
         let (state, state_color): (&str, Hsla) = match &turn.end {
-            None if index + 1 == self.session.turns.len() && (self.session.approval.is_some() || self.session.questions.is_some()) => ("Needs you", Palette::needs().into()),
-            None => (if turn.thinking && turn.steps.is_empty() && turn.answer.is_empty() { "Thinking" } else { "Working" }, Palette::text().into()),
+            None if index + 1 == self.session.turns.len()
+                && (self.session.approval.is_some() || self.session.questions.is_some()) =>
+            {
+                ("Needs you", Palette::needs().into())
+            }
+            None => (
+                if turn.thinking && turn.steps.is_empty() && turn.answer.is_empty() {
+                    "Thinking"
+                } else {
+                    "Working"
+                },
+                Palette::text().into(),
+            ),
             Some(TurnEnd::Done) => ("Done", Palette::muted().into()),
             Some(TurnEnd::Stopped) => ("Stopped", Palette::muted().into()),
             Some(TurnEnd::Failed(_)) => ("Failed", Palette::failed().into()),
             Some(TurnEnd::NoRoute(_)) => ("No model", Palette::failed().into()),
         };
         let (who_id, who) = match &turn.route {
-            Some(r) => (r.provider.clone(), format!("{} · {}", provider_name(&r.provider), r.model)),
+            Some(r) => (
+                r.provider.clone(),
+                format!("{} · {}", provider_name(&r.provider), r.model),
+            ),
             None => (String::new(), "Choosing a model".to_owned()),
         };
         col = col.child(
@@ -134,10 +199,31 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(t.len(8.0))
-                .child(if who_id.is_empty() { Icon::Auto.view(t.icon(), Palette::text()).into_any_element() } else { icon::provider(&who_id, t.icon(), Palette::text()).into_any_element() })
+                .child(if who_id.is_empty() {
+                    Icon::Auto
+                        .view(t.icon(), Palette::text())
+                        .into_any_element()
+                } else {
+                    icon::provider(&who_id, t.icon(), Palette::text()).into_any_element()
+                })
                 .child(div().font_weight(FontWeight::MEDIUM).child(who))
-                .child(div().font_family(face::MONO).text_size(t.mono()).text_color(Palette::muted()).child(clock(took)))
-                .child(div().flex().items_center().gap(t.len(6.0)).text_size(t.small()).text_color(state_color).child(crate::ui::dot(Some(state_color))).child(state)),
+                .child(
+                    div()
+                        .font_family(face::MONO)
+                        .text_size(t.mono())
+                        .text_color(Palette::muted())
+                        .child(clock(took)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(t.len(6.0))
+                        .text_size(t.small())
+                        .text_color(state_color)
+                        .child(crate::ui::dot(Some(state_color)))
+                        .child(state),
+                ),
         );
 
         // Steps.
@@ -161,10 +247,30 @@ impl Workspace {
         }
 
         // How it ended, when that needs saying.
+        let last = index + 1 == self.session.turns.len();
         match &turn.end {
-            Some(TurnEnd::Failed(why)) => col = col.child(problem_box("The turn stopped with an error", why, t)),
-            Some(TurnEnd::NoRoute(why)) => col = col.child(problem_box("No model could take this turn", why, t)),
-            Some(TurnEnd::Stopped) => col = col.child(div().text_size(t.small()).text_color(Palette::muted()).child("You stopped this turn.")),
+            Some(TurnEnd::Failed(why)) => {
+                col = col.child(
+                    problem_box("The turn stopped with an error", why, t).when(last, |d| {
+                        d.child(self.problem_actions(false, !files.is_empty(), t, cx))
+                    }),
+                )
+            }
+            Some(TurnEnd::NoRoute(why)) => {
+                col = col.child(
+                    problem_box("No model could take this turn", why, t).when(last, |d| {
+                        d.child(self.problem_actions(true, !files.is_empty(), t, cx))
+                    }),
+                )
+            }
+            Some(TurnEnd::Stopped) => {
+                col = col.child(
+                    div()
+                        .text_size(t.small())
+                        .text_color(Palette::muted())
+                        .child("You stopped this turn."),
+                )
+            }
             _ => {}
         }
         col
@@ -181,16 +287,30 @@ impl Workspace {
             .gap(t.len(8.0))
             .text_size(t.small())
             .text_color(Palette::text2())
-            .child(match turn.steps.iter().rposition(|s| s.state == StepState::Running) {
-                Some(i) => div()
-                    .flex()
-                    .gap(t.len(6.0))
-                    .child(format!("Step {} ·", i + 1))
-                    .child(div().text_color(Palette::text()).child(turn.steps[i].label.clone())),
-                None => div().child(format!("{total} {}", if total == 1 { "step" } else { "steps" })),
-            });
+            .child(
+                match turn
+                    .steps
+                    .iter()
+                    .rposition(|s| s.state == StepState::Running)
+                {
+                    Some(i) => div()
+                        .flex()
+                        .gap(t.len(6.0))
+                        .min_w_0()
+                        .child(format!("Step {} \u{b7}", i + 1))
+                        .child(step_label(&turn.steps[i].label, Palette::text().into(), t)),
+                    None => div().child(format!(
+                        "{total} {}",
+                        if total == 1 { "step" } else { "steps" }
+                    )),
+                },
+            );
         if failed > 0 {
-            head = head.child(div().text_color(Palette::failed()).child(format!("{failed} failed")));
+            head = head.child(
+                div()
+                    .text_color(Palette::failed())
+                    .child(format!("{failed} failed")),
+            );
         }
         head = head.child(div().flex_1());
         if total > turnout_core::domain::transcript::OPEN_STEPS + 1 {
@@ -224,7 +344,12 @@ impl Workspace {
                     .cursor_pointer()
                     .child(Icon::Done.view(t.icon(), Palette::muted()))
                     .child(div().flex_1().child(format!("{} steps done", fold.folded)))
-                    .child(div().text_color(Palette::text2()).hover(|s| s.text_color(Palette::text())).child("Show"))
+                    .child(
+                        div()
+                            .text_color(Palette::text2())
+                            .hover(|s| s.text_color(Palette::text()))
+                            .child("Show"),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_steps.insert(index);
                         cx.notify();
@@ -259,25 +384,83 @@ fn note_line(provider: Option<&str>, text: String, t: Type) -> Div {
         .text_color(Palette::text2())
         .child(match provider {
             Some(p) => icon::provider(p, t.icon(), Palette::muted()).into_any_element(),
-            None => Icon::ArrowRight.view(t.icon(), Palette::muted()).into_any_element(),
+            None => Icon::ArrowRight
+                .view(t.icon(), Palette::muted())
+                .into_any_element(),
         })
         .child(text)
 }
 
+/// A step's words, with what it acted on in the mono face after them.
+fn step_label(label: &str, color: Hsla, t: Type) -> Div {
+    let (verb, arg) = step_words(label);
+    div()
+        .flex()
+        .items_baseline()
+        .gap(t.len(6.0))
+        .min_w_0()
+        .overflow_hidden()
+        .child(div().flex_none().text_color(color).child(verb))
+        .when(!arg.is_empty(), |d| {
+            d.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(face::MONO)
+                    .text_size(t.mono())
+                    .text_color(Palette::muted())
+                    .child(arg),
+            )
+        })
+}
+
 fn step_row(number: usize, step: &Step, t: Type) -> Div {
     let (mark, color): (gpui::AnyElement, Hsla) = match step.state {
-        StepState::Running => (crate::ui::dot(Some(Palette::text().into())).into_any_element(), Palette::text().into()),
-        StepState::Done => (Icon::Done.view(t.icon(), Palette::muted()).into_any_element(), Palette::text2().into()),
-        StepState::Failed => (Icon::Failed.view(t.icon(), Palette::failed()).into_any_element(), Palette::failed().into()),
+        StepState::Running => (
+            crate::ui::dot(Some(Palette::text().into())).into_any_element(),
+            Palette::text().into(),
+        ),
+        StepState::Done => (
+            Icon::Done
+                .view(t.icon(), Palette::muted())
+                .into_any_element(),
+            Palette::text2().into(),
+        ),
+        StepState::Failed => (
+            Icon::Failed
+                .view(t.icon(), Palette::failed())
+                .into_any_element(),
+            Palette::failed().into(),
+        ),
     };
     let mut line = div()
         .flex()
         .items_center()
         .gap(t.len(10.0))
         .min_h(t.len(28.0))
-        .child(div().flex().flex_none().justify_center().w(t.icon()).child(mark))
-        .child(div().flex_none().w(t.len(28.0)).font_family(face::MONO).text_size(t.mono()).text_color(Palette::faint()).child(number.to_string()))
-        .child(div().flex_1().min_w_0().truncate().text_color(color).child(step.label.clone()));
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .w(t.icon())
+                .child(mark),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(t.len(28.0))
+                .font_family(face::MONO)
+                .text_size(t.mono())
+                .text_color(Palette::faint())
+                .child(number.to_string()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(step_label(&step.label, color, t)),
+        );
     if let Some(edit) = &step.edit {
         line = line.child(counts(edit.added, edit.removed, t));
     }
@@ -295,12 +478,21 @@ pub fn log_block(text: &str, failed: bool, t: Type) -> Div {
         let lower = line.trim_start().to_ascii_lowercase();
         let color = if lower.starts_with("ok") {
             Palette::added()
-        } else if lower.starts_with("fail") || lower.contains("panicked") || lower.starts_with("error") || lower.contains(": failed") {
+        } else if lower.starts_with("fail")
+            || lower.contains("panicked")
+            || lower.starts_with("error")
+            || lower.contains(": failed")
+        {
             Palette::failed()
         } else {
             Palette::text2()
         };
-        lines = lines.child(div().min_h(t.len(16.0)).text_color(color).child(line.to_owned()));
+        lines = lines.child(
+            div()
+                .min_h(t.len(16.0))
+                .text_color(color)
+                .child(line.to_owned()),
+        );
     }
     div()
         .ml(t.len(54.0))
@@ -309,11 +501,60 @@ pub fn log_block(text: &str, failed: bool, t: Type) -> Div {
         .py(t.len(8.0))
         .rounded(px(8.0))
         .border_1()
-        .border_color(if failed { Palette::failed_line() } else { Palette::line() })
+        .border_color(if failed {
+            Palette::failed_line()
+        } else {
+            Palette::line()
+        })
         .bg(Palette::chrome())
         .font_family(face::MONO)
         .text_size(t.mono())
         .child(lines)
+}
+
+impl Workspace {
+    /// Under a failed last turn: try it again, see the models, or undo what it changed.
+    fn problem_actions(
+        &self,
+        no_route: bool,
+        changed: bool,
+        t: Type,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap(t.len(8.0))
+            .mt(t.len(10.0))
+            .child(
+                Button::new("retry-turn", "Try again")
+                    .kind(Kind::Primary)
+                    .render(t)
+                    .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+            )
+            .when(no_route, |d| {
+                d.child(
+                    Button::new("check-models", "Check models")
+                        .kind(Kind::Secondary)
+                        .render(t)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.right_open = true;
+                            cx.notify();
+                        })),
+                )
+            })
+            .when(changed, |d| {
+                d.child(
+                    Button::new("undo-turn", "Undo this turn")
+                        .kind(Kind::Quiet)
+                        .render(t)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.host.send(turnout_core::application::Command::Undo);
+                            cx.notify();
+                        })),
+                )
+            })
+    }
 }
 
 fn problem_box(title: &str, why: &str, t: Type) -> Div {
@@ -325,8 +566,23 @@ fn problem_box(title: &str, why: &str, t: Type) -> Div {
         .rounded(px(14.0))
         .border_1()
         .border_color(Palette::failed_line())
-        .child(div().flex().items_center().gap(t.len(8.0)).text_color(Palette::failed()).font_weight(FontWeight::MEDIUM).child(Icon::Failed.view(t.icon(), Palette::failed())).child(title.to_owned()))
-        .child(div().text_size(t.small()).text_color(Palette::text2()).child(why.to_owned()))
+        .bg(Palette::removed_wash())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(t.len(8.0))
+                .text_color(Palette::failed())
+                .font_weight(FontWeight::MEDIUM)
+                .child(Icon::Failed.view(t.icon(), Palette::failed()))
+                .child(title.to_owned()),
+        )
+        .child(
+            div()
+                .text_size(t.small())
+                .text_color(Palette::text2())
+                .child(why.to_owned()),
+        )
 }
 
 /// A file's chip: its icon, path and +/- counts; the whole path in a tooltip when cut.
@@ -343,13 +599,20 @@ pub fn file_chip(path: &str, added: u32, removed: u32, t: Type) -> Div {
         .border_1()
         .border_color(Palette::line())
         .child(Icon::FileText.view(t.icon(), Palette::text2()))
-        .child(div().min_w_0().truncate().font_family(face::MONO).text_size(t.mono()).child(name))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_family(face::MONO)
+                .text_size(t.mono())
+                .child(name),
+        )
         .child(counts(added, removed, t))
 }
 
 /// A line of the answer: code in the mono face on a chip, bold in the medium weight, and when
 /// `cursor` is set a caret block after the last word while the answer streams.
-fn styled(line: &Line, cursor: bool) -> StyledText {
+pub(crate) fn styled(line: &Line, cursor: bool) -> StyledText {
     let mut text = line.text.clone();
     let mut highlights = line
         .marks
@@ -361,7 +624,10 @@ fn styled(line: &Line, cursor: bool) -> StyledText {
                     color: Some(Palette::text().into()),
                     ..Default::default()
                 },
-                Mark::Bold => HighlightStyle { font_weight: Some(FontWeight::MEDIUM), ..Default::default() },
+                Mark::Bold => HighlightStyle {
+                    font_weight: Some(FontWeight::MEDIUM),
+                    ..Default::default()
+                },
             };
             (range.clone(), style)
         })
@@ -369,7 +635,13 @@ fn styled(line: &Line, cursor: bool) -> StyledText {
     if cursor {
         let start = text.len() + 1;
         text.push_str("   ");
-        highlights.push((start..text.len(), HighlightStyle { background_color: Some(Palette::text2().into()), ..Default::default() }));
+        highlights.push((
+            start..text.len(),
+            HighlightStyle {
+                background_color: Some(Palette::text2().into()),
+                ..Default::default()
+            },
+        ));
     }
     let mono = line
         .marks
@@ -377,7 +649,9 @@ fn styled(line: &Line, cursor: bool) -> StyledText {
         .filter(|(_, mark)| matches!(mark, Mark::Code))
         .map(|(range, _)| (range.clone(), SharedString::from(face::MONO)))
         .collect::<Vec<_>>();
-    StyledText::new(SharedString::from(text)).with_highlights(highlights).with_font_family_overrides(mono)
+    StyledText::new(SharedString::from(text))
+        .with_highlights(highlights)
+        .with_font_family_overrides(mono)
 }
 
 fn answer(text: &str, streaming: bool, t: Type) -> Div {
@@ -389,7 +663,9 @@ fn answer(text: &str, streaming: bool, t: Type) -> Div {
         let cursor = caret_inline && i == last;
         col = col.child(match block {
             Block::Para(line) => div().child(styled(&line, cursor)),
-            Block::Heading(line) => div().font_weight(FontWeight::MEDIUM).child(styled(&line, false)),
+            Block::Heading(line) => div()
+                .font_weight(FontWeight::MEDIUM)
+                .child(styled(&line, false)),
             Block::Item(line) => div()
                 .flex()
                 .gap(t.len(8.0))

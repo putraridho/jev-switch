@@ -42,7 +42,11 @@ pub(crate) mod ink {
 
     impl Ink {
         pub fn for_window(_: Option<Mode>, _: &Window) -> Self {
-            Self { ink: Palette::text().into(), faint: Palette::faint().into(), chip: Palette::raised().into() }
+            Self {
+                ink: Palette::text().into(),
+                faint: Palette::faint().into(),
+                chip: Palette::raised().into(),
+            }
         }
     }
 }

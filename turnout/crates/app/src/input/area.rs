@@ -7,17 +7,18 @@
 
 use std::ops::Range;
 
-use gpui::{
-    div, point, prelude::*, relative, App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context, TextRun,
-    CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    GlobalElementId, Hsla, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad,
-    Pixels, Point, ScrollEvent, SharedString, Size, Style, UTF16Selection, Window, WrappedLine,
-};
 use gpui::px;
+use gpui::{
+    div, point, prelude::*, relative, App, AvailableSpace, Bounds, ClipboardItem, ContentMask,
+    Context, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, GlobalElementId, Hsla, KeyBinding, LayoutId, MouseButton,
+    MouseDownEvent, MouseMoveEvent, PaintQuad, Pixels, Point, ScrollEvent, SharedString, Size,
+    Style, TextRun, UTF16Selection, Window, WrappedLine,
+};
 
+use super::ink::{Ink, Mode};
 use super::lines::{Lines, Rows};
 use super::{paint, FieldEvent};
-use super::ink::{Mode, Ink};
 
 #[allow(clippy::disallowed_types, missing_docs)]
 mod keys {
@@ -26,8 +27,29 @@ mod keys {
     actions!(
         turnout_area,
         [
-            Backspace, Delete, Left, Right, Up, Down, SelectLeft, SelectRight, SelectUp, SelectDown, SelectAll, Home,
-            End, SelectHome, SelectEnd, Top, Bottom, Paste, Cut, Copy, Newline, Submit, Escape
+            Backspace,
+            Delete,
+            Left,
+            Right,
+            Up,
+            Down,
+            SelectLeft,
+            SelectRight,
+            SelectUp,
+            SelectDown,
+            SelectAll,
+            Home,
+            End,
+            SelectHome,
+            SelectEnd,
+            Top,
+            Bottom,
+            Paste,
+            Cut,
+            Copy,
+            Newline,
+            Submit,
+            Escape
         ]
     );
 }
@@ -81,7 +103,10 @@ pub struct Height {
 
 impl Default for Height {
     fn default() -> Self {
-        Self { min: px(0.0), max_rows: 8 }
+        Self {
+            min: px(0.0),
+            max_rows: 8,
+        }
     }
 }
 
@@ -123,7 +148,11 @@ impl Focusable for TextArea {
 
 impl TextArea {
     /// An empty area showing `placeholder`, in `mode` (else the window's).
-    pub fn new(placeholder: impl Into<SharedString>, mode: Option<Mode>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        placeholder: impl Into<SharedString>,
+        mode: Option<Mode>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             focus: cx.focus_handle(),
             lines: Lines::default(),
@@ -155,7 +184,11 @@ impl TextArea {
     }
 
     /// The text shown while it is empty.
-    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>, cx: &mut Context<Self>) {
+    pub fn set_placeholder(
+        &mut self,
+        placeholder: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
         let placeholder = placeholder.into();
         if placeholder != self.placeholder {
             self.placeholder = placeholder;
@@ -186,7 +219,12 @@ impl TextArea {
         cx.notify();
     }
 
-    fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>, edit: impl FnOnce(&mut Lines) -> bool) {
+    fn edit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut Lines) -> bool,
+    ) {
         if !self.disabled && edit(&mut self.lines) {
             self.changed(window, cx);
         }
@@ -253,7 +291,9 @@ impl TextArea {
     }
 
     fn index_at(&self, position: Point<Pixels>) -> usize {
-        self.layout.as_ref().map_or(0, |layout| layout.offset_at(position, self.lines.text()))
+        self.layout
+            .as_ref()
+            .map_or(0, |layout| layout.offset_at(position, self.lines.text()))
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -315,7 +355,10 @@ fn word_start(text: &str, offset: usize) -> usize {
 /// Where the word around `offset` ends.
 fn word_end(text: &str, offset: usize) -> usize {
     let offset = offset.min(text.len());
-    text[offset..].char_indices().find(|(_, c)| !is_word(*c)).map_or(text.len(), |(i, _)| offset + i)
+    text[offset..]
+        .char_indices()
+        .find(|(_, c)| !is_word(*c))
+        .map_or(text.len(), |(i, _)| offset + i)
 }
 
 fn is_word(c: char) -> bool {
@@ -323,17 +366,36 @@ fn is_word(c: char) -> bool {
 }
 
 impl EntityInputHandler for TextArea {
-    fn text_for_range(&mut self, range: Range<usize>, actual: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        actual: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
         let range = self.lines.range_from_utf16(&range);
         actual.replace(self.lines.range_to_utf16(&range));
         Some(self.lines.text()[range].to_owned())
     }
 
-    fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
-        Some(UTF16Selection { range: self.lines.range_to_utf16(&self.lines.selected()), reversed: self.lines.reversed() })
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: self.lines.range_to_utf16(&self.lines.selected()),
+            reversed: self.lines.reversed(),
+        })
     }
 
-    fn set_selected_text_range(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_selected_text_range(
+        &mut self,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.step(window, cx, |l| l.select_utf16(&range));
     }
 
@@ -342,7 +404,9 @@ impl EntityInputHandler for TextArea {
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        self.lines.marked().map(|range| self.lines.range_to_utf16(&range))
+        self.lines
+            .marked()
+            .map(|range| self.lines.range_to_utf16(&range))
     }
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -351,7 +415,13 @@ impl EntityInputHandler for TextArea {
         cx.notify();
     }
 
-    fn replace_text_in_range(&mut self, range: Option<Range<usize>>, new: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        new: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let range = range.map(|r| self.lines.range_from_utf16(&r));
         self.edit(window, cx, |l| {
             l.replace(range, new);
@@ -374,20 +444,38 @@ impl EntityInputHandler for TextArea {
         });
     }
 
-    fn bounds_for_range(&mut self, range: Range<usize>, _: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        range: Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         let layout = self.layout.as_ref()?;
         if !layout.placeholder && layout.text != self.shown {
             return None;
         }
-        let range = if layout.placeholder { 0..0 } else { self.lines.range_from_utf16(&range) };
+        let range = if layout.placeholder {
+            0..0
+        } else {
+            self.lines.range_from_utf16(&range)
+        };
         let (row, span) = layout.rows.spans(range).next()?;
         let start = layout.point_of(span.start);
         let end_x = layout.point_of(span.end).x;
         let top = layout.row_top(row);
-        Some(Bounds::from_corners(point(start.x, top), point(end_x.max(start.x), top + layout.line_height)))
+        Some(Bounds::from_corners(
+            point(start.x, top),
+            point(end_x.max(start.x), top + layout.line_height),
+        ))
     }
 
-    fn character_index_for_point(&mut self, at: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+    fn character_index_for_point(
+        &mut self,
+        at: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
         let layout = self.layout.as_ref()?;
         if layout.placeholder || layout.text != self.shown || !layout.bounds.contains(&at) {
             return None;
@@ -405,8 +493,16 @@ impl Render for TextArea {
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .cursor(if self.disabled { CursorStyle::Arrow } else { CursorStyle::IBeam });
-        let area = if self.disabled { area } else { area.track_focus(&self.focus) };
+            .cursor(if self.disabled {
+                CursorStyle::Arrow
+            } else {
+                CursorStyle::IBeam
+            });
+        let area = if self.disabled {
+            area
+        } else {
+            area.track_focus(&self.focus)
+        };
         area.on_action(cx.listener(|a, _: &Backspace, w, cx| a.edit(w, cx, Lines::backspace)))
             .on_action(cx.listener(|a, _: &Delete, w, cx| a.edit(w, cx, Lines::delete)))
             .on_action(cx.listener(|a, _: &Left, w, cx| a.step(w, cx, Lines::left)))
@@ -415,8 +511,12 @@ impl Render for TextArea {
             .on_action(cx.listener(|a, _: &Down, w, cx| a.vertical(true, false, w, cx)))
             .on_action(cx.listener(|a, _: &SelectUp, w, cx| a.vertical(false, true, w, cx)))
             .on_action(cx.listener(|a, _: &SelectDown, w, cx| a.vertical(true, true, w, cx)))
-            .on_action(cx.listener(|a, _: &SelectLeft, w, cx| a.step(w, cx, |l| l.select_to(l.previous(l.caret())))))
-            .on_action(cx.listener(|a, _: &SelectRight, w, cx| a.step(w, cx, |l| l.select_to(l.next(l.caret())))))
+            .on_action(cx.listener(|a, _: &SelectLeft, w, cx| {
+                a.step(w, cx, |l| l.select_to(l.previous(l.caret())))
+            }))
+            .on_action(cx.listener(|a, _: &SelectRight, w, cx| {
+                a.step(w, cx, |l| l.select_to(l.next(l.caret())))
+            }))
             .on_action(cx.listener(|a, _: &SelectAll, w, cx| a.step(w, cx, Lines::select_all)))
             .on_action(cx.listener(|a, _: &Home, w, cx| {
                 let to = a.row_end(false);
@@ -435,7 +535,9 @@ impl Render for TextArea {
                 a.step(w, cx, |l| l.select_to(to));
             }))
             .on_action(cx.listener(|a, _: &Top, w, cx| a.step(w, cx, |l| l.move_to(0))))
-            .on_action(cx.listener(|a, _: &Bottom, w, cx| a.step(w, cx, |l| l.move_to(l.text().len()))))
+            .on_action(
+                cx.listener(|a, _: &Bottom, w, cx| a.step(w, cx, |l| l.move_to(l.text().len()))),
+            )
             .on_action(cx.listener(|a, _: &Copy, _, cx| {
                 a.copy_selection(cx);
             }))
@@ -464,8 +566,14 @@ impl Render for TextArea {
             .on_action(cx.listener(|_, _: &Submit, _, cx| cx.emit(FieldEvent::Submit)))
             .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(FieldEvent::Escape)))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-            .on_mouse_up(MouseButton::Left, cx.listener(|a, _, _, _| a.selecting = false))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|a, _, _, _| a.selecting = false))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|a, _, _, _| a.selecting = false),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|a, _, _, _| a.selecting = false),
+            )
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_scroll(cx.listener(Self::scroll_wheel))
             .child(Body { area: cx.entity() })
@@ -489,14 +597,29 @@ struct Layout {
 
 impl Layout {
     /// The text's rows, wrapped at `width`.
-    fn shape(text: &SharedString, runs: &[TextRun], font_size: Pixels, width: Option<Pixels>, window: &Window) -> (Vec<WrappedLine>, Vec<usize>, Rows) {
-        let lines: Vec<WrappedLine> =
-            window.text_system().shape_text(text.clone(), font_size, runs, width, None).map(|lines| lines.into_vec()).unwrap_or_default();
+    fn shape(
+        text: &SharedString,
+        runs: &[TextRun],
+        font_size: Pixels,
+        width: Option<Pixels>,
+        window: &Window,
+    ) -> (Vec<WrappedLine>, Vec<usize>, Rows) {
+        let lines: Vec<WrappedLine> = window
+            .text_system()
+            .shape_text(text.clone(), font_size, runs, width, None)
+            .map(|lines| lines.into_vec())
+            .unwrap_or_default();
         let mut rows = Rows::new();
         let mut starts = Vec::with_capacity(lines.len());
         let mut start = 0;
         for line in &lines {
-            let wraps = line.wrap_boundaries().iter().filter_map(|b| line.runs().get(b.run_ix)?.glyphs.get(b.glyph_ix).map(|g| g.index));
+            let wraps = line.wrap_boundaries().iter().filter_map(|b| {
+                line.runs()
+                    .get(b.run_ix)?
+                    .glyphs
+                    .get(b.glyph_ix)
+                    .map(|g| g.index)
+            });
             rows.push_line(start, line.len(), wraps);
             starts.push(start);
             start += line.len() + 1;
@@ -519,21 +642,34 @@ impl Layout {
 
     /// `offset`'s x inside its row.
     fn x_of(&self, offset: usize) -> Pixels {
-        let Some(row) = self.rows.row(self.rows.row_of(offset)) else { return px(0.0) };
-        let (Some(line), Some(start)) = (self.lines.get(row.line), self.starts.get(row.line)) else { return px(0.0) };
+        let Some(row) = self.rows.row(self.rows.row_of(offset)) else {
+            return px(0.0);
+        };
+        let (Some(line), Some(start)) = (self.lines.get(row.line), self.starts.get(row.line))
+        else {
+            return px(0.0);
+        };
         let layout = &line.unwrapped_layout;
         layout.x_for_index(offset.saturating_sub(*start)) - layout.x_for_index(row.start - start)
     }
 
     /// Where the caret at `offset` is on screen (its row's top).
     fn point_of(&self, offset: usize) -> Point<Pixels> {
-        point(self.bounds.left() + self.x_of(offset), self.row_top(self.rows.row_of(offset)))
+        point(
+            self.bounds.left() + self.x_of(offset),
+            self.row_top(self.rows.row_of(offset)),
+        )
     }
 
     /// The offset nearest `x` on row `index`.
     fn offset_in_row(&self, index: usize, x: Pixels, text: &str) -> usize {
-        let Some(row) = self.rows.row(index) else { return 0 };
-        let (Some(line), Some(start)) = (self.lines.get(row.line), self.starts.get(row.line)) else { return 0 };
+        let Some(row) = self.rows.row(index) else {
+            return 0;
+        };
+        let (Some(line), Some(start)) = (self.lines.get(row.line), self.starts.get(row.line))
+        else {
+            return 0;
+        };
         let layout = &line.unwrapped_layout;
         let local = layout.closest_index_for_x(x + layout.x_for_index(row.start - start));
         self.rows.keep_on(index, start + local, text)
@@ -588,7 +724,13 @@ impl Element for Body {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let area = self.area.read(cx);
         let t = Ink::for_window(area.mode, window);
         let (text, color, _) = Self::shown(area, &t);
@@ -600,23 +742,41 @@ impl Element for Body {
         let line_height = window.line_height();
         let mut layout = Style::default();
         layout.size.width = relative(1.).into();
-        let id = window.request_measured_layout(layout, move |known: Size<Option<Pixels>>, available: Size<AvailableSpace>, window, _| {
-            let width = known.width.or(match available.width {
-                AvailableSpace::Definite(width) => Some(width),
-                _ => None,
-            });
-            let runs = if marks.is_empty() {
-                paint::runs(text.len(), None, color, font.clone())
-            } else {
-                paint::marked_runs(text.len(), &marks, color, font.clone(), gpui::font(super::ink::MONO), chip)
-            };
-            let rows = window
-                .text_system()
-                .shape_text(text.clone(), font_size, &runs, width, None)
-                .map(|lines| lines.iter().map(|line| line.wrap_boundaries().len() + 1).sum())
-                .unwrap_or(1);
-            Size { width: width.unwrap_or_default(), height: height.for_rows(rows, line_height) }
-        });
+        let id = window.request_measured_layout(
+            layout,
+            move |known: Size<Option<Pixels>>, available: Size<AvailableSpace>, window, _| {
+                let width = known.width.or(match available.width {
+                    AvailableSpace::Definite(width) => Some(width),
+                    _ => None,
+                });
+                let runs = if marks.is_empty() {
+                    paint::runs(text.len(), None, color, font.clone())
+                } else {
+                    paint::marked_runs(
+                        text.len(),
+                        &marks,
+                        color,
+                        font.clone(),
+                        gpui::font(super::ink::MONO),
+                        chip,
+                    )
+                };
+                let rows = window
+                    .text_system()
+                    .shape_text(text.clone(), font_size, &runs, width, None)
+                    .map(|lines| {
+                        lines
+                            .iter()
+                            .map(|line| line.wrap_boundaries().len() + 1)
+                            .sum()
+                    })
+                    .unwrap_or(1);
+                Size {
+                    width: width.unwrap_or_default(),
+                    height: height.for_rows(rows, line_height),
+                }
+            },
+        );
         (id, ())
     }
 
@@ -638,12 +798,29 @@ impl Element for Body {
         let line_height = window.line_height();
         let marks = if empty { &[][..] } else { &area.marks[..] };
         let runs = if marked.is_none() && !marks.is_empty() {
-            paint::marked_runs(text.len(), marks, color, style.font(), gpui::font(super::ink::MONO), t.chip)
+            paint::marked_runs(
+                text.len(),
+                marks,
+                color,
+                style.font(),
+                gpui::font(super::ink::MONO),
+                t.chip,
+            )
         } else {
             paint::runs(text.len(), marked.clone(), color, style.font())
         };
-        let (lines, starts, rows) = Layout::shape(&text, &runs, font_size, Some(bounds.size.width), window);
-        let mut layout = Layout { text, placeholder: empty, lines, starts, rows, bounds, line_height, scroll: area.scroll };
+        let (lines, starts, rows) =
+            Layout::shape(&text, &runs, font_size, Some(bounds.size.width), window);
+        let mut layout = Layout {
+            text,
+            placeholder: empty,
+            lines,
+            starts,
+            rows,
+            bounds,
+            line_height,
+            scroll: area.scroll,
+        };
         let selected = if empty { 0..0 } else { area.lines.selected() };
         let caret = if empty { 0 } else { area.lines.caret() };
 
@@ -670,21 +847,34 @@ impl Element for Body {
                     let row = layout.rows.row(index)?;
                     let top = layout.row_top(index);
                     let left = layout.point_of(span.start).x;
-                    let mut right = if span.end >= row.end && !row.last { bounds.left() + layout.x_of_end(index) } else { layout.point_of(span.end).x };
+                    let mut right = if span.end >= row.end && !row.last {
+                        bounds.left() + layout.x_of_end(index)
+                    } else {
+                        layout.point_of(span.end).x
+                    };
                     if row.last && selected.end > row.end {
                         right += gap;
                     }
-                    Some(paint::selection(Bounds::from_corners(point(left, top), point(right, top + line_height)), &t))
+                    Some(paint::selection(
+                        Bounds::from_corners(point(left, top), point(right, top + line_height)),
+                        &t,
+                    ))
                 })
                 .collect()
         };
-        let caret = selected.is_empty().then(|| paint::caret(layout.point_of(caret), line_height, &t));
+        let caret = selected
+            .is_empty()
+            .then(|| paint::caret(layout.point_of(caret), line_height, &t));
         let scroll = layout.scroll;
         self.area.update(cx, |area, _| {
             area.scroll = scroll;
             area.reveal = false;
         });
-        Shaped { layout: Some(layout), caret, selection }
+        Shaped {
+            layout: Some(layout),
+            caret,
+            selection,
+        }
     }
 
     fn paint(
@@ -702,9 +892,15 @@ impl Element for Body {
         let disabled = area.disabled;
         let ghost = area.ghost.clone().filter(|_| !area.lines.text().is_empty());
         let faint = Ink::for_window(area.mode, window).faint;
-        let Some(layout) = shaped.layout.take() else { return };
+        let Some(layout) = shaped.layout.take() else {
+            return;
+        };
         if !disabled {
-            window.handle_input(&focus, ElementInputHandler::new(bounds, self.area.clone()), cx);
+            window.handle_input(
+                &focus,
+                ElementInputHandler::new(bounds, self.area.clone()),
+                cx,
+            );
         }
         let focused = focus.is_focused(window);
         let line_height = layout.line_height;
@@ -725,14 +921,36 @@ impl Element for Body {
                     break;
                 }
                 // Painting fails only when the glyph atlas is full; the next frame retries.
-                line.paint(point(bounds.left(), top), line_height, gpui::TextAlign::Left, None, window, cx).ok();
+                line.paint(
+                    point(bounds.left(), top),
+                    line_height,
+                    gpui::TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                )
+                .ok();
             }
             if let Some(ghost) = ghost {
                 let style = window.text_style();
-                let run = gpui::TextRun { len: ghost.len(), font: style.font(), color: faint, background_color: None, underline: None, strikethrough: None };
-                let shaped = window.text_system().shape_line(ghost, style.font_size.to_pixels(window.rem_size()), &[run], None);
+                let run = gpui::TextRun {
+                    len: ghost.len(),
+                    font: style.font(),
+                    color: faint,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let shaped = window.text_system().shape_line(
+                    ghost,
+                    style.font_size.to_pixels(window.rem_size()),
+                    &[run],
+                    None,
+                );
                 let end = layout.point_of(layout.text.len());
-                shaped.paint(end, line_height, gpui::TextAlign::Left, None, window, cx).ok();
+                shaped
+                    .paint(end, line_height, gpui::TextAlign::Left, None, window, cx)
+                    .ok();
             }
             if focused {
                 if let Some(caret) = shaped.caret.take() {
@@ -747,8 +965,13 @@ impl Element for Body {
 impl Layout {
     /// The x where row `index` ends (before a wrap's trailing space).
     fn x_of_end(&self, index: usize) -> Pixels {
-        let Some(row) = self.rows.row(index) else { return px(0.0) };
-        let (Some(line), Some(start)) = (self.lines.get(row.line), self.starts.get(row.line)) else { return px(0.0) };
+        let Some(row) = self.rows.row(index) else {
+            return px(0.0);
+        };
+        let (Some(line), Some(start)) = (self.lines.get(row.line), self.starts.get(row.line))
+        else {
+            return px(0.0);
+        };
         let layout = &line.unwrapped_layout;
         layout.x_for_index(row.end - start) - layout.x_for_index(row.start - start)
     }
@@ -760,7 +983,10 @@ mod tests {
 
     #[test]
     fn height_grows_then_stops() {
-        let h = Height { min: px(52.0), max_rows: 3 };
+        let h = Height {
+            min: px(52.0),
+            max_rows: 3,
+        };
         assert_eq!(h.for_rows(1, px(24.0)), px(52.0));
         assert_eq!(h.for_rows(3, px(24.0)), px(72.0));
         assert_eq!(h.for_rows(9, px(24.0)), px(72.0));

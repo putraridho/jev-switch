@@ -139,7 +139,11 @@ pub struct Session {
 impl Session {
     /// A new, empty session in `folder`.
     pub fn new(folder: impl Into<String>) -> Self {
-        Self { folder: folder.into(), title: "New session".into(), ..Self::default() }
+        Self {
+            folder: folder.into(),
+            title: "New session".into(),
+            ..Self::default()
+        }
     }
 
     /// The running turn.
@@ -158,7 +162,10 @@ impl Session {
             Status::NeedsYou
         } else if self.busy() {
             Status::Working
-        } else if matches!(self.turns.last().and_then(|t| t.end.as_ref()), Some(TurnEnd::Failed(_) | TurnEnd::NoRoute(_))) {
+        } else if matches!(
+            self.turns.last().and_then(|t| t.end.as_ref()),
+            Some(TurnEnd::Failed(_) | TurnEnd::NoRoute(_))
+        ) {
             Status::Failed
         } else {
             Status::Idle
@@ -249,7 +256,10 @@ mod tests {
     #[test]
     fn a_message_during_a_turn_queues_and_starts_when_it_ends() {
         let mut s = Session::new("/src");
-        assert_eq!(s.submit("first", vec![], 0), Submitted::Started("first".into()));
+        assert_eq!(
+            s.submit("first", vec![], 0),
+            Submitted::Started("first".into())
+        );
         assert_eq!(s.submit("second", vec![], 1), Submitted::Queued);
         assert_eq!(s.status(), Status::Working);
         let next = s.apply(TurnEvent::Ended(TurnEnd::Done), 2);
@@ -262,7 +272,11 @@ mod tests {
     #[test]
     fn the_first_message_names_a_new_session() {
         let mut s = Session::new("/src");
-        s.submit("Fix the empty input error in the parser please, it crashes on blank lines", vec![], 0);
+        s.submit(
+            "Fix the empty input error in the parser please, it crashes on blank lines",
+            vec![],
+            0,
+        );
         assert_eq!(s.title, "Fix the empty input error in the parser please,…");
     }
 
@@ -270,7 +284,11 @@ mod tests {
     fn a_failed_turn_marks_the_session_failed_and_a_wait_marks_it_needs_you() {
         let mut s = Session::new("/src");
         s.submit("go", vec![], 0);
-        s.questions = Some(super::super::asks::Questions { id: 1, questions: vec![], shown_ms: 0 });
+        s.questions = Some(super::super::asks::Questions {
+            id: 1,
+            questions: vec![],
+            shown_ms: 0,
+        });
         assert_eq!(s.status(), Status::NeedsYou);
         s.apply(TurnEvent::Ended(TurnEnd::Failed("boom".into())), 1);
         assert_eq!(s.status(), Status::Failed);
@@ -280,7 +298,13 @@ mod tests {
     #[test]
     fn context_fullness_is_a_percentage() {
         let mut s = Session::new("/src");
-        s.apply(TurnEvent::Context { used: 124_000, window: 200_000 }, 0);
+        s.apply(
+            TurnEvent::Context {
+                used: 124_000,
+                window: 200_000,
+            },
+            0,
+        );
         assert_eq!(s.context_percent(), Some(62));
     }
 

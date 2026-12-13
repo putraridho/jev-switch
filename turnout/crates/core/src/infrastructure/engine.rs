@@ -19,7 +19,9 @@ use crate::domain::transcript::{Edit, Route, Step, StepState, Turn, TurnEnd, Tur
 
 /// Milliseconds since the epoch.
 pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// A provider's name as people write it.
@@ -53,7 +55,13 @@ impl EngineHost {
     pub fn start(runtime: &Handle, questions: bool) -> (Self, UnboundedReceiver<Update>) {
         let (commands, inbox) = unbounded_channel();
         let (updates, outbox) = unbounded_channel();
-        let host = Host { engine: Arc::new(Mutex::new(None)), updates, waits: Arc::default(), cancel: None, questions };
+        let host = Host {
+            engine: Arc::new(Mutex::new(None)),
+            updates,
+            waits: Arc::default(),
+            cancel: None,
+            questions,
+        };
         runtime.spawn(host.run(inbox));
         (Self { commands }, outbox)
     }
@@ -92,7 +100,11 @@ impl Host {
         while let Some(command) = inbox.recv().await {
             match command {
                 Command::Open { folder, resume } => self.open(folder, resume).await,
-                Command::Send { text, attachments, steer } => self.send(text, attachments, steer),
+                Command::Send {
+                    text,
+                    attachments,
+                    steer,
+                } => self.send(text, attachments, steer),
                 Command::Stop => {
                     if let Some(cancel) = &self.cancel {
                         cancel.cancel();
@@ -126,21 +138,52 @@ impl Host {
 
     async fn open(&mut self, folder: String, resume: Option<String>) {
         let dir = PathBuf::from(&folder);
-        let built = engine::build_desktop_engine_asking(dir.clone(), engine::Mode::Edit, false, engine::Pin::Auto, true, self.questions).await;
+        let built = engine::build_desktop_engine_asking(
+            dir.clone(),
+            engine::Mode::Edit,
+            false,
+            engine::Pin::Auto,
+            true,
+            self.questions,
+        )
+        .await;
         let mut eng = built.engine;
         if let Some(key) = &resume {
             let path = Path::new(key);
-            let resumed = if dir.is_dir() { eng.resume_from(path).map(|_| ()) } else { eng.resume_moved(path).map(|_| ()) };
+            let resumed = if dir.is_dir() {
+                eng.resume_from(path).map(|_| ())
+            } else {
+                eng.resume_moved(path).map(|_| ())
+            };
             if let Err(error) = resumed {
-                self.tell(Update::Problem(format!("Couldn't open that session: {error}")));
+                self.tell(Update::Problem(format!(
+                    "Couldn't open that session: {error}"
+                )));
             }
         }
-        let title = resume.as_deref().and_then(|k| engine::saved_chat(Path::new(k))).map_or_else(|| "New session".to_owned(), |c| c.title);
-        let turns = engine::saved_turns(&eng).into_iter().filter(|t| !t.note).map(saved_turn).collect();
-        self.tell(Update::Opened { key: resume, title, folder, turns });
+        let title = resume
+            .as_deref()
+            .and_then(|k| engine::saved_chat(Path::new(k)))
+            .map_or_else(|| "New session".to_owned(), |c| c.title);
+        let turns = engine::saved_turns(&eng)
+            .into_iter()
+            .filter(|t| !t.note)
+            .map(saved_turn)
+            .collect();
+        self.tell(Update::Opened {
+            key: resume,
+            title,
+            folder,
+            turns,
+        });
         self.tell(Update::Providers(providers(&eng)));
         self.tell(Update::Plans(plans(&eng)));
-        self.tell(Update::Models(engine::catalog_models().into_iter().map(|(p, m)| (p.to_string(), m.to_owned())).collect()));
+        self.tell(Update::Models(
+            engine::catalog_models()
+                .into_iter()
+                .map(|(p, m)| (p.to_string(), m.to_owned()))
+                .collect(),
+        ));
         *self.engine.lock().await = Some(eng);
     }
 
@@ -153,19 +196,32 @@ impl Host {
         tokio::spawn(async move {
             let mut guard = slot.lock().await;
             let Some(eng) = guard.as_mut() else {
-                let _ = updates.send(Update::Turn(TurnEvent::Ended(TurnEnd::Failed("No folder is open.".into()))));
+                let _ = updates.send(Update::Turn(TurnEvent::Ended(TurnEnd::Failed(
+                    "No folder is open.".into(),
+                ))));
                 return;
             };
             apply_steer(eng, &steer);
             eng.read_prompt_route(&text);
-            let images: Vec<PathBuf> = attachments.iter().map(PathBuf::from).filter(|p| is_image(p)).collect();
+            let images: Vec<PathBuf> = attachments
+                .iter()
+                .map(PathBuf::from)
+                .filter(|p| is_image(p))
+                .collect();
             eng.attach_images(images);
             let prompt = with_files(&text, &attachments);
-            let mut ui = TurnoutUi { updates: updates.clone(), waits, answering: false };
+            let mut ui = TurnoutUi {
+                updates: updates.clone(),
+                waits,
+                answering: false,
+            };
             let report = eng.run_cancellable(&prompt, &mut ui, &cancel).await;
             if let Some(usage) = &report.usage {
                 if let (Some(used), Some(window)) = (usage.context_tokens, usage.window_tokens) {
-                    let _ = updates.send(Update::Turn(TurnEvent::Context { used, window: u64::from(window) }));
+                    let _ = updates.send(Update::Turn(TurnEvent::Context {
+                        used,
+                        window: u64::from(window),
+                    }));
                 }
             }
             let _ = updates.send(Update::Turn(TurnEvent::Ended(end_of(&report))));
@@ -181,8 +237,15 @@ impl Host {
         let Some(eng) = guard.as_mut() else { return };
         let line = match eng.undo_last() {
             Ok(report) => {
-                let n = report.restored.len().saturating_add(report.removed.len()).saturating_add(report.recreated.len());
-                format!("Undid the last turn's edits to {n} file{}.", if n == 1 { "" } else { "s" })
+                let n = report
+                    .restored
+                    .len()
+                    .saturating_add(report.removed.len())
+                    .saturating_add(report.recreated.len());
+                format!(
+                    "Undid the last turn's edits to {n} file{}.",
+                    if n == 1 { "" } else { "s" }
+                )
             }
             Err(error) => format!("Nothing was undone: {error}"),
         };
@@ -191,7 +254,9 @@ impl Host {
 }
 
 fn lock<T>(shared: &Shared<T>) -> std::sync::MutexGuard<'_, T> {
-    shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn apply_steer(eng: &mut engine::Engine, steer: &Steer) {
@@ -204,7 +269,9 @@ fn apply_steer(eng: &mut engine::Engine, steer: &Steer) {
     eng.set_pin(match &steer.pick {
         Pick::Auto => engine::Pin::Auto,
         Pick::Provider(p) => p.parse().map_or(engine::Pin::Auto, engine::Pin::Provider),
-        Pick::Model { provider, model } => provider.parse().map_or(engine::Pin::Auto, |p| engine::Pin::Model(p, model.clone())),
+        Pick::Model { provider, model } => provider
+            .parse()
+            .map_or(engine::Pin::Auto, |p| engine::Pin::Model(p, model.clone())),
     });
     eng.set_effort(match steer.effort {
         Effort::Default => engine::EffortSetting::Auto,
@@ -216,12 +283,20 @@ fn apply_steer(eng: &mut engine::Engine, steer: &Steer) {
 }
 
 fn is_image(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp"
+        )
+    })
 }
 
 /// The prompt with the attached files that aren't images named, so the model reads them.
 fn with_files(text: &str, attachments: &[String]) -> String {
-    let files: Vec<&String> = attachments.iter().filter(|a| !is_image(Path::new(a))).collect();
+    let files: Vec<&String> = attachments
+        .iter()
+        .filter(|a| !is_image(Path::new(a)))
+        .collect();
     if files.is_empty() {
         return text.to_owned();
     }
@@ -256,7 +331,12 @@ fn answer(reply: Reply) -> engine::QuestionAnswer {
 fn providers(eng: &engine::Engine) -> Vec<Provider> {
     engine::provider_readiness(eng)
         .into_iter()
-        .map(|r| Provider { id: r.provider.to_string(), name: provider_name(r.provider.as_str()), ready: r.ready, detail: r.plan.unwrap_or(r.detail) })
+        .map(|r| Provider {
+            id: r.provider.to_string(),
+            name: provider_name(r.provider.as_str()),
+            ready: r.ready,
+            detail: r.plan.unwrap_or(r.detail),
+        })
         .collect()
 }
 
@@ -291,21 +371,38 @@ fn saved_turn(t: engine::SavedTurn) -> Turn {
         .iter()
         .map(|s| Step {
             label: s.preview.clone(),
-            state: if s.ok == Some(false) { StepState::Failed } else { StepState::Done },
+            state: if s.ok == Some(false) {
+                StepState::Failed
+            } else {
+                StepState::Done
+            },
             output: String::new(),
-            edit: s.edit.as_ref().map(|e| Edit { path: e.path.clone(), added: e.counts.1, removed: e.counts.0 }),
+            edit: s.edit.as_ref().map(|e| Edit {
+                path: e.path.clone(),
+                added: e.counts.1,
+                removed: e.counts.0,
+            }),
         })
         .collect();
     Turn {
         prompt: t.prompt,
         attachments: vec![],
-        route: Some(Route { provider: provider_name(t.provider.as_str()), model: t.model, reason: t.shown.route.clone(), switched: false }),
+        route: Some(Route {
+            provider: provider_name(t.provider.as_str()),
+            model: t.model,
+            reason: t.shown.route.clone(),
+            switched: false,
+        }),
         switches: vec![],
         notes: vec![],
         thinking: false,
         steps,
         answer: t.reply,
-        end: Some(if t.ok { TurnEnd::Done } else { TurnEnd::Failed(String::new()) }),
+        end: Some(if t.ok {
+            TurnEnd::Done
+        } else {
+            TurnEnd::Failed(String::new())
+        }),
         asked_ms: t.shown.asked_ms,
         took_ms: (t.shown.took_ms > 0).then_some(t.shown.took_ms),
     }
@@ -349,18 +446,34 @@ impl engine::Ui for TurnoutUi {
             engine::Event::Thinking(_) => self.turn(TurnEvent::Thinking),
             engine::Event::ToolResult { ok, text, exit } => {
                 let ok = *ok && exit.is_none_or(|code| code == 0);
-                self.turn(TurnEvent::StepFinished { ok, output: text.clone() });
+                self.turn(TurnEvent::StepFinished {
+                    ok,
+                    output: text.clone(),
+                });
             }
-            engine::Event::Edit { path, removed, added } => {
-                self.turn(TurnEvent::Edited(Edit { path: path.clone(), added: count(added.len()), removed: count(removed.len()) }));
+            engine::Event::Edit {
+                path,
+                removed,
+                added,
+            } => {
+                self.turn(TurnEvent::Edited(Edit {
+                    path: path.clone(),
+                    added: count(added.len()),
+                    removed: count(removed.len()),
+                }));
             }
             engine::Event::TextDelta(piece) => {
                 self.answering = true;
                 self.turn(TurnEvent::Text(piece.clone()));
             }
-            engine::Event::Text(text) if !self.answering => self.turn(TurnEvent::Text(text.clone())),
+            engine::Event::Text(text) if !self.answering => {
+                self.turn(TurnEvent::Text(text.clone()))
+            }
             engine::Event::Failed { message } => self.turn(TurnEvent::Note(message.clone())),
-            engine::Event::ModelSwap(swap) => self.turn(TurnEvent::Switched(format!("{} served the turn instead of {}", swap.served, swap.requested))),
+            engine::Event::ModelSwap(swap) => self.turn(TurnEvent::Switched(format!(
+                "{} served the turn instead of {}",
+                swap.served, swap.requested
+            ))),
             engine::Event::Hint(hint) => self.turn(TurnEvent::Note(hint.clone())),
             _ => {}
         }
@@ -374,7 +487,11 @@ impl engine::Ui for TurnoutUi {
         self.turn(TurnEvent::Switched(f.text.to_owned()));
     }
 
-    fn ask_permission(&mut self, req: &engine::PermissionRequest, offer: &engine::Offer) -> engine::Answer {
+    fn ask_permission(
+        &mut self,
+        req: &engine::PermissionRequest,
+        offer: &engine::Offer,
+    ) -> engine::Answer {
         let (tx, rx) = oneshot::channel();
         let id = {
             let mut waits = lock(&self.waits);
@@ -386,7 +503,14 @@ impl engine::Ui for TurnoutUi {
             Ok(always) => (Some(always.label()).filter(|l| !l.is_empty()), None),
             Err(refusal) => (None, Some(refusal.line())),
         };
-        let _ = self.updates.send(Update::Approval(Approval { id, tool: req.tool.clone(), summary: req.summary.clone(), always, no_always, shown_ms: now_ms() }));
+        let _ = self.updates.send(Update::Approval(Approval {
+            id,
+            tool: req.tool.clone(),
+            summary: req.summary.clone(),
+            always,
+            no_always,
+            shown_ms: now_ms(),
+        }));
         Box::pin(async move { rx.await.ok().flatten() })
     }
 
@@ -418,12 +542,26 @@ impl engine::Ui for TurnoutUi {
             .map(|q| Question {
                 header: q.header.clone(),
                 text: q.text.clone(),
-                choices: q.options.iter().map(|o| Choice { label: o.label.clone(), description: o.description.clone() }).collect(),
+                choices: q
+                    .options
+                    .iter()
+                    .map(|o| Choice {
+                        label: o.label.clone(),
+                        description: o.description.clone(),
+                    })
+                    .collect(),
                 multi: q.multi_select,
             })
             .collect();
-        let _ = self.updates.send(Update::Questions(Questions { id, questions, shown_ms: now_ms() }));
-        Box::pin(async move { rx.await.unwrap_or_else(|_| vec![engine::QuestionAnswer::Declined]) })
+        let _ = self.updates.send(Update::Questions(Questions {
+            id,
+            questions,
+            shown_ms: now_ms(),
+        }));
+        Box::pin(async move {
+            rx.await
+                .unwrap_or_else(|_| vec![engine::QuestionAnswer::Declined])
+        })
     }
 
     fn questions_withdrawn(&mut self, req: &engine::QuestionRequest) {

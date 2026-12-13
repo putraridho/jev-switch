@@ -82,7 +82,13 @@ impl<B: Breaks> Editor<B> {
     pub fn set(&mut self, text: &str) {
         let text = B::whole(text);
         let end = text.len();
-        *self = Self { text, selected: end..end, reversed: false, marked: None, breaks: PhantomData };
+        *self = Self {
+            text,
+            selected: end..end,
+            reversed: false,
+            marked: None,
+            breaks: PhantomData,
+        };
     }
 
     /// Moves the caret to `offset`, dropping the selection.
@@ -124,13 +130,21 @@ impl<B: Breaks> Editor<B> {
 
     /// Left: to the selection's start, else one grapheme back.
     pub fn left(&mut self) {
-        let to = if self.selected.is_empty() { self.previous(self.caret()) } else { self.selected.start };
+        let to = if self.selected.is_empty() {
+            self.previous(self.caret())
+        } else {
+            self.selected.start
+        };
         self.move_to(to);
     }
 
     /// Right: to the selection's end, else one grapheme on.
     pub fn right(&mut self) {
-        let to = if self.selected.is_empty() { self.next(self.caret()) } else { self.selected.end };
+        let to = if self.selected.is_empty() {
+            self.next(self.caret())
+        } else {
+            self.selected.end
+        };
         self.move_to(to);
     }
 
@@ -179,14 +193,21 @@ impl<B: Breaks> Editor<B> {
 
     /// Puts `new` in place as composing text, selecting `selected` inside it (UTF-16 offsets
     /// relative to `new`).
-    pub fn replace_and_mark(&mut self, range: Option<Range<usize>>, new: &str, selected: Option<Range<usize>>) {
+    pub fn replace_and_mark(
+        &mut self,
+        range: Option<Range<usize>>,
+        new: &str,
+        selected: Option<Range<usize>>,
+    ) {
         let range = self.target(range);
         self.text.replace_range(range.clone(), new);
         self.marked = (!new.is_empty()).then(|| range.start..range.start + new.len());
         let start16 = self.to_utf16(range.start);
         let len16 = new.encode_utf16().count();
         self.selected = match selected {
-            Some(s) => self.range_from_utf16(&(start16 + s.start.min(len16)..start16 + s.end.min(len16))),
+            Some(s) => {
+                self.range_from_utf16(&(start16 + s.start.min(len16)..start16 + s.end.min(len16)))
+            }
             None => range.start + new.len()..range.start + new.len(),
         };
         self.reversed = false;
@@ -204,7 +225,9 @@ impl<B: Breaks> Editor<B> {
     }
 
     fn target(&self, range: Option<Range<usize>>) -> Range<usize> {
-        range.or_else(|| self.marked.clone()).unwrap_or_else(|| self.selected.clone())
+        range
+            .or_else(|| self.marked.clone())
+            .unwrap_or_else(|| self.selected.clone())
     }
 
     /// A UTF-8 offset as UTF-16.
@@ -231,16 +254,25 @@ impl<B: Breaks> Editor<B> {
 /// The grapheme boundary in `text` before `offset` (0 at the start).
 pub fn previous_grapheme(text: &str, offset: usize) -> usize {
     let offset = offset.min(text.len());
-    text[..offset].grapheme_indices(true).next_back().map_or(0, |(i, _)| i)
+    text[..offset]
+        .grapheme_indices(true)
+        .next_back()
+        .map_or(0, |(i, _)| i)
 }
 
 /// The grapheme boundary in `text` after `offset` (its length at the end).
 pub fn next_grapheme(text: &str, offset: usize) -> usize {
     let offset = offset.min(text.len());
     if !text.is_char_boundary(offset) {
-        return text.grapheme_indices(true).find_map(|(i, _)| (i > offset).then_some(i)).unwrap_or(text.len());
+        return text
+            .grapheme_indices(true)
+            .find_map(|(i, _)| (i > offset).then_some(i))
+            .unwrap_or(text.len());
     }
-    text[offset..].graphemes(true).next().map_or(text.len(), |g| offset + g.len())
+    text[offset..]
+        .graphemes(true)
+        .next()
+        .map_or(text.len(), |g| offset + g.len())
 }
 
 /// The UTF-16 length of `text` up to the UTF-8 `offset`.

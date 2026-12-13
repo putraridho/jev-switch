@@ -64,8 +64,16 @@ fn providers() -> Vec<Provider> {
 fn plans() -> Vec<PlanRow> {
     let now = now_ms();
     vec![
-        PlanRow { provider: "Claude".into(), used: 84, resets_ms: Some(now + 90 * 60_000) },
-        PlanRow { provider: "Codex".into(), used: 41, resets_ms: Some(now + 4 * 86_400_000) },
+        PlanRow {
+            provider: "Claude".into(),
+            used: 84,
+            resets_ms: Some(now + 90 * 60_000),
+        },
+        PlanRow {
+            provider: "Codex".into(),
+            used: 41,
+            resets_ms: Some(now + 4 * 86_400_000),
+        },
     ]
 }
 
@@ -73,27 +81,42 @@ fn models() -> Vec<(String, String)> {
     ["claude-opus", "claude-sonnet", "claude-haiku"]
         .iter()
         .map(|m| ("claude".to_string(), m.to_string()))
-        .chain(["gpt-5-codex", "gpt-5"].iter().map(|m| ("codex".to_string(), m.to_string())))
+        .chain(
+            ["gpt-5-codex", "gpt-5"]
+                .iter()
+                .map(|m| ("codex".to_string(), m.to_string())),
+        )
         .collect()
 }
 
 fn step(label: &str, state: StepState) -> Step {
-    Step { label: label.into(), state, output: String::new(), edit: None }
+    Step {
+        label: label.into(),
+        state,
+        output: String::new(),
+        edit: None,
+    }
 }
 
 fn edit(path: &str, added: u32, removed: u32) -> Edit {
-    Edit { path: path.into(), added, removed }
+    Edit {
+        path: path.into(),
+        added,
+        removed,
+    }
 }
 
 /// The long-running turn from the "AI working" design: 120 steps, the 47th running.
 fn working_turn() -> Turn {
-    let mut steps: Vec<Step> = (1..=45).map(|n| step(&format!("Step {n}"), StepState::Done)).collect();
-    let mut add = step("Add tests for blank input", StepState::Done);
+    let mut steps: Vec<Step> = (1..=45)
+        .map(|n| step(&format!("Read src/part_{n}.rs"), StepState::Done))
+        .collect();
+    let mut add = step("Write tests/empty.rs", StepState::Done);
     add.edit = Some(edit("tests/empty.rs", 17, 0));
     steps.push(add);
-    steps.push(step("Run the tests  cargo test -p parser", StepState::Running));
+    steps.push(step("Bash cargo test -p parser", StepState::Running));
     let mut fix = steps[3].clone();
-    fix.label = "Return ParseError::EmptyInput".into();
+    fix.label = "Edit src/parser.rs".into();
     fix.edit = Some(edit("src/parser.rs", 4, 1));
     steps[3] = fix;
     Turn {
@@ -105,9 +128,10 @@ fn working_turn() -> Turn {
             switched: false,
         }),
         steps,
-        answer: "Blank and spaces-only input now return `ParseError::EmptyInput` instead of panicking. \
+        answer:
+            "Blank and spaces-only input now return `ParseError::EmptyInput` instead of panicking. \
                  I added two tests for it and I'm running the parser's tests now"
-            .into(),
+                .into(),
         asked_ms: now_ms() - 42_000,
         ..Turn::default()
     }
@@ -122,7 +146,7 @@ fn done_turn() -> Turn {
             reason: "Claude, because it's the default for this folder.".into(),
             switched: false,
         }),
-        steps: vec![step("Read src/lexer.rs", StepState::Done), step("Search for to_string", StepState::Done)],
+        steps: vec![step("Read src/lexer.rs", StepState::Done), step("Grep to_string", StepState::Done)],
         answer: "It calls `to_string()` on each slice to build the token text. Borrowing the slice \
                  instead removes the allocation.\n\n- **Where:** `Lexer::next`, line 88\n- **Fix:** keep a `&str` in `Token`"
             .into(),
@@ -134,8 +158,8 @@ fn done_turn() -> Turn {
 }
 
 fn failed_turn() -> Turn {
-    let mut steps = vec![step("Add tests for blank input", StepState::Done)];
-    let mut run = step("Run the tests  cargo test -p parser", StepState::Failed);
+    let mut steps = vec![step("Write tests/empty.rs", StepState::Done)];
+    let mut run = step("Bash cargo test -p parser", StepState::Failed);
     run.output = "running 41 tests\nok   parser::tests::trims_whitespace\nFAILED parser::tests::spaces_only_input\n\n\
                   thread 'spaces_only_input' panicked at src/parser.rs:31:9:\nassertion failed: matches!(err, ParseError::EmptyInput)\n\n\
                   test result: FAILED. 40 passed; 1 failed"
@@ -150,8 +174,12 @@ fn failed_turn() -> Turn {
             switched: false,
         }),
         steps,
-        answer: "One test still fails: spaces-only input reaches the tokenizer before the blank check.".into(),
-        end: Some(TurnEnd::Failed("The tests failed, so I stopped before the docs.".into())),
+        answer:
+            "One test still fails: spaces-only input reaches the tokenizer before the blank check."
+                .into(),
+        end: Some(TurnEnd::Failed(
+            "The tests failed, so I stopped before the docs.".into(),
+        )),
         asked_ms: now_ms() - 3 * 60_000,
         took_ms: Some(94_000),
         ..Turn::default()
@@ -169,12 +197,17 @@ fn open(turns: Vec<Turn>) -> Update {
 
 /// Puts the window in the state `scene` names.
 pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
-    for update in [Update::Providers(providers()), Update::Plans(plans()), Update::Models(models())] {
+    for update in [
+        Update::Providers(providers()),
+        Update::Plans(plans()),
+        Update::Models(models()),
+    ] {
         ws.take(update, cx);
     }
+    ws.welcome = false;
     let shown = now_ms();
     match scene {
-        "first-run" => {}
+        "first-run" => ws.welcome = true,
         "working" | "collapsed" | "narrow" | "large" | "small" | "menu-model" | "menu-effort" => {
             ws.take(open(vec![done_turn(), working_turn()]), cx);
             ws.session.pick = Pick::Provider("codex".into());
@@ -191,7 +224,8 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             let turn = Turn {
                 prompt: "Write the release notes for 0.4".into(),
                 end: Some(TurnEnd::NoRoute(
-                    "Every model you're signed in to is past its limit. Claude resets at 6 PM.".into(),
+                    "Every model you're signed in to is past its limit. Claude resets at 6 PM."
+                        .into(),
                 )),
                 asked_ms: now_ms() - 20_000,
                 took_ms: Some(300),
@@ -215,7 +249,10 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
         }
         "question" => {
             ws.take(open(vec![working_turn()]), cx);
-            let choice = |label: &str, description: &str| Choice { label: label.into(), description: description.into() };
+            let choice = |label: &str, description: &str| Choice {
+                label: label.into(),
+                description: description.into(),
+            };
             ws.take(
                 Update::Questions(Questions {
                     id: 3,
@@ -247,7 +284,10 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
         }
         "attachments" => {
             let mut turn = done_turn();
-            turn.attachments = vec!["screenshot-error.png".into(), "parser-trace-with-a-long-name.log".into()];
+            turn.attachments = vec![
+                "screenshot-error.png".into(),
+                "parser-trace-with-a-long-name.log".into(),
+            ];
             ws.take(open(vec![turn]), cx);
             ws.attachments = vec![
                 "/tmp/turnout-demo/Screenshot 4.38 PM.png".into(),
@@ -257,7 +297,7 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
         }
         "changes" => {
             ws.take(open(vec![done_turn(), working_turn()]), cx);
-            ws.centre = Centre::Changes;
+            ws.show_changes(cx);
         }
         "settings" => {
             ws.take(open(vec![done_turn()]), cx);
@@ -270,7 +310,15 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             ws.left_open = false;
             ws.right_open = false;
         }
-        "menu-model" => ws.menu = Some(Menu::Model),
+        "menu-model" => {
+            ws.session.pick = Pick::Model {
+                provider: "codex".into(),
+                model: "gpt-5-codex".into(),
+            };
+            ws.session.effort = turnout_core::domain::session::Effort::High;
+            ws.session.orchestrate = true;
+            ws.menu = Some(Menu::Models("codex".into()));
+        }
         "menu-effort" => ws.menu = Some(Menu::Effort),
         _ => {}
     }

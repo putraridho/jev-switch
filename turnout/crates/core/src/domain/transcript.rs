@@ -38,6 +38,27 @@ pub struct Step {
     pub edit: Option<Edit>,
 }
 
+/// A step's label split for showing: what it does in plain words, and what it acted on.
+/// The engine names a step by its tool and the tool's main input ("Bash cargo test",
+/// "Read src/lib.rs"); a label that starts with no known tool comes back whole.
+pub fn step_words(label: &str) -> (String, String) {
+    let (tool, rest) = label.split_once(' ').unwrap_or((label, ""));
+    let verb = match tool {
+        "Bash" | "Shell" | "shell" | "run_command" | "exec" | "exec_command" => "Run",
+        "Read" | "read_file" | "NotebookRead" => "Read",
+        "Edit" | "MultiEdit" | "apply_patch" | "edit_file" | "NotebookEdit" => "Edit",
+        "Write" | "write_file" => "Write",
+        "Grep" | "grep" | "search" => "Search for",
+        "Glob" | "glob" | "LS" | "list_dir" => "Look in",
+        "WebFetch" | "fetch" => "Fetch",
+        "WebSearch" | "web_search" => "Search the web for",
+        "Task" | "Agent" => "Hand off",
+        "TodoWrite" => return ("Update the plan".to_owned(), String::new()),
+        _ => return (label.to_owned(), String::new()),
+    };
+    (verb.to_owned(), rest.trim().to_owned())
+}
+
 /// A file a step changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
@@ -120,7 +141,12 @@ const OUTPUT_LINES: usize = 12;
 impl Turn {
     /// A new turn for `prompt`, sent at `asked_ms`.
     pub fn new(prompt: impl Into<String>, attachments: Vec<String>, asked_ms: u64) -> Self {
-        Self { prompt: prompt.into(), attachments, asked_ms, ..Self::default() }
+        Self {
+            prompt: prompt.into(),
+            attachments,
+            asked_ms,
+            ..Self::default()
+        }
     }
 
     /// Whether the turn is still running.
@@ -138,7 +164,12 @@ impl Turn {
             TurnEvent::StepStarted(label) => {
                 self.thinking = false;
                 self.finish_running(true, String::new());
-                self.steps.push(Step { label, state: StepState::Running, output: String::new(), edit: None });
+                self.steps.push(Step {
+                    label,
+                    state: StepState::Running,
+                    output: String::new(),
+                    edit: None,
+                });
             }
             TurnEvent::StepFinished { ok, output } => self.finish_running(ok, output),
             TurnEvent::Edited(edit) => self.record_edit(edit),
@@ -158,8 +189,17 @@ impl Turn {
     }
 
     fn finish_running(&mut self, ok: bool, output: String) {
-        if let Some(step) = self.steps.iter_mut().rev().find(|s| s.state == StepState::Running) {
-            step.state = if ok { StepState::Done } else { StepState::Failed };
+        if let Some(step) = self
+            .steps
+            .iter_mut()
+            .rev()
+            .find(|s| s.state == StepState::Running)
+        {
+            step.state = if ok {
+                StepState::Done
+            } else {
+                StepState::Failed
+            };
             if !ok {
                 step.output = tail_lines(&output, OUTPUT_LINES);
             }
@@ -169,7 +209,12 @@ impl Turn {
     fn record_edit(&mut self, edit: Edit) {
         match self.steps.iter_mut().rev().find(|s| s.edit.is_none()) {
             Some(step) => step.edit = Some(edit),
-            None => self.steps.push(Step { label: format!("Edit {}", edit.path), state: StepState::Done, output: String::new(), edit: Some(edit) }),
+            None => self.steps.push(Step {
+                label: format!("Edit {}", edit.path),
+                state: StepState::Done,
+                output: String::new(),
+                edit: Some(edit),
+            }),
         }
     }
 
@@ -190,7 +235,10 @@ impl Turn {
 
     /// The steps that failed.
     pub fn failed_steps(&self) -> usize {
-        self.steps.iter().filter(|s| s.state == StepState::Failed).count()
+        self.steps
+            .iter()
+            .filter(|s| s.state == StepState::Failed)
+            .count()
     }
 }
 
@@ -218,10 +266,15 @@ pub const OPEN_STEPS: usize = 3;
 pub fn fold_steps(steps: &[Step], open: bool) -> StepFold {
     let total = steps.len();
     if open || total <= OPEN_STEPS.saturating_add(1) {
-        return StepFold { folded: 0, shown: (0..total).collect() };
+        return StepFold {
+            folded: 0,
+            shown: (0..total).collect(),
+        };
     }
     let cut = total.saturating_sub(OPEN_STEPS);
-    let mut shown: Vec<usize> = (0..cut).filter(|&i| steps.get(i).is_some_and(|s| s.state == StepState::Failed)).collect();
+    let mut shown: Vec<usize> = (0..cut)
+        .filter(|&i| steps.get(i).is_some_and(|s| s.state == StepState::Failed))
+        .collect();
     let folded = cut.saturating_sub(shown.len());
     shown.extend(cut..total);
     StepFold { folded, shown }
@@ -230,6 +283,26 @@ pub fn fold_steps(steps: &[Step], open: bool) -> StepFold {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn step_labels_read_as_plain_words() {
+        assert_eq!(
+            step_words("Bash cargo test -p parser"),
+            ("Run".to_owned(), "cargo test -p parser".to_owned())
+        );
+        assert_eq!(
+            step_words("Read src/lib.rs"),
+            ("Read".to_owned(), "src/lib.rs".to_owned())
+        );
+        assert_eq!(
+            step_words("Add tests for blank input"),
+            ("Add tests for blank input".to_owned(), String::new())
+        );
+        assert_eq!(
+            step_words("TodoWrite"),
+            ("Update the plan".to_owned(), String::new())
+        );
+    }
 
     fn turn_with_steps(n: usize) -> Turn {
         let mut turn = Turn::new("fix it", vec![], 0);
@@ -251,7 +324,12 @@ mod tests {
         let mut turn = turn_with_steps(1);
         let output: String = (0..30).map(|i| format!("line {i}\n")).collect();
         turn.apply(TurnEvent::StepFinished { ok: false, output }, 2);
-        let step = turn.steps.first().cloned().unwrap_or_else(|| Step { label: String::new(), state: StepState::Done, output: String::new(), edit: None });
+        let step = turn.steps.first().cloned().unwrap_or_else(|| Step {
+            label: String::new(),
+            state: StepState::Done,
+            output: String::new(),
+            edit: None,
+        });
         assert_eq!(step.state, StepState::Failed);
         assert_eq!(step.output.lines().count(), OUTPUT_LINES);
         assert!(step.output.ends_with("line 29"));
@@ -261,9 +339,30 @@ mod tests {
     #[test]
     fn an_edit_lands_on_its_step_and_files_sum_per_path() {
         let mut turn = turn_with_steps(1);
-        turn.apply(TurnEvent::Edited(Edit { path: "a.rs".into(), added: 3, removed: 1 }), 2);
-        turn.apply(TurnEvent::Edited(Edit { path: "a.rs".into(), added: 2, removed: 0 }), 2);
-        assert_eq!(turn.files(), vec![Edit { path: "a.rs".into(), added: 5, removed: 1 }]);
+        turn.apply(
+            TurnEvent::Edited(Edit {
+                path: "a.rs".into(),
+                added: 3,
+                removed: 1,
+            }),
+            2,
+        );
+        turn.apply(
+            TurnEvent::Edited(Edit {
+                path: "a.rs".into(),
+                added: 2,
+                removed: 0,
+            }),
+            2,
+        );
+        assert_eq!(
+            turn.files(),
+            vec![Edit {
+                path: "a.rs".into(),
+                added: 5,
+                removed: 1
+            }]
+        );
     }
 
     #[test]

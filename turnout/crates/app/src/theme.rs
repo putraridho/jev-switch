@@ -9,27 +9,71 @@ pub struct Palette;
 
 #[allow(missing_docs)]
 impl Palette {
-    pub fn text() -> Rgba { rgb(0x00EC_E9E2) }
-    pub fn text2() -> Rgba { rgb(0x00A2_9B90) }
-    pub fn muted() -> Rgba { rgb(0x007C_766B) }
-    pub fn faint() -> Rgba { rgb(0x0062_5D54) }
-    pub fn needs() -> Rgba { rgb(0x00D9_A441) }
+    pub fn text() -> Rgba {
+        rgb(0x00EC_E9E2)
+    }
+    pub fn text2() -> Rgba {
+        rgb(0x00A2_9B90)
+    }
+    pub fn muted() -> Rgba {
+        rgb(0x007C_766B)
+    }
+    pub fn faint() -> Rgba {
+        rgb(0x0062_5D54)
+    }
+    pub fn needs() -> Rgba {
+        rgb(0x00D9_A441)
+    }
+    /// The added colour washed into the well: an added line's background.
+    pub fn added_wash() -> Rgba {
+        rgb(0x0020_2A20)
+    }
+    /// The failed colour washed into the well: a removed line's background.
+    pub fn removed_wash() -> Rgba {
+        rgb(0x002E_1F1C)
+    }
     /// The failed colour, dimmed: the border of a failed step's log.
-    pub fn failed_line() -> Rgba { rgb(0x005A_2E26) }
+    pub fn failed_line() -> Rgba {
+        rgb(0x005A_2E26)
+    }
     /// The needs-you colour, lighter: the hover on its button.
-    pub fn needs_hover() -> Rgba { rgb(0x00E4_B864) }
+    pub fn needs_hover() -> Rgba {
+        rgb(0x00E4_B864)
+    }
     /// The needs-you colour washed into the surface: the strip of an approval.
-    pub fn needs_wash() -> Rgba { rgb(0x0030_2A1E) }
-    pub fn failed() -> Rgba { rgb(0x00E5_6E52) }
-    pub fn added() -> Rgba { rgb(0x009C_CB8A) }
-    pub fn bg() -> Rgba { rgb(0x001B_1B1E) }
-    pub fn chrome() -> Rgba { rgb(0x0014_1416) }
-    pub fn well() -> Rgba { rgb(0x0018_181B) }
-    pub fn surface() -> Rgba { rgb(0x0020_2023) }
-    pub fn raised() -> Rgba { rgb(0x0026_2529) }
-    pub fn hover() -> Rgba { rgb(0x002E_2D31) }
-    pub fn line() -> Rgba { rgb(0x002C_2B28) }
-    pub fn line_strong() -> Rgba { rgb(0x003A_3833) }
+    pub fn needs_wash() -> Rgba {
+        rgb(0x0030_2A1E)
+    }
+    pub fn failed() -> Rgba {
+        rgb(0x00E5_6E52)
+    }
+    pub fn added() -> Rgba {
+        rgb(0x009C_CB8A)
+    }
+    pub fn bg() -> Rgba {
+        rgb(0x001B_1B1E)
+    }
+    pub fn chrome() -> Rgba {
+        rgb(0x0014_1416)
+    }
+    pub fn well() -> Rgba {
+        rgb(0x0018_181B)
+    }
+    pub fn surface() -> Rgba {
+        rgb(0x0020_2023)
+    }
+    pub fn raised() -> Rgba {
+        rgb(0x0026_2529)
+    }
+    pub fn hover() -> Rgba {
+        rgb(0x002E_2D31)
+    }
+    pub fn line() -> Rgba {
+        rgb(0x002C_2B28)
+    }
+    pub fn line_strong() -> Rgba {
+        rgb(0x003A_3833)
+    }
 }
 
 /// The faces, as registered from the bundled files.
@@ -54,7 +98,12 @@ pub enum TextSize {
 
 impl TextSize {
     /// Every size, smallest first.
-    pub const ALL: [TextSize; 4] = [TextSize::Small, TextSize::Default, TextSize::Large, TextSize::Larger];
+    pub const ALL: [TextSize; 4] = [
+        TextSize::Small,
+        TextSize::Default,
+        TextSize::Large,
+        TextSize::Larger,
+    ];
 
     /// Its name in Settings.
     pub fn label(self) -> &'static str {
@@ -71,8 +120,8 @@ impl TextSize {
         match self {
             TextSize::Small => 12.0,
             TextSize::Default => 13.0,
-            TextSize::Large => 14.0,
-            TextSize::Larger => 16.0,
+            TextSize::Large => 15.0,
+            TextSize::Larger => 17.0,
         }
     }
 
@@ -103,19 +152,33 @@ impl Type {
     }
 
     /// Body text.
-    pub fn body(self) -> Pixels { self.scale(13.0) }
+    pub fn body(self) -> Pixels {
+        self.scale(13.0)
+    }
     /// Small text: labels, meta.
-    pub fn small(self) -> Pixels { self.scale(12.0) }
+    pub fn small(self) -> Pixels {
+        self.scale(12.0)
+    }
     /// Code.
-    pub fn mono(self) -> Pixels { self.scale(12.0) }
+    pub fn mono(self) -> Pixels {
+        self.scale(12.0)
+    }
     /// The serif headline.
-    pub fn headline(self) -> Pixels { self.scale(26.0) }
+    pub fn headline(self) -> Pixels {
+        self.scale(26.0)
+    }
     /// An icon beside body text: 1.25 times its size.
-    pub fn icon(self) -> Pixels { self.scale(16.0) }
+    pub fn icon(self) -> Pixels {
+        self.scale(16.0)
+    }
     /// A control's height.
-    pub fn control(self) -> Pixels { self.scale(28.0) }
+    pub fn control(self) -> Pixels {
+        self.scale(28.0)
+    }
     /// Any length that follows the text size.
-    pub fn len(self, at_default: f32) -> Pixels { self.scale(at_default) }
+    pub fn len(self, at_default: f32) -> Pixels {
+        self.scale(at_default)
+    }
 }
 
 #[cfg(test)]
@@ -131,8 +194,10 @@ mod tests {
 
     #[test]
     fn everything_scales_with_the_body_size() {
-        let t = Type { size: TextSize::Larger };
-        assert_eq!(t.headline(), px(32.0));
-        assert_eq!(t.control(), px(28.0 * 16.0 / 13.0));
+        let t = Type {
+            size: TextSize::Larger,
+        };
+        assert_eq!(t.headline(), px(34.0));
+        assert_eq!(t.control(), px(28.0 * 17.0 / 13.0));
     }
 }

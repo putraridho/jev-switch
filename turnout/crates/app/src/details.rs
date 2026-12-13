@@ -19,7 +19,11 @@ fn section(title: &str, t: Type) -> Div {
         .py(t.len(12.0))
         .border_t_1()
         .border_color(Palette::line())
-        .child(div().font_weight(FontWeight::MEDIUM).child(title.to_owned()))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .child(title.to_owned()),
+        )
 }
 
 fn fact(label: &str, value: String, t: Type) -> Div {
@@ -27,8 +31,20 @@ fn fact(label: &str, value: String, t: Type) -> Div {
         .flex()
         .gap(t.len(8.0))
         .text_size(t.small())
-        .child(div().flex_none().w(t.len(70.0)).text_color(Palette::muted()).child(label.to_owned()))
-        .child(div().flex_1().min_w_0().text_color(Palette::text2()).child(value))
+        .child(
+            div()
+                .flex_none()
+                .w(t.len(70.0))
+                .text_color(Palette::muted())
+                .child(label.to_owned()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(Palette::text2())
+                .child(value),
+        )
 }
 
 /// "resets in 3h" for a time in ms since the epoch.
@@ -61,14 +77,25 @@ impl Workspace {
         if let Some(turn) = self.session.turns.last() {
             let mut s = section("This turn", t);
             if let Some(r) = &turn.route {
-                s = s.child(fact("Model", format!("{} · {}", provider_name(&r.provider), r.model), t));
+                s = s.child(fact(
+                    "Model",
+                    format!("{} · {}", provider_name(&r.provider), r.model),
+                    t,
+                ));
                 if !r.reason.is_empty() {
                     s = s.child(fact("Why", r.reason.clone(), t));
                 }
             }
-            let took = turn.took_ms.unwrap_or_else(|| now.saturating_sub(turn.asked_ms));
+            let took = turn
+                .took_ms
+                .unwrap_or_else(|| now.saturating_sub(turn.asked_ms));
             s = s.child(fact("Time", clock(took), t));
-            s = s.child(fact("Steps", format!("{} ({} failed)", turn.steps.len(), turn.failed_steps()), t));
+            let steps = match (turn.steps.len(), turn.failed_steps()) {
+                (0, _) => "None".to_owned(),
+                (n, 0) => n.to_string(),
+                (n, f) => format!("{n}, {f} failed"),
+            };
+            s = s.child(fact("Steps", steps, t));
             let files = turn.files();
             if !files.is_empty() {
                 s = s.child(fact("Files", files.len().to_string(), t));
@@ -92,8 +119,24 @@ impl Workspace {
                                 .gap(t.len(8.0))
                                 .child(icon::provider(&id, t.icon(), Palette::text2()))
                                 .child(div().flex_1().child(p.provider.clone()))
-                                .when_some(p.resets_ms, |d, at| d.child(div().text_size(t.small()).text_color(Palette::muted()).child(resets(at, now))))
-                                .child(div().text_size(t.small()).text_color(if p.used >= 80 { Palette::needs() } else { Palette::text2() }).child(format!("{}%", p.used))),
+                                .when_some(p.resets_ms, |d, at| {
+                                    d.child(
+                                        div()
+                                            .text_size(t.small())
+                                            .text_color(Palette::muted())
+                                            .child(resets(at, now)),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .text_size(t.small())
+                                        .text_color(if p.used >= 80 {
+                                            Palette::needs()
+                                        } else {
+                                            Palette::text2()
+                                        })
+                                        .child(format!("{}%", p.used)),
+                                ),
                         )
                         .child(usage_bar(p.used, t)),
                 );
@@ -105,7 +148,11 @@ impl Workspace {
             let pct = self.session.context_percent().unwrap_or(0);
             pane = pane.child(
                 section("Context", t)
-                    .child(fact("Used", format!("{}k of {}k tokens", used / 1000, window / 1000), t))
+                    .child(fact(
+                        "Used",
+                        format!("{}k of {}k tokens", used / 1000, window / 1000),
+                        t,
+                    ))
                     .child(usage_bar(pct, t)),
             );
         }
@@ -122,7 +169,13 @@ impl Workspace {
                         .text_size(t.small())
                         .child(Icon::Failed.view(t.icon(), Palette::muted()))
                         .child(div().flex_none().child(p.name.clone()))
-                        .child(div().min_w_0().truncate().text_color(Palette::muted()).child(p.detail.clone())),
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(Palette::muted())
+                                .child(p.detail.clone()),
+                        ),
                 );
             }
             pane = pane.child(s);

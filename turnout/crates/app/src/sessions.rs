@@ -23,13 +23,19 @@ pub fn age(ms: u64) -> String {
 
 /// The last part of a folder path.
 pub fn folder_name(folder: &str) -> &str {
-    folder.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(folder)
+    folder
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(folder)
 }
 
 /// A path with the home folder shown as `~`.
 pub fn tilde(path: &str) -> String {
     match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && path.starts_with(&home) => format!("~{}", &path[home.len()..]),
+        Ok(home) if !home.is_empty() && path.starts_with(&home) => {
+            format!("~{}", &path[home.len()..])
+        }
         _ => path.to_owned(),
     }
 }
@@ -40,13 +46,26 @@ impl Workspace {
         let status = self.session.status();
         let (color, line): (Option<Hsla>, String) = match status {
             Status::Working => (Some(Palette::text().into()), self.working_line()),
-            Status::NeedsYou => (Some(Palette::needs().into()), self.needs_line().into()),
-            Status::Failed => (Some(Palette::failed().into()), "Stopped with an error".into()),
-            Status::Idle => (None, match self.session.turns.len() {
-                0 => "No turns yet".to_string(),
-                1 => "1 turn".to_string(),
-                n => format!("{n} turns"),
-            }),
+            Status::NeedsYou => (Some(Palette::needs().into()), self.needs_line()),
+            Status::Failed => (
+                Some(Palette::failed().into()),
+                if matches!(
+                    self.session.turns.last().and_then(|t| t.end.as_ref()),
+                    Some(turnout_core::domain::transcript::TurnEnd::NoRoute(_))
+                ) {
+                    "No model could finish".into()
+                } else {
+                    "Stopped with an error".into()
+                },
+            ),
+            Status::Idle => (
+                None,
+                match self.session.turns.len() {
+                    0 => "No turns yet".to_string(),
+                    1 => "1 turn".to_string(),
+                    n => format!("{n} turns"),
+                },
+            ),
         };
         let line_color: Hsla = match status {
             Status::NeedsYou => Palette::needs().into(),
@@ -54,23 +73,62 @@ impl Workspace {
             _ => Palette::muted().into(),
         };
         let open_key = self.session.key.clone();
-        let mut list = div().id("sessions").flex().flex_col().flex_1().overflow_y_scroll().px(t.len(8.0)).gap(t.len(2.0));
-        list = list.child(row("open", color, self.session.title.clone().into(), Some(line.into()), line_color, "now".into(), true, t));
+        let mut list = div()
+            .id("sessions")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .overflow_y_scroll()
+            .px(t.len(8.0))
+            .gap(t.len(2.0));
+        list = list.child(row(
+            "open",
+            color,
+            self.session.title.clone().into(),
+            Some(line.into()),
+            line_color,
+            "now".into(),
+            true,
+            t,
+        ));
         let mut group: Option<&str> = None;
-        for (i, s) in self.saved.iter().filter(|s| Some(&s.key) != open_key.as_ref()).take(120).enumerate() {
+        for (i, s) in self
+            .saved
+            .iter()
+            .filter(|s| Some(&s.key) != open_key.as_ref())
+            .take(120)
+            .enumerate()
+        {
             let label = group_of(now.saturating_sub(s.saved_ms));
             if group != Some(label) {
                 group = Some(label);
                 list = list.child(
-                    div().px(t.len(10.0)).pt(t.len(12.0)).pb(t.len(4.0)).text_size(t.small()).text_color(Palette::faint()).child(label),
+                    div()
+                        .px(t.len(10.0))
+                        .pt(t.len(12.0))
+                        .pb(t.len(4.0))
+                        .text_size(t.small())
+                        .text_color(Palette::faint())
+                        .child(label),
                 );
             }
             let (folder, key) = (s.folder.clone(), s.key.clone());
             let note: Option<SharedString> =
                 (s.folder != self.session.folder).then(|| folder_name(&s.folder).to_owned().into());
             list = list.child(
-                row(("saved", i), None, s.title.clone().into(), note, Palette::muted().into(), age(now.saturating_sub(s.saved_ms)).into(), false, t)
-                    .on_click(cx.listener(move |this, _, _, cx| this.open(folder.clone(), Some(key.clone()), cx))),
+                row(
+                    ("saved", i),
+                    None,
+                    s.title.clone().into(),
+                    note,
+                    Palette::muted().into(),
+                    age(now.saturating_sub(s.saved_ms)).into(),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open(folder.clone(), Some(key.clone()), cx)
+                })),
             );
         }
         let folder = self.session.folder.clone();
@@ -86,7 +144,10 @@ impl Workspace {
             .child(
                 pane_header("Sessions", None, t).child(
                     icon_button("new-session", Icon::Plus, false, t)
-                        .tooltip(crate::tooltip::text(format!("New session  {}N", crate::ui::cmd())))
+                        .tooltip(crate::tooltip::text(format!(
+                            "New session  {}N",
+                            crate::ui::cmd()
+                        )))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let folder = this.session.folder.clone();
                             this.open(folder, None, cx);
@@ -138,7 +199,9 @@ impl Workspace {
         }
         match self.session.approval.as_ref().map(|a| a.tool.as_str()) {
             Some("Bash" | "Shell" | "run_command" | "exec") => "Wants to run a command".into(),
-            Some("Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch") => "Wants to change a file".into(),
+            Some("Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch") => {
+                "Wants to change a file".into()
+            }
             Some(_) => "Wants your OK".into(),
             None => "Needs you".into(),
         }
@@ -182,8 +245,16 @@ fn row(
         .py(t.len(6.0))
         .rounded(px(8.0))
         .when(current, |d| d.bg(Palette::raised()))
-        .when(!current, |d| d.cursor_pointer().hover(|s| s.bg(Palette::hover())))
-        .child(div().flex().items_center().h(t.len(20.0)).child(dot(status)))
+        .when(!current, |d| {
+            d.cursor_pointer().hover(|s| s.bg(Palette::hover()))
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .h(t.len(20.0))
+                .child(dot(status)),
+        )
         .child(
             div()
                 .flex()
@@ -194,12 +265,30 @@ fn row(
                     div()
                         .truncate()
                         .when(current, |d| d.font_weight(FontWeight::MEDIUM))
-                        .text_color(if current { Palette::text() } else { Palette::text2() })
+                        .text_color(if current {
+                            Palette::text()
+                        } else {
+                            Palette::text2()
+                        })
                         .child(title),
                 )
-                .when_some(line, |d, l| d.child(div().truncate().text_size(t.small()).text_color(line_color).child(l))),
+                .when_some(line, |d, l| {
+                    d.child(
+                        div()
+                            .truncate()
+                            .text_size(t.small())
+                            .text_color(line_color)
+                            .child(l),
+                    )
+                }),
         )
-        .child(div().flex_none().text_size(t.small()).text_color(Palette::muted()).child(when))
+        .child(
+            div()
+                .flex_none()
+                .text_size(t.small())
+                .text_color(Palette::muted())
+                .child(when),
+        )
 }
 
 #[cfg(test)]

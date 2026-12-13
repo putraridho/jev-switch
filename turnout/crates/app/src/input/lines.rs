@@ -20,7 +20,9 @@ impl Lines {
     /// Where the line holding `offset` ends (at the line break after it, else the text's end).
     pub fn line_end(&self, offset: usize) -> usize {
         let offset = offset.min(self.text().len());
-        self.text()[offset..].find('\n').map_or(self.text().len(), |i| offset + i)
+        self.text()[offset..]
+            .find('\n')
+            .map_or(self.text().len(), |i| offset + i)
     }
 
     /// A line break at the caret (Shift-Enter).
@@ -70,11 +72,21 @@ impl Rows {
         for wrap in wraps {
             let at = start + wrap.min(len);
             if at > from && at < start + len {
-                self.rows.push(Row { start: from, end: at, line, last: false });
+                self.rows.push(Row {
+                    start: from,
+                    end: at,
+                    line,
+                    last: false,
+                });
                 from = at;
             }
         }
-        self.rows.push(Row { start: from, end: start + len, line, last: true });
+        self.rows.push(Row {
+            start: from,
+            end: start + len,
+            line,
+            last: true,
+        });
         self.lines += 1;
     }
 
@@ -85,12 +97,16 @@ impl Rows {
 
     /// The row at `index`, clamped to the last.
     pub fn row(&self, index: usize) -> Option<Row> {
-        self.rows.get(index.min(self.rows.len().saturating_sub(1))).copied()
+        self.rows
+            .get(index.min(self.rows.len().saturating_sub(1)))
+            .copied()
     }
 
     /// The row the caret at `offset` shows on: a wrap point belongs to the row it starts.
     pub fn row_of(&self, offset: usize) -> usize {
-        self.rows.partition_point(|row| row.start <= offset).saturating_sub(1)
+        self.rows
+            .partition_point(|row| row.start <= offset)
+            .saturating_sub(1)
     }
 
     /// The rows from `first` to `last` that `range` covers, with the part of each it covers.
@@ -108,7 +124,9 @@ impl Rows {
     /// caret doesn't jump to the next row.
     pub fn keep_on(&self, index: usize, offset: usize, text: &str) -> usize {
         match self.row(index) {
-            Some(row) if !row.last && offset >= row.end => previous_grapheme(text, row.end).max(row.start),
+            Some(row) if !row.last && offset >= row.end => {
+                previous_grapheme(text, row.end).max(row.start)
+            }
             Some(row) => offset.clamp(row.start, row.end),
             None => 0,
         }
@@ -154,7 +172,15 @@ mod tests {
         rows.push_line(12, 1, []);
         rows.push_line(14, 0, []);
         assert_eq!(rows.len(), 4);
-        assert_eq!(rows.row(1), Some(Row { start: 6, end: 11, line: 0, last: true }));
+        assert_eq!(
+            rows.row(1),
+            Some(Row {
+                start: 6,
+                end: 11,
+                line: 0,
+                last: true
+            })
+        );
         assert_eq!(rows.row_of(5), 0);
         assert_eq!(rows.row_of(6), 1);
         assert_eq!(rows.row_of(11), 1);

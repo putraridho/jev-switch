@@ -61,12 +61,17 @@ pub fn blocks(text: &str) -> Vec<Block> {
         }
         if trimmed.is_empty() {
             flush(&mut para, &mut out);
-        } else if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        } else if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
             flush(&mut para, &mut out);
             out.push(Block::Item(inline(rest)));
         } else if trimmed.starts_with('#') {
             flush(&mut para, &mut out);
-            out.push(Block::Heading(inline(trimmed.trim_start_matches('#').trim())));
+            out.push(Block::Heading(inline(
+                trimmed.trim_start_matches('#').trim(),
+            )));
         } else {
             para.push(trimmed);
         }
@@ -92,7 +97,9 @@ pub fn inline(src: &str) -> Line {
             (None, None) => break,
         };
         let after = &rest[at + marker.len()..];
-        let Some(close) = after.find(marker) else { break };
+        let Some(close) = after.find(marker) else {
+            break;
+        };
         line.text.push_str(&rest[..at]);
         let start = line.text.len();
         line.text.push_str(&after[..close]);
