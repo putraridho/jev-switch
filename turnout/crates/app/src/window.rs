@@ -94,6 +94,8 @@ pub struct Workspace {
     /// The first window, until it's left.
     pub(crate) welcome: bool,
     pub(crate) menu: Option<Menu>,
+    /// The attachment open in the preview: its turn and its place among that turn's files.
+    pub(crate) preview: Option<(usize, usize)>,
     pub(crate) open_steps: HashSet<usize>,
     pub(crate) picks: Option<Picks>,
     /// The diff the changes view shows, once read.
@@ -174,6 +176,7 @@ impl Workspace {
             centre: Centre::Conversation,
             settings_page: crate::settings::Page::default(),
             welcome: crate::settings::first_run(),
+            preview: None,
             menu: None,
             open_steps: HashSet::new(),
             picks: None,
@@ -537,7 +540,9 @@ impl Workspace {
     }
 
     fn escape(&mut self, _: &StopTurn, _: &mut Window, cx: &mut Context<Self>) {
-        if self.centre != Centre::Conversation {
+        if self.preview.take().is_some() {
+            cx.notify();
+        } else if self.centre != Centre::Conversation {
             self.centre = Centre::Conversation;
             cx.notify();
         } else {
@@ -566,6 +571,7 @@ impl Render for Workspace {
         let welcome = self.welcome.then(|| self.welcome_view(t, cx));
         let settings =
             (!self.welcome && self.centre == Centre::Settings).then(|| self.settings_view(t, cx));
+        let preview = self.preview_view(t, cx);
         div()
             .id("turnout")
             .key_context("Turnout")
@@ -573,6 +579,17 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::new_session))
             .on_action(cx.listener(Self::settings))
             .on_action(cx.listener(Self::escape))
+            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                if this.preview.is_none() {
+                    return;
+                }
+                match e.keystroke.key.as_str() {
+                    "left" => this.preview_step(-1, cx),
+                    "right" => this.preview_step(1, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
             .on_action(cx.listener(|this, _: &AllowOnce, _, cx| {
                 if this.session.approval.is_some() {
                     this.approve(ApprovalAnswer::Once, cx);
@@ -587,6 +604,7 @@ impl Render for Workspace {
                 this.set_text_size(Self::t(cx).size.smaller(), cx)
             }))
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(Palette::bg())
@@ -620,6 +638,7 @@ impl Render for Workspace {
                         }),
                 )
             })
+            .children(preview)
     }
 }
 

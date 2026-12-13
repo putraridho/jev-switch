@@ -295,6 +295,57 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
                 "/tmp/parser/src/lexer.rs".into(),
             ];
         }
+        "sent" | "preview" | "preview-text" | "sent-many" => {
+            let d = "/tmp/turnout-demo";
+            let mut turn = working_turn();
+            turn.prompt = "This is what I get when I run it. The log has the full output, and the lexer might have the same bug.".into();
+            turn.attachments = vec![
+                format!("{d}/Screenshot 4.38 PM.png"),
+                format!("{d}/parser-test-run-2026-12-13-full-output.log"),
+                "/tmp/parser/src/lexer.rs".into(),
+            ];
+            if scene == "sent-many" {
+                for f in [
+                    "bug-repro.mov",
+                    "bench-chart.png",
+                    "design-v2.png",
+                    "test-run.log",
+                    "bench-before-lexer-rewrite-2026-12-13-run3.txt",
+                    "bench-after-run1.txt",
+                    "perf-notes.md",
+                    "api-spec.pdf",
+                    "fixtures/",
+                    "Screenshot 4.38 PM.png",
+                    "test-run.log",
+                ] {
+                    turn.attachments.push(format!("{d}/{f}"));
+                }
+            }
+            ws.take(open(vec![done_turn(), turn]), cx);
+            match scene {
+                "preview" => ws.preview = Some((1, 0)),
+                "preview-text" => ws.preview = Some((1, 1)),
+                _ => {}
+            }
+        }
+        "attach-many" => {
+            ws.take(open(vec![done_turn()]), cx);
+            let d = "/tmp/turnout-demo";
+            ws.attachments = [
+                "Screenshot 4.38 PM.png",
+                "test-run.log",
+                "bench-before-lexer-rewrite-2026-12-13-run3.txt",
+                "bench-after-run1.txt",
+                "perf-notes.md",
+                "bug-repro.mov",
+                "api-spec.pdf",
+                "design-v2.png",
+            ]
+            .iter()
+            .map(|f| format!("{d}/{f}"))
+            .collect();
+            ws.attachments.insert(2, "/tmp/parser/src/lexer.rs".into());
+        }
         "changes" => {
             ws.take(open(vec![done_turn(), working_turn()]), cx);
             ws.show_changes(cx);

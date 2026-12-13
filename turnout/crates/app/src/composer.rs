@@ -136,25 +136,63 @@ impl Workspace {
             boxed = boxed.child(self.queue_view(t, cx));
         }
         if !self.attachments.is_empty() {
-            let mut cards = div().flex().flex_wrap().gap(t.len(8.0));
+            // Past six, chips go to one line each in one row that scrolls sideways, so the box
+            // doesn't grow.
+            let many = self.attachments.len() > MANY;
+            let mut cards = if many {
+                div()
+                    .id("attachments")
+                    .flex()
+                    .gap(t.len(6.0))
+                    .pb(t.len(6.0))
+                    .overflow_x_scroll()
+            } else {
+                div().id("attachments").flex().flex_wrap().gap(t.len(8.0))
+            };
             for (i, path) in self.attachments.iter().enumerate() {
-                cards = cards.child(
+                let detach = div()
+                    .id(("detach", i))
+                    .flex_none()
+                    .cursor_pointer()
+                    .child(Icon::Close.view(t.icon(), Palette::muted()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if i < this.attachments.len() {
+                            this.attachments.remove(i);
+                        }
+                        cx.notify();
+                    }));
+                let card = if many {
+                    crate::attachments::chip(
+                        path,
+                        turnout_core::domain::attachment::kind_of(path),
+                        &self.session.folder,
+                        t,
+                    )
+                } else {
                     attachment_card(path, &self.session.folder, t)
-                        .id(("attachment", i))
+                };
+                cards = cards.child(
+                    card.id(("attachment", i))
                         .tooltip(crate::tooltip::text(path.clone()))
-                        .child(
-                            div()
-                                .id(("detach", i))
-                                .flex_none()
-                                .cursor_pointer()
-                                .child(Icon::Close.view(t.icon(), Palette::muted()))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if i < this.attachments.len() {
-                                        this.attachments.remove(i);
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
+                        .child(detach),
+                );
+            }
+            if many {
+                let bytes: u64 = self
+                    .attachments
+                    .iter()
+                    .filter_map(|p| std::fs::metadata(p).ok())
+                    .map(|m| m.len())
+                    .sum();
+                boxed = boxed.child(
+                    div()
+                        .text_size(t.small())
+                        .text_color(Palette::muted())
+                        .child(format!(
+                            "{} attachments · {}",
+                            self.attachments.len(),
+                            turnout_core::domain::attachment::size_label(bytes)
+                        )),
                 );
             }
             boxed = boxed.child(cards);
@@ -830,6 +868,9 @@ impl Workspace {
             )
     }
 }
+
+/// Attachments in the message box before they go to one sideways row.
+const MANY: usize = 6;
 
 const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 

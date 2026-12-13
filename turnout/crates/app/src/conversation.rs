@@ -131,11 +131,7 @@ impl Workspace {
         // What was sent.
         let mut sent = div().flex().flex_col().items_end().gap(t.len(6.0));
         if !turn.attachments.is_empty() {
-            let mut chips = div().flex().flex_wrap().justify_end().gap(t.len(6.0));
-            for a in &turn.attachments {
-                chips = chips.child(file_chip(a, 0, 0, t));
-            }
-            sent = sent.child(chips);
+            sent = sent.child(self.sent_attachments(index, &turn.attachments, t, cx));
         }
         if !turn.prompt.is_empty() {
             sent = sent.child(
@@ -146,6 +142,14 @@ impl Workspace {
                     .rounded(px(14.0))
                     .bg(Palette::surface())
                     .child(turn.prompt.clone()),
+            );
+        }
+        if !turn.prompt.is_empty() || !turn.attachments.is_empty() {
+            sent = sent.child(
+                div()
+                    .text_size(t.small())
+                    .text_color(Palette::faint())
+                    .child(crate::attachments::wall_clock(turn.asked_ms)),
             );
         }
         col = col.child(sent);

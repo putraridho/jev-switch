@@ -1,6 +1,7 @@
 //! Turnout: jev-code in a desktop window. Sessions, the engine and its settings are jev-code's
 //! own, so the terminal and this window share them.
 
+mod attachments;
 mod changes;
 mod composer;
 mod conversation;
