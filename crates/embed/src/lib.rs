@@ -4,6 +4,11 @@
 
 pub use jev_approval::domain::always_plan::{Offer, Settled};
 pub use jev_approval::domain::mode::Mode;
+pub use jev_approval::domain::question::{
+    Answer as QuestionAnswer, Question, QuestionOption, QuestionRequest,
+};
+pub use jev_backend::Effort;
+pub use jev_turn::domain::effort::EffortSetting;
 pub use jev_backend::{
     Decision, ElicitationAnswer, ElicitationField, ElicitationKind, ElicitationRequest, ElicitationValue, Event, FieldKind,
     Finish, PermissionRequest, PlanUsage,
@@ -19,7 +24,7 @@ pub use jev_shared::domain::audit::Surface;
 pub use jev_shared::ProviderId;
 pub use jev_turn::application::cancel::Cancel;
 pub use jev_turn::application::engine::Engine;
-pub use jev_turn::application::ports::{Answer, ElicitationReply, SteerFilter, Ui};
+pub use jev_turn::application::ports::{Answer, ElicitationReply, QuestionReply, SteerFilter, Ui};
 pub use jev_turn::application::rewind::{RewindPreview, RewindRefused, RewindReport};
 pub use jev_turn::application::turn_report::TurnReport;
 pub use jev_turn::domain::answer_segments::PIECE_BREAK;
@@ -27,7 +32,7 @@ pub use jev_turn::infrastructure::audit::record_report as record_turn_in_audit_l
 pub use jev_turn::domain::failover::{Failover, NoRouteInfo};
 pub use jev_turn::domain::route_facts::RouteFacts;
 pub use jev_turn::infrastructure::desktop_engine::{
-    build_desktop_engine, catalog_models, provider_readiness, DesktopEngine, ProviderReadiness,
+    build_desktop_engine, build_desktop_engine_asking, catalog_models, provider_readiness, DesktopEngine, ProviderReadiness,
 };
 pub use jev_turn::infrastructure::desktop_history::{
     archived_page, chat_page, mark_chat, name_session, saved_chat, saved_turns, search_page,
