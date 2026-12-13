@@ -7,7 +7,6 @@ use turnout_core::domain::asks::ApprovalAnswer;
 use turnout_core::domain::session::{Effort, Mode, Pick};
 use turnout_core::infrastructure::engine::provider_name;
 
-use crate::conversation::file_chip;
 use crate::icon::{self, Icon};
 use crate::theme::{face, Palette, Type};
 use crate::ui::{divider, menu, menu_label, Button, Kind, MenuRow};
@@ -24,32 +23,47 @@ fn effort_label(e: Effort) -> &'static str {
 
 impl Workspace {
     pub(crate) fn composer_dock(&self, t: Type, cx: &mut Context<Self>) -> Div {
-        let mut dock = div().flex().flex_col().flex_none().w_full().max_w(t.len(820.0)).mx_auto().px(t.len(32.0)).pb(t.len(20.0)).gap(t.len(8.0));
-        if self.session.questions.is_some() {
-            dock = dock.child(self.question_card(t, cx));
-        }
-        if !self.session.queue.is_empty() {
-            dock = dock.child(self.queue_view(t, cx));
-        }
+        let dock = div().flex().flex_col().flex_none().w_full().max_w(t.len(820.0)).mx_auto().px(t.len(32.0)).pb(t.len(20.0)).gap(t.len(8.0));
         dock.child(self.composer_box(t, cx))
     }
 
+    /// Messages queued behind the running turn, in a well at the top of the composer.
     fn queue_view(&self, t: Type, cx: &mut Context<Self>) -> Div {
-        let mut col = div().flex().flex_col().gap(t.len(4.0));
-        col = col.child(div().text_size(t.small()).text_color(Palette::muted()).child("Queued · sent in order when this turn ends"));
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap(t.len(2.0))
+            .p(t.len(6.0))
+            .rounded(px(10.0))
+            .border_1()
+            .border_color(Palette::line())
+            .bg(Palette::well());
+        col = col.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(t.len(6.0))
+                .px(t.len(6.0))
+                .h(t.len(26.0))
+                .text_size(t.small())
+                .child(div().text_color(Palette::text2()).child("Queued"))
+                .child(div().text_color(Palette::faint()).child(format!("{}", self.session.queue.len())))
+                .child(div().flex_1())
+                .child(div().text_color(Palette::muted()).child(format!("{} reads these in order when this turn ends", self.asker()))),
+        );
         for (i, text) in self.session.queue.iter().enumerate() {
             col = col.child(
                 div()
+                    .id(("queued", i))
                     .flex()
                     .items_center()
-                    .gap(t.len(8.0))
-                    .h(t.control())
-                    .px(t.len(10.0))
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(Palette::line())
+                    .gap(t.len(10.0))
+                    .h(t.len(32.0))
+                    .px(t.len(6.0))
+                    .rounded(px(6.0))
+                    .hover(|s| s.bg(Palette::raised()))
                     .child(div().flex_none().font_family(face::MONO).text_size(t.mono()).text_color(Palette::faint()).child(format!("{}", i + 1)))
-                    .child(div().flex_1().min_w_0().truncate().text_color(Palette::text2()).child(text.clone()))
+                    .child(div().flex_1().min_w_0().truncate().text_color(if i == 0 { Palette::text() } else { Palette::text2() }).child(text.clone()))
                     .child(
                         crate::ui::icon_button(("unqueue", i), Icon::Close, false, t)
                             .tooltip(crate::tooltip::text("Remove from the queue"))
@@ -62,44 +76,54 @@ impl Workspace {
 
     fn composer_box(&self, t: Type, cx: &mut Context<Self>) -> Div {
         let busy = self.session.busy();
-        let mut boxed = div()
+        let asking = self.session.approval.is_some() || self.session.questions.is_some();
+        let mut outer = div()
             .flex()
             .flex_col()
-            .gap(t.len(8.0))
-            .p(t.len(12.0))
             .rounded(px(14.0))
+            .overflow_hidden()
             .border_1()
-            .border_color(if self.session.approval.is_some() { Palette::needs() } else { Palette::line_strong() })
+            .border_color(if asking { Palette::needs() } else { Palette::line_strong() })
             .bg(Palette::surface());
         if self.session.approval.is_some() {
-            return boxed.child(self.approval_bar(t, cx));
+            outer = outer.child(self.approval_bar(t, cx));
+        } else if self.session.questions.is_some() {
+            outer = outer.child(self.question_panel(t, cx));
+        }
+        let mut boxed = div().flex().flex_col().gap(t.len(8.0)).p(t.len(12.0));
+        if !self.session.queue.is_empty() && self.session.approval.is_none() && self.session.questions.is_none() {
+            boxed = boxed.child(self.queue_view(t, cx));
         }
         if !self.attachments.is_empty() {
-            let mut chips = div().flex().flex_wrap().gap(t.len(6.0));
-            for (i, a) in self.attachments.iter().enumerate() {
-                chips = chips.child(
-                    div()
+            let mut cards = div().flex().flex_wrap().gap(t.len(8.0));
+            for (i, path) in self.attachments.iter().enumerate() {
+                cards = cards.child(
+                    attachment_card(path, &self.session.folder, t)
                         .id(("attachment", i))
-                        .tooltip(crate::tooltip::text(a.clone()))
+                        .tooltip(crate::tooltip::text(path.clone()))
                         .child(
-                            file_chip(a, 0, 0, t).child(
-                                div()
-                                    .id(("detach", i))
-                                    .cursor_pointer()
-                                    .child(Icon::Close.view(t.icon(), Palette::muted()))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if i < this.attachments.len() {
-                                            this.attachments.remove(i);
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
+                            div()
+                                .id(("detach", i))
+                                .flex_none()
+                                .cursor_pointer()
+                                .child(Icon::Close.view(t.icon(), Palette::muted()))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if i < this.attachments.len() {
+                                        this.attachments.remove(i);
+                                    }
+                                    cx.notify();
+                                })),
                         ),
                 );
             }
-            boxed = boxed.child(chips);
+            boxed = boxed.child(cards);
         }
-        let placeholder = if busy { "Add to the queue…" } else { "Ask anything…" };
+        let placeholder = match &self.session.approval {
+            Some(a) => format!("Or tell {} what to do instead…", self.approval_words(&a.tool).0),
+            None if self.session.questions.is_some() => "Or reply in your own words…".to_string(),
+            None if busy => "Add to the queue…".to_string(),
+            None => "Ask anything…".to_string(),
+        };
         self.composer.update(cx, |a, cx| a.set_placeholder(placeholder, cx));
         boxed = boxed.child(div().px(t.len(2.0)).text_size(t.body()).line_height(t.len(20.0)).child(self.composer.clone()));
 
@@ -117,7 +141,7 @@ impl Workspace {
         if let Some(pct) = self.session.context_percent() {
             bar = bar.child(div().id("context").tooltip(crate::tooltip::text(format!("{pct}% of the context window used"))).child(crate::ui::usage_ring(pct, t)));
         }
-        if busy {
+        if busy && !asking {
             bar = bar.child(
                 Button::new("stop", "Stop")
                     .icon(Icon::Stop)
@@ -127,13 +151,13 @@ impl Workspace {
             );
         }
         bar = bar.child(
-            Button::new("send", if busy { "Queue" } else { "Send" })
+            Button::new("send", if self.session.questions.is_some() { "Reply" } else if asking { "Tell it" } else if busy { "Queue" } else { "Send" })
                 .icon(Icon::Send)
                 .kind(Kind::Primary)
                 .render(t)
                 .on_click(cx.listener(|this, _, w, cx| this.submit(w, cx))),
         );
-        boxed.child(bar)
+        outer.child(boxed.child(bar))
     }
 
     fn mode_picker(&self, t: Type, cx: &mut Context<Self>) -> Div {
@@ -340,152 +364,291 @@ impl Workspace {
         deferred(anchored().anchor(Anchor::TopLeft).snap_to_window_with_margin(px(8.0)).child(div().ml(t.len(210.0)).occlude().child(content))).with_priority(2)
     }
 
+    /// Who is asking and what for: "Codex wants to run", and the label of the yes button.
+    fn approval_words(&self, tool: &str) -> (String, String, &'static str) {
+        let who = self.asker();
+        let (verb, yes) = match tool {
+            "Bash" | "Shell" | "run_command" | "exec" => ("run".to_string(), "Run"),
+            "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" => ("change".to_string(), "Allow"),
+            other => (format!("use {other} for"), "Allow"),
+        };
+        (who, verb, yes)
+    }
+
+    /// The approval the turn waits on, as a strip across the top of the composer: what the AI
+    /// wants to do, Not now, and the yes button; then the command and Always allow.
     fn approval_bar(&self, t: Type, cx: &mut Context<Self>) -> Div {
         let Some(a) = &self.session.approval else { return div() };
-        let mut col = div().flex().flex_col().gap(t.len(10.0));
-        col = col.child(
+        let (who, verb, yes) = self.approval_words(&a.tool);
+        let strip = div()
+            .flex()
+            .items_center()
+            .gap(t.len(10.0))
+            .px(t.len(14.0))
+            .py(t.len(8.0))
+            .bg(Palette::needs_wash())
+            .border_b_1()
+            .border_color(Palette::line())
+            .child(crate::ui::dot(Some(Palette::needs().into())))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(t.len(5.0))
+                    .child(div().flex_none().child(format!("{who} wants to {verb}")))
+                    .child(div().min_w_0().truncate().font_family(face::MONO).text_size(t.mono()).child(a.summary.clone())),
+            )
+            .child(
+                Button::new("not-now", "Not now")
+                    .kind(Kind::Quiet)
+                    .render(t)
+                    .tooltip(crate::tooltip::text("Say no. Type in the box below to tell it what to do instead."))
+                    .on_click(cx.listener(|this, _, w, cx| this.refuse(w, cx))),
+            )
+            .child(
+                Button::new("allow-once", yes)
+                    .kind(Kind::Needs)
+                    .key(crate::ui::cmd_enter())
+                    .render(t)
+                    .on_click(cx.listener(|this, _, _, cx| this.approve(ApprovalAnswer::Once, cx))),
+            );
+        let mut body = div().flex().flex_col().gap(t.len(10.0)).px(t.len(14.0)).pt(t.len(12.0));
+        body = body.child(
             div()
                 .flex()
-                .items_center()
-                .gap(t.len(8.0))
-                .text_color(Palette::needs())
-                .font_weight(FontWeight::MEDIUM)
-                .child(Icon::NeedsYou.view(t.icon(), Palette::needs()))
-                .child(format!("Allow {}?", a.tool)),
-        );
-        col = col.child(
-            div()
+                .flex_col()
+                .gap(t.len(4.0))
                 .px(t.len(12.0))
                 .py(t.len(8.0))
                 .rounded(px(8.0))
                 .bg(Palette::well())
                 .border_1()
                 .border_color(Palette::line())
-                .font_family(face::MONO)
-                .text_size(t.mono())
-                .child(a.summary.clone()),
-        );
-        if self.refusing {
-            return col
-                .child(div().text_size(t.small()).text_color(Palette::text2()).child("Tell it why, so it can try another way. Enter sends."))
-                .child(div().px(t.len(10.0)).py(t.len(6.0)).rounded(px(8.0)).border_1().border_color(Palette::line_strong()).child(self.reason.clone()))
                 .child(
                     div()
                         .flex()
-                        .gap(t.len(6.0))
-                        .child(div().flex_1())
-                        .child(Button::new("cancel-no", "Back").kind(Kind::Quiet).render(t).on_click(cx.listener(|this, _, _, cx| {
-                            this.refusing = false;
-                            cx.notify();
-                        })))
-                        .child(Button::new("send-no", "Don't allow").kind(Kind::Danger).render(t).on_click(cx.listener(|this, _, w, cx| this.refuse(w, cx)))),
-                );
-        }
-        let mut buttons = div().flex().items_center().gap(t.len(6.0));
-        buttons = buttons.child(Button::new("allow-once", "Allow once").kind(Kind::Primary).render(t).on_click(cx.listener(|this, _, _, cx| this.approve(ApprovalAnswer::Once, cx))));
+                        .gap(t.len(8.0))
+                        .font_family(face::MONO)
+                        .text_size(t.mono())
+                        .child(div().text_color(Palette::faint()).child(if yes == "Run" { "$" } else { "›" }))
+                        .child(div().min_w_0().child(a.summary.clone())),
+                )
+                .child(
+                    div()
+                        .text_size(t.small())
+                        .text_color(Palette::muted())
+                        .child(format!("in {}", crate::sessions::tilde(&self.session.folder))),
+                ),
+        );
+        let mut row = div().flex().items_center().gap(t.len(8.0));
         if let Some(always) = &a.always {
-            buttons = buttons.child(
-                Button::new("allow-always", format!("Always allow {always}"))
+            row = row.child(
+                Button::new("allow-always", format!("Always allow {always} here"))
                     .render(t)
                     .on_click(cx.listener(|this, _, _, cx| this.approve(ApprovalAnswer::Always, cx))),
             );
         }
-        buttons = buttons.child(div().flex_1());
-        buttons = buttons.child(Button::new("deny", "No").kind(Kind::Danger).render(t).on_click(cx.listener(|this, _, w, cx| {
-            if turnout_core::domain::asks::click_counts(this.session.approval.as_ref().map_or(0, |a| a.shown_ms), turnout_core::infrastructure::engine::now_ms()) {
-                this.refusing = true;
-                let focus = this.reason.read(cx).focus_handle(cx);
-                w.focus(&focus, cx);
-                cx.notify();
-            }
-        })));
+        row = row.child(div().flex_1());
         if let Some(why) = &a.no_always {
-            col = col.child(div().text_size(t.small()).text_color(Palette::muted()).child(why.clone()));
+            row = row.child(div().text_size(t.small()).text_color(Palette::muted()).child(why.clone()));
         }
-        col.child(buttons)
+        div().flex().flex_col().child(strip).child(body.child(row))
     }
 
-    fn question_card(&self, t: Type, cx: &mut Context<Self>) -> Div {
+    /// The AI's questions, one at a time, as a panel across the top of the composer: the
+    /// question, its choices, Skip, and Next (Answer on the last one).
+    fn question_panel(&self, t: Type, cx: &mut Context<Self>) -> Div {
         let (Some(qs), Some(picks)) = (&self.session.questions, &self.picks) else { return div() };
-        let mut card = div()
+        let total = qs.questions.len();
+        let qi = self.page.min(total.saturating_sub(1));
+        let Some(q) = qs.questions.get(qi) else { return div() };
+        let who = self.asker();
+        let mut head = div()
             .flex()
-            .flex_col()
-            .gap(t.len(14.0))
-            .p(t.len(16.0))
-            .rounded(px(14.0))
-            .border_1()
-            .border_color(Palette::needs())
-            .bg(Palette::surface())
-            .child(
+            .items_center()
+            .gap(t.len(10.0))
+            .child(crate::ui::dot(Some(Palette::needs().into())))
+            .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(format!("{who} has a question")));
+        if total > 1 {
+            let mut pager = div().flex().items_center().gap(t.len(3.0));
+            for i in 0..total {
+                pager = pager.child(div().w(t.len(10.0)).h(px(2.0)).rounded(px(1.0)).bg(if i == qi { Palette::text2() } else { Palette::line_strong() }));
+            }
+            head = head.child(pager).child(div().text_size(t.small()).text_color(Palette::muted()).child(format!("{} of {total}", qi + 1)));
+        }
+        let mut panel = div().flex().flex_col().gap(t.len(8.0)).px(t.len(14.0)).pt(t.len(14.0)).child(head);
+        panel = panel.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap(t.len(8.0))
+                .child(q.text.clone())
+                .child(div().text_size(t.small()).text_color(Palette::muted()).child(if q.multi { "Pick any" } else { "Pick one" })),
+        );
+        let chosen = picks.labels.get(qi).cloned().unwrap_or_default();
+        for (ci, c) in q.choices.iter().enumerate() {
+            let on = chosen.contains(&c.label);
+            let label = c.label.clone();
+            panel = panel.child(
                 div()
+                    .id(("choice", qi * 100 + ci))
                     .flex()
                     .items_center()
-                    .gap(t.len(8.0))
-                    .text_color(Palette::needs())
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(Icon::Ask.view(t.icon(), Palette::needs()))
-                    .child(if qs.questions.len() == 1 { "It has a question for you".to_owned() } else { format!("It has {} questions for you", qs.questions.len()) }),
+                    .gap(t.len(10.0))
+                    .h(t.len(34.0))
+                    .px(t.len(12.0))
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(if on { Palette::text2() } else { Palette::line() })
+                    .when(on, |d| d.bg(Palette::raised()))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(Palette::hover()))
+                    .child(tick(on, q.multi, t))
+                    .child(div().flex_none().child(c.label.clone()))
+                    .child(div().flex_1().min_w_0().truncate().text_right().text_size(t.small()).text_color(Palette::muted()).child(c.description.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let (Some(qs), Some(picks)) = (&this.session.questions, &mut this.picks) {
+                            picks.pick(qs, qi, &label);
+                        }
+                        cx.notify();
+                    })),
             );
-        for (qi, q) in qs.questions.iter().enumerate() {
-            let mut block = div().flex().flex_col().gap(t.len(6.0));
-            if !q.header.is_empty() {
-                block = block.child(div().text_size(t.small()).text_color(Palette::muted()).child(q.header.clone()));
-            }
-            block = block.child(div().font_weight(FontWeight::MEDIUM).child(q.text.clone()));
-            if q.multi {
-                block = block.child(div().text_size(t.small()).text_color(Palette::muted()).child("Pick any that apply"));
-            }
-            let chosen = picks.labels.get(qi).cloned().unwrap_or_default();
-            for (ci, c) in q.choices.iter().enumerate() {
-                let on = chosen.contains(&c.label);
-                let label = c.label.clone();
-                block = block.child(
-                    div()
-                        .id(("choice", qi * 100 + ci))
-                        .flex()
-                        .items_start()
-                        .gap(t.len(10.0))
-                        .px(t.len(10.0))
-                        .py(t.len(8.0))
-                        .rounded(px(8.0))
-                        .border_1()
-                        .border_color(if on { Palette::text2() } else { Palette::line() })
-                        .when(on, |d| d.bg(Palette::raised()))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(Palette::hover()))
-                        .child(div().flex_none().pt(px(2.0)).child(if on { Icon::Done.view(t.icon(), Palette::text()) } else { Icon::More.view(t.icon(), Palette::faint()) }))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(c.label.clone())
-                                .when(!c.description.is_empty(), |d| d.child(div().text_size(t.small()).text_color(Palette::text2()).child(c.description.clone()))),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let (Some(qs), Some(picks)) = (&this.session.questions, &mut this.picks) {
-                                picks.pick(qs, qi, &label);
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
-            card = card.child(block);
         }
-        card.child(
+        let typed = picks.other.get(qi).is_some_and(|o| !o.trim().is_empty());
+        panel = panel.child(
+            div()
+                .id("choice-other")
+                .flex()
+                .items_center()
+                .gap(t.len(10.0))
+                .h(t.len(34.0))
+                .px(t.len(12.0))
+                .rounded(px(8.0))
+                .border_1()
+                .border_dashed()
+                .border_color(Palette::line())
+                .text_color(if typed { Palette::text() } else { Palette::muted() })
+                .cursor_pointer()
+                .child(tick(typed, q.multi, t))
+                .child(div().min_w_0().truncate().child(if typed { picks.other[qi].clone() } else { "Something else, type it below…".to_string() }))
+                .on_click(cx.listener(|this, _, w, cx| {
+                    let focus = this.composer.read(cx).focus_handle(cx);
+                    w.focus(&focus, cx);
+                })),
+        );
+        let answered = picks.labels.get(qi).is_some_and(|l| !l.is_empty()) || typed;
+        let last = qi + 1 >= total;
+        panel.child(
             div()
                 .flex()
                 .items_center()
                 .gap(t.len(6.0))
-                .child(div().flex_1().text_size(t.small()).text_color(Palette::muted()).child("Skip lets it carry on without an answer."))
+                .pt(t.len(2.0))
+                .child(div().flex_1().text_size(t.small()).text_color(Palette::muted()).child("Never answered for you. Skip lets it carry on without an answer."))
                 .child(Button::new("skip-questions", "Skip").kind(Kind::Quiet).render(t).on_click(cx.listener(|this, _, _, cx| this.answer(true, cx))))
                 .child(
-                    Button::new("answer", "Answer")
-                        .kind(Kind::Primary)
-                        .disabled(!picks.complete())
+                    Button::new("answer", if last { "Answer" } else { "Next" })
+                        .kind(Kind::Needs)
+                        .key(crate::ui::cmd_enter())
+                        .disabled(!answered)
                         .render(t)
-                        .on_click(cx.listener(|this, _, _, cx| this.answer(false, cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.next_question(cx))),
                 ),
         )
+    }
+
+    /// Who is asking: the provider the running turn is on.
+    pub(crate) fn asker(&self) -> String {
+        self.session
+            .turns
+            .last()
+            .and_then(|t| t.route.as_ref())
+            .map_or_else(|| "The AI".to_string(), |r| provider_name(&r.provider).to_string())
+    }
+}
+
+const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+
+/// An attachment waiting in the composer: a preview or a type mark, its name, and what it is.
+fn attachment_card(path: &str, folder: &str, t: Type) -> Div {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned();
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let image = IMAGES.contains(&ext.as_str());
+    let size = std::fs::metadata(path).ok().map(|m| m.len());
+    let size = size.map(|b| {
+        if b >= 1_048_576 {
+            format!("{:.1} MB", b as f64 / 1_048_576.0)
+        } else {
+            format!("{:.1} KB", b as f64 / 1024.0)
+        }
+    });
+    let in_folder = !folder.is_empty() && path.starts_with(folder);
+    let kind = if image {
+        "Image".to_string()
+    } else if in_folder {
+        "File in this folder".to_string()
+    } else {
+        "Sent as a path".to_string()
+    };
+    let line = match size {
+        Some(size) if !in_folder || image => format!("{kind} · {size}"),
+        _ => kind,
+    };
+    let tile = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(t.len(34.0))
+        .rounded(px(6.0))
+        .overflow_hidden()
+        .bg(Palette::raised());
+    let tile = if image {
+        tile.child(gpui::img(std::path::PathBuf::from(path)).size_full().object_fit(gpui::ObjectFit::Cover))
+    } else {
+        let mark = match ext.as_str() {
+            "log" | "txt" => Icon::Log,
+            "mp4" | "mov" | "webm" => Icon::Video,
+            "md" => Icon::FileText,
+            _ => Icon::File,
+        };
+        tile.child(mark.view(t.icon(), Palette::text2()))
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(t.len(10.0))
+        .h(t.len(48.0))
+        .max_w(t.len(300.0))
+        .pl(t.len(6.0))
+        .pr(t.len(10.0))
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(Palette::line())
+        .bg(Palette::surface())
+        .child(tile)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .child(div().truncate().when(!image, |d| d.font_family(face::MONO).text_size(t.mono())).child(name))
+                .child(div().truncate().text_size(t.small()).text_color(Palette::muted()).child(line)),
+        )
+}
+
+/// A choice's box: a square for pick-any, a round one for pick-one, filled when chosen.
+fn tick(on: bool, multi: bool, t: Type) -> Div {
+    let size = t.len(14.0);
+    let d = div().flex_none().size(size).flex().items_center().justify_center();
+    let d = if multi { d.rounded(px(3.0)) } else { d.rounded(size / 2.0) };
+    if on {
+        d.bg(Palette::text()).child(div().size(t.len(6.0)).rounded(if multi { px(1.0) } else { t.len(3.0) }).bg(Palette::bg()))
+    } else {
+        d.border_1().border_color(Palette::line_strong())
     }
 }
 

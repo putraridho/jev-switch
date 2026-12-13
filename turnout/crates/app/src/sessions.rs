@@ -40,9 +40,13 @@ impl Workspace {
         let status = self.session.status();
         let (color, line): (Option<Hsla>, String) = match status {
             Status::Working => (Some(Palette::text().into()), self.working_line()),
-            Status::NeedsYou => (Some(Palette::needs().into()), "Needs you".into()),
+            Status::NeedsYou => (Some(Palette::needs().into()), self.needs_line().into()),
             Status::Failed => (Some(Palette::failed().into()), "Stopped with an error".into()),
-            Status::Idle => (None, format!("{} turns", self.session.turns.len())),
+            Status::Idle => (None, match self.session.turns.len() {
+                0 => "No turns yet".to_string(),
+                1 => "1 turn".to_string(),
+                n => format!("{n} turns"),
+            }),
         };
         let line_color: Hsla = match status {
             Status::NeedsYou => Palette::needs().into(),
@@ -125,6 +129,19 @@ impl Workspace {
                     )
                     .child(Icon::ChevronsUpdown.view(t.icon(), Palette::muted())),
             )
+    }
+
+    /// What the open session waits on you for, in a few words.
+    pub(crate) fn needs_line(&self) -> String {
+        if self.session.questions.is_some() {
+            return "Has a question for you".into();
+        }
+        match self.session.approval.as_ref().map(|a| a.tool.as_str()) {
+            Some("Bash" | "Shell" | "run_command" | "exec") => "Wants to run a command".into(),
+            Some("Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch") => "Wants to change a file".into(),
+            Some(_) => "Wants your OK".into(),
+            None => "Needs you".into(),
+        }
     }
 
     /// "Step 47" or "Thinking" for the running turn.

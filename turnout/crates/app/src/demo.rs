@@ -1,0 +1,278 @@
+//! Sample screens, for checking the window against the designs without signing in anywhere.
+//! Built only with the `demo` feature: `TURNOUT_DEMO=<scene> turnout`.
+
+use gpui::Context;
+use turnout_core::application::{Command, EnginePort, HistoryPort, PlanRow, Provider, Update};
+use turnout_core::domain::asks::{Approval, Choice, Question, Questions};
+use turnout_core::domain::session::{Pick, SessionRow};
+use turnout_core::domain::transcript::{Edit, Route, Step, StepState, Turn, TurnEnd};
+use turnout_core::infrastructure::engine::now_ms;
+
+use crate::window::{Centre, Menu, Workspace};
+
+/// An engine that hears every command and does nothing.
+pub struct Quiet;
+
+impl EnginePort for Quiet {
+    fn send(&self, _: Command) {}
+}
+
+/// A few saved sessions for the sessions list.
+pub struct Saved;
+
+impl HistoryPort for Saved {
+    fn sessions(&self, _: usize) -> Vec<SessionRow> {
+        let now = now_ms();
+        let row = |key: &str, title: &str, ago_min: u64, turns| SessionRow {
+            key: key.into(),
+            title: title.into(),
+            folder: "/tmp/parser".into(),
+            saved_ms: now - ago_min * 60_000,
+            turns,
+            pinned: false,
+        };
+        vec![
+            row("a", "Docs for the router", 2, 4),
+            row("b", "Retry on timeout", 5, 2),
+            row("c", "Rename config keys", 60, 7),
+            row("d", "Bump to 1.51.1", 26 * 60, 3),
+            row("e", "Router retries", 30 * 60, 5),
+        ]
+    }
+}
+
+/// The scene named in `TURNOUT_DEMO`, if any.
+pub fn scene() -> Option<String> {
+    std::env::var("TURNOUT_DEMO").ok().filter(|s| !s.is_empty())
+}
+
+fn providers() -> Vec<Provider> {
+    let p = |id: &str, name: &str, ready, detail: &str| Provider {
+        id: id.into(),
+        name: name.into(),
+        ready,
+        detail: detail.into(),
+    };
+    vec![
+        p("claude", "Claude", true, "Max 5x"),
+        p("codex", "Codex", true, "Plus"),
+        p("antigravity", "Antigravity", false, "Not signed in"),
+        p("deepseek", "DeepSeek", false, "No key yet"),
+    ]
+}
+
+fn plans() -> Vec<PlanRow> {
+    let now = now_ms();
+    vec![
+        PlanRow { provider: "Claude".into(), used: 84, resets_ms: Some(now + 90 * 60_000) },
+        PlanRow { provider: "Codex".into(), used: 41, resets_ms: Some(now + 4 * 86_400_000) },
+    ]
+}
+
+fn models() -> Vec<(String, String)> {
+    ["claude-opus", "claude-sonnet", "claude-haiku"]
+        .iter()
+        .map(|m| ("claude".to_string(), m.to_string()))
+        .chain(["gpt-5-codex", "gpt-5"].iter().map(|m| ("codex".to_string(), m.to_string())))
+        .collect()
+}
+
+fn step(label: &str, state: StepState) -> Step {
+    Step { label: label.into(), state, output: String::new(), edit: None }
+}
+
+fn edit(path: &str, added: u32, removed: u32) -> Edit {
+    Edit { path: path.into(), added, removed }
+}
+
+/// The long-running turn from the "AI working" design: 120 steps, the 47th running.
+fn working_turn() -> Turn {
+    let mut steps: Vec<Step> = (1..=45).map(|n| step(&format!("Step {n}"), StepState::Done)).collect();
+    let mut add = step("Add tests for blank input", StepState::Done);
+    add.edit = Some(edit("tests/empty.rs", 17, 0));
+    steps.push(add);
+    steps.push(step("Run the tests  cargo test -p parser", StepState::Running));
+    let mut fix = steps[3].clone();
+    fix.label = "Return ParseError::EmptyInput".into();
+    fix.edit = Some(edit("src/parser.rs", 4, 1));
+    steps[3] = fix;
+    Turn {
+        prompt: "Blank input should give a clear error, not a panic. Add tests for it.".into(),
+        route: Some(Route {
+            provider: "codex".into(),
+            model: "gpt-5-codex".into(),
+            reason: "Codex is handling this because Claude is past 80% of its limit.".into(),
+            switched: false,
+        }),
+        steps,
+        answer: "Blank and spaces-only input now return `ParseError::EmptyInput` instead of panicking. \
+                 I added two tests for it and I'm running the parser's tests now"
+            .into(),
+        asked_ms: now_ms() - 42_000,
+        ..Turn::default()
+    }
+}
+
+fn done_turn() -> Turn {
+    Turn {
+        prompt: "Why does the lexer allocate on every token?".into(),
+        route: Some(Route {
+            provider: "claude".into(),
+            model: "claude-opus".into(),
+            reason: "Claude, because it's the default for this folder.".into(),
+            switched: false,
+        }),
+        steps: vec![step("Read src/lexer.rs", StepState::Done), step("Search for to_string", StepState::Done)],
+        answer: "It calls `to_string()` on each slice to build the token text. Borrowing the slice \
+                 instead removes the allocation.\n\n- **Where:** `Lexer::next`, line 88\n- **Fix:** keep a `&str` in `Token`"
+            .into(),
+        end: Some(TurnEnd::Done),
+        asked_ms: now_ms() - 9 * 60_000,
+        took_ms: Some(51_000),
+        ..Turn::default()
+    }
+}
+
+fn failed_turn() -> Turn {
+    let mut steps = vec![step("Add tests for blank input", StepState::Done)];
+    let mut run = step("Run the tests  cargo test -p parser", StepState::Failed);
+    run.output = "running 41 tests\nok   parser::tests::trims_whitespace\nFAILED parser::tests::spaces_only_input\n\n\
+                  thread 'spaces_only_input' panicked at src/parser.rs:31:9:\nassertion failed: matches!(err, ParseError::EmptyInput)\n\n\
+                  test result: FAILED. 40 passed; 1 failed"
+        .into();
+    steps.push(run);
+    Turn {
+        prompt: "Blank input should give a clear error, not a panic. Add tests for it.".into(),
+        route: Some(Route {
+            provider: "claude".into(),
+            model: "claude-opus".into(),
+            reason: "Claude, because it's the default for this folder.".into(),
+            switched: false,
+        }),
+        steps,
+        answer: "One test still fails: spaces-only input reaches the tokenizer before the blank check.".into(),
+        end: Some(TurnEnd::Failed("The tests failed, so I stopped before the docs.".into())),
+        asked_ms: now_ms() - 3 * 60_000,
+        took_ms: Some(94_000),
+        ..Turn::default()
+    }
+}
+
+fn open(turns: Vec<Turn>) -> Update {
+    Update::Opened {
+        key: Some("now".into()),
+        title: "Empty input error".into(),
+        folder: "/tmp/parser".into(),
+        turns,
+    }
+}
+
+/// Puts the window in the state `scene` names.
+pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
+    for update in [Update::Providers(providers()), Update::Plans(plans()), Update::Models(models())] {
+        ws.take(update, cx);
+    }
+    let shown = now_ms();
+    match scene {
+        "first-run" => {}
+        "working" | "collapsed" | "narrow" | "large" | "small" | "menu-model" | "menu-effort" => {
+            ws.take(open(vec![done_turn(), working_turn()]), cx);
+            ws.session.pick = Pick::Provider("codex".into());
+        }
+        "queue" => {
+            ws.take(open(vec![working_turn()]), cx);
+            ws.session.queue = vec![
+                "Then update the error docs".into(),
+                "And check the lexer for the same bug".into(),
+            ];
+        }
+        "failed" => ws.take(open(vec![done_turn(), failed_turn()]), cx),
+        "no-route" => {
+            let turn = Turn {
+                prompt: "Write the release notes for 0.4".into(),
+                end: Some(TurnEnd::NoRoute(
+                    "Every model you're signed in to is past its limit. Claude resets at 6 PM.".into(),
+                )),
+                asked_ms: now_ms() - 20_000,
+                took_ms: Some(300),
+                ..Turn::default()
+            };
+            ws.take(open(vec![turn]), cx);
+        }
+        "approval" => {
+            ws.take(open(vec![working_turn()]), cx);
+            ws.take(
+                Update::Approval(Approval {
+                    id: 7,
+                    tool: "Bash".into(),
+                    summary: "cargo test -p parser".into(),
+                    always: Some("cargo test".into()),
+                    no_always: None,
+                    shown_ms: shown,
+                }),
+                cx,
+            );
+        }
+        "question" => {
+            ws.take(open(vec![working_turn()]), cx);
+            let choice = |label: &str, description: &str| Choice { label: label.into(), description: description.into() };
+            ws.take(
+                Update::Questions(Questions {
+                    id: 3,
+                    questions: vec![
+                        Question {
+                            header: "Empty".into(),
+                            text: "Which inputs should count as empty?".into(),
+                            choices: vec![
+                                choice("Nothing at all", ""),
+                                choice("Only spaces and tabs", "Recommended"),
+                                choice("Only blank lines", ""),
+                            ],
+                            multi: true,
+                        },
+                        Question {
+                        header: "Error type".into(),
+                        text: "Should blank input be its own error, or part of the existing syntax error?".into(),
+                        choices: vec![
+                            choice("Its own error", "ParseError::EmptyInput, easy to match on"),
+                            choice("Part of SyntaxError", "One error type, with a message"),
+                        ],
+                        multi: false,
+                    },
+                    ],
+                    shown_ms: shown,
+                }),
+                cx,
+            );
+        }
+        "attachments" => {
+            let mut turn = done_turn();
+            turn.attachments = vec!["screenshot-error.png".into(), "parser-trace-with-a-long-name.log".into()];
+            ws.take(open(vec![turn]), cx);
+            ws.attachments = vec![
+                "/tmp/turnout-demo/Screenshot 4.38 PM.png".into(),
+                "/tmp/turnout-demo/test-run.log".into(),
+                "/tmp/parser/src/lexer.rs".into(),
+            ];
+        }
+        "changes" => {
+            ws.take(open(vec![done_turn(), working_turn()]), cx);
+            ws.centre = Centre::Changes;
+        }
+        "settings" => {
+            ws.take(open(vec![done_turn()]), cx);
+            ws.centre = Centre::Settings;
+        }
+        _ => eprintln!("Turnout demo: no scene called {scene}"),
+    }
+    match scene {
+        "collapsed" => {
+            ws.left_open = false;
+            ws.right_open = false;
+        }
+        "menu-model" => ws.menu = Some(Menu::Model),
+        "menu-effort" => ws.menu = Some(Menu::Effort),
+        _ => {}
+    }
+    cx.notify();
+}

@@ -3,6 +3,7 @@
 //! runs on jev-code's engine through the [`EngineHost`].
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
@@ -12,13 +13,13 @@ use gpui::{
 use turnout_core::application::{Command, EnginePort, HistoryPort, PlanRow, Provider, Steer, Update};
 use turnout_core::domain::asks::{click_counts, ApprovalAnswer, Picks};
 use turnout_core::domain::session::{Session, SessionRow, Submitted};
-use turnout_core::infrastructure::engine::{now_ms, EngineHost};
-use turnout_core::infrastructure::history::SavedSessions;
+use turnout_core::infrastructure::engine::now_ms;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::input::{FieldEvent, Height, TextArea};
 use crate::theme::{face, Palette, TextSize, Type};
 
-actions!(turnout, [NewSession, OpenSettings, StopTurn, TextLarger, TextSmaller]);
+actions!(turnout, [NewSession, OpenSettings, StopTurn, TextLarger, TextSmaller, AllowOnce]);
 
 /// Binds the window's keys: Cmd-N, Cmd-, Esc, and Cmd-+ / Cmd-- for the text size (Enter and
 /// Shift-Enter belong to the composer).
@@ -27,6 +28,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(crate::secondary!("n"), NewSession, None),
         KeyBinding::new(crate::secondary!(","), OpenSettings, None),
         KeyBinding::new("escape", StopTurn, None),
+        KeyBinding::new(crate::secondary!("enter"), AllowOnce, None),
         KeyBinding::new(crate::secondary!("="), TextLarger, None),
         KeyBinding::new(crate::secondary!("+"), TextLarger, None),
         KeyBinding::new(crate::secondary!("-"), TextSmaller, None),
@@ -60,14 +62,14 @@ const NARROW: f32 = 1100.0;
 
 /// The main window.
 pub struct Workspace {
-    pub(crate) host: EngineHost,
+    pub(crate) host: Box<dyn EnginePort>,
+    history: Arc<dyn HistoryPort + Send + Sync>,
     pub(crate) session: Session,
     pub(crate) saved: Vec<SessionRow>,
     pub(crate) providers: Vec<Provider>,
     pub(crate) plans: Vec<PlanRow>,
     pub(crate) models: Vec<(String, String)>,
     pub(crate) composer: Entity<TextArea>,
-    pub(crate) reason: Entity<TextArea>,
     pub(crate) attachments: Vec<String>,
     pub(crate) left_open: bool,
     pub(crate) right_open: bool,
@@ -75,7 +77,8 @@ pub struct Workspace {
     pub(crate) menu: Option<Menu>,
     pub(crate) open_steps: HashSet<usize>,
     pub(crate) picks: Option<Picks>,
-    pub(crate) refusing: bool,
+    /// Which of the AI's questions is showing.
+    pub(crate) page: usize,
     pub(crate) notice: Option<String>,
     pub(crate) scroll: ScrollHandle,
     focus: FocusHandle,
@@ -91,9 +94,16 @@ impl Focusable for Workspace {
 }
 
 impl Workspace {
-    /// A window on `folder`, with a new session open in it.
-    pub fn new(folder: String, runtime: &tokio::runtime::Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (host, mut updates) = EngineHost::start(runtime, true);
+    /// A window on `folder`, with a new session open in it: commands go to `host`, its answers
+    /// come back on `updates`, and the sessions list reads `history`.
+    pub fn new(
+        folder: String,
+        host: Box<dyn EnginePort>,
+        mut updates: UnboundedReceiver<Update>,
+        history: Arc<dyn HistoryPort + Send + Sync>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let pump = cx.spawn(async move |this, cx| {
             while let Some(update) = updates.recv().await {
                 if this.update(cx, |this, cx| this.take(update, cx)).is_err() {
@@ -106,32 +116,23 @@ impl Workspace {
             area.set_height(Height { min: px(20.0), max_rows: 10 }, cx);
             area
         });
-        let reason = cx.new(|cx| TextArea::new("Why not? (optional)", None, cx));
         let subs = vec![
             cx.subscribe_in(&composer, window, |this, _, event: &FieldEvent, window, cx| match event {
                 FieldEvent::Submit => this.submit(window, cx),
                 FieldEvent::Escape => this.stop(cx),
                 FieldEvent::Changed => {}
             }),
-            cx.subscribe_in(&reason, window, |this, _, event: &FieldEvent, window, cx| match event {
-                FieldEvent::Submit => this.refuse(window, cx),
-                FieldEvent::Escape => {
-                    this.refusing = false;
-                    cx.notify();
-                }
-                FieldEvent::Changed => {}
-            }),
         ];
         host.send(Command::Open { folder: folder.clone(), resume: None });
         let mut this = Self {
             host,
+            history,
             session: Session::new(folder),
             saved: Vec::new(),
             providers: Vec::new(),
             plans: Vec::new(),
             models: Vec::new(),
             composer,
-            reason,
             attachments: Vec::new(),
             left_open: true,
             right_open: true,
@@ -139,7 +140,7 @@ impl Workspace {
             menu: None,
             open_steps: HashSet::new(),
             picks: None,
-            refusing: false,
+            page: 0,
             notice: None,
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -160,7 +161,8 @@ impl Workspace {
 
     /// Reads the saved sessions off the UI thread.
     pub(crate) fn reload_saved(&mut self, cx: &mut Context<Self>) {
-        let task = cx.background_executor().spawn(async move { SavedSessions.sessions(200) });
+        let history = self.history.clone();
+        let task = cx.background_executor().spawn(async move { history.sessions(200) });
         cx.spawn(async move |this, cx| {
             let rows = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -171,7 +173,7 @@ impl Workspace {
         .detach();
     }
 
-    fn take(&mut self, update: Update, cx: &mut Context<Self>) {
+    pub(crate) fn take(&mut self, update: Update, cx: &mut Context<Self>) {
         let now = now_ms();
         match update {
             Update::Opened { key, title, folder, turns } => {
@@ -195,7 +197,6 @@ impl Workspace {
             }
             Update::Approval(approval) => {
                 self.session.approval = Some(approval);
-                self.refusing = false;
             }
             Update::ApprovalGone(id) => {
                 if self.session.approval.as_ref().is_some_and(|a| a.id == id) {
@@ -204,6 +205,7 @@ impl Workspace {
             }
             Update::Questions(questions) => {
                 self.picks = Some(Picks::for_questions(&questions));
+                self.page = 0;
                 self.session.questions = Some(questions);
             }
             Update::QuestionsGone(id) => {
@@ -249,6 +251,20 @@ impl Workspace {
 
     /// Enter: start a turn, or queue the message behind the running one.
     pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.approval.is_some() {
+            if !self.composer.read(cx).text().trim().is_empty() {
+                self.refuse(window, cx);
+            }
+            return;
+        }
+        if self.session.questions.is_some() {
+            let typed = self.composer.update(cx, |a, cx| a.take(window, cx));
+            if let Some(other) = self.picks.as_mut().and_then(|p| p.other.get_mut(self.page)) {
+                *other = typed.trim().to_owned();
+            }
+            self.next_question(cx);
+            return;
+        }
         let text = self.composer.read(cx).text().to_owned();
         let attachments = self.attachments.clone();
         match self.session.submit(&text, attachments.clone(), now_ms()) {
@@ -306,14 +322,34 @@ impl Workspace {
         }
         self.host.send(Command::Approve { id: approval.id, answer });
         self.session.approval = None;
-        self.refusing = false;
         cx.notify();
     }
 
-    /// No, with the reason typed (or none).
+    /// No, with whatever is typed in the composer as what to do instead.
     pub(crate) fn refuse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let reason = self.reason.update(cx, |a, cx| a.take(window, cx));
+        let Some(approval) = &self.session.approval else { return };
+        if !click_counts(approval.shown_ms, now_ms()) {
+            return;
+        }
+        let reason = self.composer.update(cx, |a, cx| a.take(window, cx));
         self.approve(ApprovalAnswer::No(reason.trim().to_owned()), cx);
+    }
+
+    /// Moves to the next of the AI's questions once this one is answered; sends them all after
+    /// the last.
+    pub(crate) fn next_question(&mut self, cx: &mut Context<Self>) {
+        let (Some(qs), Some(picks)) = (&self.session.questions, &self.picks) else { return };
+        let answered = picks.labels.get(self.page).is_some_and(|l| !l.is_empty())
+            || picks.other.get(self.page).is_some_and(|o| !o.trim().is_empty());
+        if !answered {
+            return;
+        }
+        if self.page + 1 < qs.questions.len() {
+            self.page += 1;
+            cx.notify();
+        } else {
+            self.answer(false, cx);
+        }
     }
 
     /// Sends the picks for the AI's questions; `skip` declines them all.
@@ -422,6 +458,13 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::new_session))
             .on_action(cx.listener(Self::settings))
             .on_action(cx.listener(Self::escape))
+            .on_action(cx.listener(|this, _: &AllowOnce, _, cx| {
+                if this.session.approval.is_some() {
+                    this.approve(ApprovalAnswer::Once, cx);
+                } else {
+                    this.next_question(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &TextLarger, _, cx| this.set_text_size(Self::t(cx).size.larger(), cx)))
             .on_action(cx.listener(|this, _: &TextSmaller, _, cx| this.set_text_size(Self::t(cx).size.smaller(), cx)))
             .size_full()

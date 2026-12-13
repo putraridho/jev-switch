@@ -14,6 +14,12 @@ impl Palette {
     pub fn muted() -> Rgba { rgb(0x007C_766B) }
     pub fn faint() -> Rgba { rgb(0x0062_5D54) }
     pub fn needs() -> Rgba { rgb(0x00D9_A441) }
+    /// The failed colour, dimmed: the border of a failed step's log.
+    pub fn failed_line() -> Rgba { rgb(0x005A_2E26) }
+    /// The needs-you colour, lighter: the hover on its button.
+    pub fn needs_hover() -> Rgba { rgb(0x00E4_B864) }
+    /// The needs-you colour washed into the surface: the strip of an approval.
+    pub fn needs_wash() -> Rgba { rgb(0x0030_2A1E) }
     pub fn failed() -> Rgba { rgb(0x00E5_6E52) }
     pub fn added() -> Rgba { rgb(0x009C_CB8A) }
     pub fn bg() -> Rgba { rgb(0x001B_1B1E) }

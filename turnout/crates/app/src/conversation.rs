@@ -118,7 +118,7 @@ impl Workspace {
         let running = turn.running();
         let took = turn.took_ms.unwrap_or_else(|| now_ms().saturating_sub(turn.asked_ms));
         let (state, state_color): (&str, Hsla) = match &turn.end {
-            None if index + 1 == self.session.turns.len() && self.session.approval.is_some() => ("Needs you", Palette::needs().into()),
+            None if index + 1 == self.session.turns.len() && (self.session.approval.is_some() || self.session.questions.is_some()) => ("Needs you", Palette::needs().into()),
             None => (if turn.thinking && turn.steps.is_empty() && turn.answer.is_empty() { "Thinking" } else { "Working" }, Palette::text().into()),
             Some(TurnEnd::Done) => ("Done", Palette::muted().into()),
             Some(TurnEnd::Stopped) => ("Stopped", Palette::muted().into()),
@@ -181,7 +181,14 @@ impl Workspace {
             .gap(t.len(8.0))
             .text_size(t.small())
             .text_color(Palette::text2())
-            .child(format!("{total} {}", if total == 1 { "step" } else { "steps" }));
+            .child(match turn.steps.iter().rposition(|s| s.state == StepState::Running) {
+                Some(i) => div()
+                    .flex()
+                    .gap(t.len(6.0))
+                    .child(format!("Step {} ·", i + 1))
+                    .child(div().text_color(Palette::text()).child(turn.steps[i].label.clone())),
+                None => div().child(format!("{total} {}", if total == 1 { "step" } else { "steps" })),
+            });
         if failed > 0 {
             head = head.child(div().text_color(Palette::failed()).child(format!("{failed} failed")));
         }
@@ -216,7 +223,8 @@ impl Workspace {
                     .text_color(Palette::muted())
                     .cursor_pointer()
                     .child(Icon::Done.view(t.icon(), Palette::muted()))
-                    .child(format!("{} steps done", fold.folded))
+                    .child(div().flex_1().child(format!("{} steps done", fold.folded)))
+                    .child(div().text_color(Palette::text2()).hover(|s| s.text_color(Palette::text())).child("Show"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_steps.insert(index);
                         cx.notify();
@@ -282,6 +290,18 @@ fn step_row(number: usize, step: &Step, t: Type) -> Div {
 
 /// Command output in DM Mono on the well, red-edged when it failed.
 pub fn log_block(text: &str, failed: bool, t: Type) -> Div {
+    let mut lines = div().flex().flex_col();
+    for line in text.lines() {
+        let lower = line.trim_start().to_ascii_lowercase();
+        let color = if lower.starts_with("ok") {
+            Palette::added()
+        } else if lower.starts_with("fail") || lower.contains("panicked") || lower.starts_with("error") || lower.contains(": failed") {
+            Palette::failed()
+        } else {
+            Palette::text2()
+        };
+        lines = lines.child(div().min_h(t.len(16.0)).text_color(color).child(line.to_owned()));
+    }
     div()
         .ml(t.len(54.0))
         .mt(t.len(4.0))
@@ -289,12 +309,11 @@ pub fn log_block(text: &str, failed: bool, t: Type) -> Div {
         .py(t.len(8.0))
         .rounded(px(8.0))
         .border_1()
-        .border_color(if failed { Palette::failed() } else { Palette::line() })
+        .border_color(if failed { Palette::failed_line() } else { Palette::line() })
         .bg(Palette::chrome())
         .font_family(face::MONO)
         .text_size(t.mono())
-        .text_color(Palette::text2())
-        .child(text.to_owned())
+        .child(lines)
 }
 
 fn problem_box(title: &str, why: &str, t: Type) -> Div {
@@ -305,7 +324,7 @@ fn problem_box(title: &str, why: &str, t: Type) -> Div {
         .p(t.len(14.0))
         .rounded(px(14.0))
         .border_1()
-        .border_color(Palette::failed())
+        .border_color(Palette::failed_line())
         .child(div().flex().items_center().gap(t.len(8.0)).text_color(Palette::failed()).font_weight(FontWeight::MEDIUM).child(Icon::Failed.view(t.icon(), Palette::failed())).child(title.to_owned()))
         .child(div().text_size(t.small()).text_color(Palette::text2()).child(why.to_owned()))
 }
@@ -328,33 +347,54 @@ pub fn file_chip(path: &str, added: u32, removed: u32, t: Type) -> Div {
         .child(counts(added, removed, t))
 }
 
-fn styled(line: &Line, t: Type) -> StyledText {
-    let highlights = line
+/// A line of the answer: code in the mono face on a chip, bold in the medium weight, and when
+/// `cursor` is set a caret block after the last word while the answer streams.
+fn styled(line: &Line, cursor: bool) -> StyledText {
+    let mut text = line.text.clone();
+    let mut highlights = line
         .marks
         .iter()
         .map(|(range, mark)| {
             let style = match mark {
-                Mark::Code => HighlightStyle { background_color: Some(Palette::raised().into()), color: Some(Palette::text().into()), ..Default::default() },
-                Mark::Bold => HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() },
+                Mark::Code => HighlightStyle {
+                    background_color: Some(Palette::raised().into()),
+                    color: Some(Palette::text().into()),
+                    ..Default::default()
+                },
+                Mark::Bold => HighlightStyle { font_weight: Some(FontWeight::MEDIUM), ..Default::default() },
             };
             (range.clone(), style)
         })
         .collect::<Vec<_>>();
-    let _ = t;
-    StyledText::new(SharedString::from(line.text.clone())).with_highlights(highlights)
+    if cursor {
+        let start = text.len() + 1;
+        text.push_str("   ");
+        highlights.push((start..text.len(), HighlightStyle { background_color: Some(Palette::text2().into()), ..Default::default() }));
+    }
+    let mono = line
+        .marks
+        .iter()
+        .filter(|(_, mark)| matches!(mark, Mark::Code))
+        .map(|(range, _)| (range.clone(), SharedString::from(face::MONO)))
+        .collect::<Vec<_>>();
+    StyledText::new(SharedString::from(text)).with_highlights(highlights).with_font_family_overrides(mono)
 }
 
 fn answer(text: &str, streaming: bool, t: Type) -> Div {
     let mut col = div().flex().flex_col().gap(t.len(10.0));
-    for block in blocks(text) {
+    let blocks = blocks(text);
+    let last = blocks.len().saturating_sub(1);
+    let caret_inline = streaming && matches!(blocks.last(), Some(Block::Para(_) | Block::Item(_)));
+    for (i, block) in blocks.into_iter().enumerate() {
+        let cursor = caret_inline && i == last;
         col = col.child(match block {
-            Block::Para(line) => div().child(styled(&line, t)),
-            Block::Heading(line) => div().font_weight(FontWeight::MEDIUM).child(styled(&line, t)),
+            Block::Para(line) => div().child(styled(&line, cursor)),
+            Block::Heading(line) => div().font_weight(FontWeight::MEDIUM).child(styled(&line, false)),
             Block::Item(line) => div()
                 .flex()
                 .gap(t.len(8.0))
                 .child(div().flex_none().text_color(Palette::muted()).child("•"))
-                .child(div().flex_1().child(styled(&line, t))),
+                .child(div().flex_1().child(styled(&line, cursor))),
             Block::Code(code) => div()
                 .px(t.len(14.0))
                 .py(t.len(10.0))
@@ -368,8 +408,8 @@ fn answer(text: &str, streaming: bool, t: Type) -> Div {
                 .child(code),
         });
     }
-    if streaming {
-        col = col.child(div().size(t.len(8.0)).bg(Palette::text2()));
+    if streaming && !caret_inline {
+        col = col.child(div().w(t.len(7.0)).h(t.len(16.0)).bg(Palette::text2()));
     }
     col
 }

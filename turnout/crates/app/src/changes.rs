@@ -2,7 +2,7 @@
 //! the last turn's edits.
 
 use gpui::{div, prelude::*, px, Context};
-use turnout_core::application::{Command, EnginePort};
+use turnout_core::application::Command;
 
 
 use crate::icon::Icon;

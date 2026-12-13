@@ -15,6 +15,9 @@ mod tooltip;
 mod ui;
 mod window;
 
+#[cfg(feature = "demo")]
+mod demo;
+
 use std::borrow::Cow;
 
 use gpui::{px, size, App, AppContext, Bounds, WindowBounds, WindowOptions};
@@ -66,14 +69,45 @@ fn main() {
         cx.set_global(theme::Type { size: settings::load() });
         input::bind_keys(cx);
         window::bind_keys(cx);
-        let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
+        #[cfg(feature = "demo")]
+        let scene = demo::scene();
+        #[cfg(feature = "demo")]
+        match scene.as_deref() {
+            Some("large") => cx.set_global(theme::Type { size: theme::TextSize::Large }),
+            Some("small") => cx.set_global(theme::Type { size: theme::TextSize::Small }),
+            _ => {}
+        }
+        #[cfg(feature = "demo")]
+        let width = if scene.as_deref() == Some("narrow") { 1000.0 } else { 1280.0 };
+        #[cfg(not(feature = "demo"))]
+        let width = 1280.0;
+        let bounds = Bounds::centered(None, size(px(width), px(820.0)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(gpui::TitlebarOptions { title: Some("Turnout".into()), ..Default::default() }),
             app_id: Some("turnout".into()),
             ..Default::default()
         };
-        cx.open_window(options, move |window, cx| cx.new(|cx| window::Workspace::new(folder, &handle, window, cx))).detach();
+        #[cfg(feature = "demo")]
+        if let Some(scene) = scene {
+            let (_keep, updates) = tokio::sync::mpsc::unbounded_channel();
+            cx.open_window(options, move |window, cx| {
+                let ws = cx.new(|cx| {
+                    window::Workspace::new(folder, Box::new(demo::Quiet), updates, std::sync::Arc::new(demo::Saved), window, cx)
+                });
+                ws.update(cx, |ws, cx| demo::play(ws, &scene, cx));
+                ws
+            })
+            .detach();
+            cx.activate(true);
+            return;
+        }
+        let (host, updates) = turnout_core::infrastructure::engine::EngineHost::start(&handle, true);
+        let history = std::sync::Arc::new(turnout_core::infrastructure::history::SavedSessions);
+        cx.open_window(options, move |window, cx| {
+            cx.new(|cx| window::Workspace::new(folder, Box::new(host), updates, history, window, cx))
+        })
+        .detach();
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

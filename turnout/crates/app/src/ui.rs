@@ -19,6 +19,8 @@ pub enum Kind {
     Quiet,
     /// Outlined, red text: undoes or refuses.
     Danger,
+    /// Amber fill: the yes to something that waits on the person.
+    Needs,
 }
 
 /// A 28-high button with an optional icon and key cap.
@@ -69,6 +71,7 @@ impl Button {
             Kind::Secondary => (gpui::transparent_black(), Palette::text().into(), Some(Palette::line_strong().into())),
             Kind::Quiet => (gpui::transparent_black(), Palette::text2().into(), None),
             Kind::Danger => (gpui::transparent_black(), Palette::failed().into(), Some(Palette::line_strong().into())),
+            Kind::Needs => (Palette::needs().into(), Palette::bg().into(), None),
         };
         let fg = if self.disabled { Palette::faint().into() } else { fg };
         let mut el = div()
@@ -98,6 +101,7 @@ impl Button {
         if !self.disabled {
             let hover: Hsla = match self.kind {
                 Kind::Primary => Palette::text2().into(),
+                Kind::Needs => Palette::needs_hover().into(),
                 _ => Palette::hover().into(),
             };
             el = el.cursor_pointer().hover(move |s| s.bg(hover));
@@ -146,6 +150,15 @@ pub fn kbd(key: &str, t: Type) -> Div {
 }
 
 /// The platform's command key, as shown on caps.
+/// The yes key on an approval: ⌘↵ on macOS, Ctrl↵ elsewhere.
+pub fn cmd_enter() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "⌘↵"
+    } else {
+        "Ctrl↵"
+    }
+}
+
 pub fn cmd() -> &'static str {
     if cfg!(target_os = "macos") {
         "⌘"
