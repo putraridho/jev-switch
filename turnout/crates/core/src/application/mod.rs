@@ -3,7 +3,7 @@
 //! receives into its [`Session`](crate::domain::session::Session).
 
 use crate::domain::asks::{Approval, ApprovalAnswer, Questions, Reply};
-use crate::domain::session::{Effort, Mode, Pick, SessionRow};
+use crate::domain::session::{Effort, Mode, Pick, SessionMark, SessionRow};
 use crate::domain::transcript::{Turn, TurnEvent};
 
 /// How the next turn is steered, sent with every message.
@@ -111,4 +111,11 @@ pub trait EnginePort {
 pub trait HistoryPort {
     /// The newest sessions of every folder, pinned first.
     fn sessions(&self, limit: usize) -> Vec<SessionRow>;
+
+    /// Pins or archives the session saved under `key`, in the store the terminal's
+    /// `/sessions` uses too.
+    ///
+    /// # Errors
+    /// The store's reason, in words, when the mark couldn't be saved.
+    fn mark(&self, key: &str, mark: SessionMark) -> Result<(), String>;
 }

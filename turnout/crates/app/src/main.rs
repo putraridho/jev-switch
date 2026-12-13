@@ -10,6 +10,7 @@ mod details;
 mod icon;
 mod input;
 mod prose;
+mod session_menu;
 mod sessions;
 mod settings;
 mod theme;

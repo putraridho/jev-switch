@@ -37,24 +37,46 @@ impl Workspace {
         column = column.child(
             div()
                 .flex()
-                .items_baseline()
+                .items_center()
                 .gap(t.len(12.0))
-                .child(
-                    div()
+                .child({
+                    let title = div()
                         .flex_1()
                         .min_w_0()
                         .font_family(face::SERIF)
                         .text_size(t.headline())
-                        .line_height(gpui::relative(1.2))
-                        .child(self.session.title.clone()),
-                )
+                        .line_height(gpui::relative(1.2));
+                    match &self.title_edit {
+                        Some((field, _)) => title
+                            .px(t.len(6.0))
+                            .mx(-t.len(6.0))
+                            .rounded(px(6.0))
+                            .border_1()
+                            .border_color(Palette::line_strong())
+                            .bg(Palette::well())
+                            .child(field.clone())
+                            .into_any_element(),
+                        None => title
+                            .id("session-title")
+                            .cursor_text()
+                            .tooltip(crate::tooltip::text("Double-click to rename"))
+                            .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| {
+                                if e.click_count() == 2 {
+                                    this.start_rename(window, cx);
+                                }
+                            }))
+                            .child(self.session.title.clone())
+                            .into_any_element(),
+                    }
+                })
                 .child(
                     div()
                         .flex_none()
                         .text_size(t.small())
                         .text_color(Palette::muted())
                         .child(folder_name(&self.session.folder).to_owned()),
-                ),
+                )
+                .child(self.session_actions(t, cx)),
         );
         if self.session.turns.is_empty() {
             column = column.child(self.first_run(t));

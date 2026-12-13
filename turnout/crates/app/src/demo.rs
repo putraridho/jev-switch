@@ -39,6 +39,10 @@ impl HistoryPort for Saved {
             row("e", "Router retries", 30 * 60, 5),
         ]
     }
+
+    fn mark(&self, _: &str, _: turnout_core::domain::session::SessionMark) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// The scene named in `TURNOUT_DEMO`, if any.
@@ -219,6 +223,7 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
                 "And check the lexer for the same bug".into(),
             ];
         }
+        "session-menu" | "rename" => ws.take(open(vec![failed_turn()]), cx),
         "failed" | "command-menu" | "command-filter" => {
             ws.take(open(vec![done_turn(), failed_turn()]), cx);
         }
@@ -442,6 +447,10 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             ws.menu = Some(Menu::Models("codex".into()));
         }
         "menu-effort" => ws.menu = Some(Menu::Effort),
+        "session-menu" => {
+            ws.session.key = Some("a".into());
+            ws.menu = Some(Menu::Session);
+        }
         "command-menu" => ws.composer.update(cx, |a, cx| a.set_text("/", cx)),
         "command-filter" => ws.composer.update(cx, |a, cx| a.set_text("/ch", cx)),
         _ => {}

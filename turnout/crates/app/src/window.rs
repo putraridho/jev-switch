@@ -71,6 +71,8 @@ pub enum Menu {
     Effort,
     /// The text size, on the welcome.
     TextSize,
+    /// The session's own actions, beside its title.
+    Session,
 }
 
 /// Below this width the details pane folds by itself.
@@ -79,7 +81,7 @@ const NARROW: f32 = 1100.0;
 /// The main window.
 pub struct Workspace {
     pub(crate) host: Box<dyn EnginePort>,
-    history: Arc<dyn HistoryPort + Send + Sync>,
+    pub(crate) history: Arc<dyn HistoryPort + Send + Sync>,
     pub(crate) session: Session,
     pub(crate) saved: Vec<SessionRow>,
     pub(crate) providers: Vec<Provider>,
@@ -100,6 +102,8 @@ pub struct Workspace {
     pub(crate) commands_hidden: bool,
     /// The highlighted command.
     pub(crate) command_at: usize,
+    /// The title while it's being renamed, and its listener.
+    pub(crate) title_edit: Option<(Entity<TextArea>, gpui::Subscription)>,
     /// The attachment open in the preview: its turn and its place among that turn's files.
     pub(crate) preview: Option<(usize, usize)>,
     /// Whether the workers panel shows its rows.
@@ -214,6 +218,7 @@ impl Workspace {
             menu: None,
             commands_hidden: false,
             command_at: 0,
+            title_edit: None,
             open_steps: HashSet::new(),
             picks: None,
             page: 0,

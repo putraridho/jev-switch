@@ -8,6 +8,7 @@ use gpui::Focusable;
 use gpui::{anchored, deferred, div, px, Anchor, ClipboardItem, Context, FontWeight, Window};
 use turnout_core::application::Command;
 use turnout_core::domain::palette::{matching, Action, Entry, Group};
+use turnout_core::domain::session::SessionMark;
 
 use crate::theme::{face, Palette, Type};
 use crate::ui::{cmd, kbd, menu_label};
@@ -73,7 +74,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if action == Action::Rename && arg.is_empty() {
-            self.composer.update(cx, |a, cx| a.set_text("/rename ", cx));
+            self.composer.update(cx, |a, cx| {
+                a.take(window, cx);
+            });
+            self.start_rename(window, cx);
             return;
         }
         self.composer.update(cx, |a, cx| {
@@ -93,32 +97,28 @@ impl Workspace {
                     _ => "How full the chat is shows once a turn finishes.".into(),
                 });
             }
-            Action::Copy => {
-                let last = self
-                    .session
-                    .turns
-                    .iter()
-                    .rev()
-                    .find(|t| !t.answer.trim().is_empty());
-                self.notice = Some(match last {
-                    Some(turn) => {
-                        cx.write_to_clipboard(ClipboardItem::new_string(turn.answer.clone()));
-                        "Copied the last answer.".into()
-                    }
-                    None => "There's no answer to copy yet.".into(),
-                });
-            }
+            Action::Copy => self.copy_last_answer(cx),
             Action::Export => self.export(cx),
-            Action::Rename => {
-                self.session.title.clone_from(&arg);
-                if self.session.key.is_some() {
-                    self.host.send(Command::Rename(arg));
-                }
-                self.reload_saved(cx);
-            }
+            Action::Rename => self.rename(arg, cx),
             Action::New => {
                 let folder = self.session.folder.clone();
                 self.open(folder, None, cx);
+            }
+            Action::Pin => {
+                if self.session.key.is_some() {
+                    self.mark_session(SessionMark::Pin(!self.pinned()), cx);
+                } else {
+                    self.notice = Some("You can pin a session after its first turn.".into());
+                }
+            }
+            Action::Archive => {
+                if self.session.key.is_none() {
+                    self.notice = Some("You can archive a session after its first turn.".into());
+                } else if self.session.busy() {
+                    self.notice = Some("Stop the running turn before you archive.".into());
+                } else {
+                    self.mark_session(SessionMark::Archive(true), cx);
+                }
             }
             Action::Model => self.menu = Some(Menu::Model),
             Action::Effort => self.menu = Some(Menu::Effort),
@@ -147,8 +147,38 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Copies the newest answer, or says there is none.
+    pub(crate) fn copy_last_answer(&mut self, cx: &mut Context<Self>) {
+        let last = self
+            .session
+            .turns
+            .iter()
+            .rev()
+            .find(|t| !t.answer.trim().is_empty());
+        self.notice = Some(match last {
+            Some(turn) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(turn.answer.clone()));
+                "Copied the last answer.".into()
+            }
+            None => "There's no answer to copy yet.".into(),
+        });
+    }
+
+    /// Renames the session, here and in the store once it's saved.
+    pub(crate) fn rename(&mut self, title: String, cx: &mut Context<Self>) {
+        let title = title.trim().to_owned();
+        if title.is_empty() || title == self.session.title {
+            return;
+        }
+        self.session.title.clone_from(&title);
+        if self.session.key.is_some() {
+            self.host.send(Command::Rename(title));
+        }
+        self.reload_saved(cx);
+    }
+
     /// Writes the chat to a Markdown file in Downloads (else home) and shows it.
-    fn export(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn export(&mut self, cx: &mut Context<Self>) {
         let home = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from);

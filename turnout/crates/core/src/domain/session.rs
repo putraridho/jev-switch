@@ -77,6 +77,15 @@ pub enum Effort {
     High,
 }
 
+/// A mark on a saved session, shared with the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionMark {
+    /// Keep it at the top of the list, or stop.
+    Pin(bool),
+    /// Take it off the list, or bring it back.
+    Archive(bool),
+}
+
 /// A row of the sessions list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRow {

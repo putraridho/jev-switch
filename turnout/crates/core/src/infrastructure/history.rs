@@ -4,7 +4,7 @@
 use jev_embed as engine;
 
 use crate::application::HistoryPort;
-use crate::domain::session::SessionRow;
+use crate::domain::session::{SessionMark, SessionRow};
 
 /// jev-code's session store.
 pub struct SavedSessions;
@@ -23,5 +23,13 @@ impl HistoryPort for SavedSessions {
                 pinned: c.pinned,
             })
             .collect()
+    }
+
+    fn mark(&self, key: &str, mark: SessionMark) -> Result<(), String> {
+        let mark = match mark {
+            SessionMark::Pin(on) => engine::Mark::Pin(on),
+            SessionMark::Archive(on) => engine::Mark::Archive(on),
+        };
+        engine::mark_chat(std::path::Path::new(key), &mark)
     }
 }

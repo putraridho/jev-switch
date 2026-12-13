@@ -14,6 +14,10 @@ pub enum Action {
     Rename,
     /// Start a new session.
     New,
+    /// Pin or unpin the session.
+    Pin,
+    /// Archive the session.
+    Archive,
     /// Open the model menu.
     Model,
     /// Open the effort menu.
@@ -88,7 +92,7 @@ const fn entry(
 }
 
 /// Every entry, grouped.
-pub const ENTRIES: [Entry; 12] = [
+pub const ENTRIES: [Entry; 14] = [
     entry(
         Action::Context,
         "context",
@@ -114,10 +118,24 @@ pub const ENTRIES: [Entry; 12] = [
         Action::Rename,
         "rename",
         "Rename this session",
-        "Type the name after it",
+        "",
         Group::Chat,
     ),
     entry(Action::New, "new", "Start a new session", "", Group::Chat),
+    entry(
+        Action::Pin,
+        "pin",
+        "Pin or unpin this session",
+        "",
+        Group::Chat,
+    ),
+    entry(
+        Action::Archive,
+        "archive",
+        "Archive this session",
+        "",
+        Group::Chat,
+    ),
     entry(Action::Model, "model", "Pin a model", "", Group::Model),
     entry(
         Action::Effort,
@@ -194,7 +212,7 @@ mod tests {
 
     #[test]
     fn filters_by_command_or_words() {
-        assert_eq!(slugs("/un"), vec!["undo"]);
+        assert_eq!(slugs("/und"), vec!["undo"]);
         assert_eq!(slugs("/changed"), vec!["diff"]);
         assert_eq!(slugs("/MOD"), vec!["model", "why"]);
     }
