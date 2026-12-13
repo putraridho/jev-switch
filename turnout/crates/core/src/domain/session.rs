@@ -1,0 +1,293 @@
+//! One session as Turnout holds it: the conversation, the messages queued behind the running
+//! turn, what the turn waits on, and the choices that steer the next turn.
+
+use super::asks::{Approval, Questions};
+use super::transcript::{Turn, TurnEnd, TurnEvent};
+
+/// How much the AI may do without asking: jev-code's modes, with the same meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// Asks before every change.
+    Ask,
+    /// Edits files, asks before commands (jev-code's default).
+    #[default]
+    Edit,
+    /// Plans only, changes nothing.
+    Plan,
+    /// Does everything without asking. Shown in amber.
+    Auto,
+}
+
+impl Mode {
+    /// Every mode, in the picker's order.
+    pub const ALL: [Mode; 4] = [Mode::Ask, Mode::Edit, Mode::Plan, Mode::Auto];
+
+    /// The mode's name in the picker.
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::Ask => "Ask",
+            Mode::Edit => "Edit",
+            Mode::Plan => "Plan",
+            Mode::Auto => "Auto",
+        }
+    }
+
+    /// One line on what it means.
+    pub fn meaning(self) -> &'static str {
+        match self {
+            Mode::Ask => "Asks before every change",
+            Mode::Edit => "Edits files, asks before commands",
+            Mode::Plan => "Plans only, changes nothing",
+            Mode::Auto => "Runs everything without asking",
+        }
+    }
+}
+
+/// Which model the next turn may use.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Pick {
+    /// jev-code routes each turn.
+    #[default]
+    Auto,
+    /// Any model of one provider.
+    Provider(String),
+    /// One model.
+    Model { provider: String, model: String },
+}
+
+impl Pick {
+    /// The picker's label.
+    pub fn label(&self) -> String {
+        match self {
+            Pick::Auto => "Auto".to_owned(),
+            Pick::Provider(p) => p.clone(),
+            Pick::Model { model, .. } => model.clone(),
+        }
+    }
+}
+
+/// How hard the model should think.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Effort {
+    /// The model's own default.
+    #[default]
+    Default,
+    Low,
+    Medium,
+    High,
+}
+
+/// A row of the sessions list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRow {
+    /// The engine's key for the session.
+    pub key: String,
+    /// Its title.
+    pub title: String,
+    /// The folder it works in.
+    pub folder: String,
+    /// When it was last saved, in ms since the epoch.
+    pub saved_ms: u64,
+    /// How many turns it has.
+    pub turns: usize,
+    /// Whether it's pinned.
+    pub pinned: bool,
+}
+
+/// What the session is doing, for its row and the title bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// Nothing running.
+    Idle,
+    /// A turn is running.
+    Working,
+    /// A turn waits on the person.
+    NeedsYou,
+    /// The last turn failed.
+    Failed,
+}
+
+/// An open session.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Session {
+    /// The engine's key, once saved.
+    pub key: Option<String>,
+    /// The folder.
+    pub folder: String,
+    /// Its title.
+    pub title: String,
+    /// The turns so far; the last may be running.
+    pub turns: Vec<Turn>,
+    /// Messages waiting for the running turn to end, sent in order.
+    pub queue: Vec<String>,
+    /// The approval the running turn waits on.
+    pub approval: Option<Approval>,
+    /// The questions the running turn waits on.
+    pub questions: Option<Questions>,
+    /// Mode for the next turn.
+    pub mode: Mode,
+    /// Model pick for the next turn.
+    pub pick: Pick,
+    /// Effort for the next turn.
+    pub effort: Effort,
+    /// Whether the next turn may orchestrate helpers.
+    pub orchestrate: bool,
+    /// Context tokens used and the window, after the last turn.
+    pub context: Option<(u64, u64)>,
+}
+
+impl Session {
+    /// A new, empty session in `folder`.
+    pub fn new(folder: impl Into<String>) -> Self {
+        Self { folder: folder.into(), title: "New session".into(), ..Self::default() }
+    }
+
+    /// The running turn.
+    pub fn running(&self) -> Option<&Turn> {
+        self.turns.last().filter(|t| t.running())
+    }
+
+    /// Whether a turn runs.
+    pub fn busy(&self) -> bool {
+        self.running().is_some()
+    }
+
+    /// What the session is doing.
+    pub fn status(&self) -> Status {
+        if self.approval.is_some() || self.questions.is_some() {
+            Status::NeedsYou
+        } else if self.busy() {
+            Status::Working
+        } else if matches!(self.turns.last().and_then(|t| t.end.as_ref()), Some(TurnEnd::Failed(_) | TurnEnd::NoRoute(_))) {
+            Status::Failed
+        } else {
+            Status::Idle
+        }
+    }
+
+    /// What to do with a message the person sends: start a turn now, or queue it behind the
+    /// running one. Empty messages do nothing.
+    pub fn submit(&mut self, text: &str, attachments: Vec<String>, now_ms: u64) -> Submitted {
+        let text = text.trim();
+        if text.is_empty() && attachments.is_empty() {
+            return Submitted::Nothing;
+        }
+        if self.busy() {
+            self.queue.push(text.to_owned());
+            return Submitted::Queued;
+        }
+        if self.turns.is_empty() && self.title == "New session" {
+            self.title = title_from(text);
+        }
+        self.turns.push(Turn::new(text, attachments, now_ms));
+        Submitted::Started(text.to_owned())
+    }
+
+    /// Takes in one event of the running turn. When it ends, the next queued message is
+    /// returned to start; the answer to a running wait is dropped with the turn.
+    pub fn apply(&mut self, event: TurnEvent, now_ms: u64) -> Option<String> {
+        if let TurnEvent::Context { used, window } = event {
+            self.context = Some((used, window));
+            return None;
+        }
+        let ended = matches!(event, TurnEvent::Ended(_));
+        let turn = self.turns.last_mut().filter(|t| t.running())?;
+        turn.apply(event, now_ms);
+        if !ended {
+            return None;
+        }
+        self.approval = None;
+        self.questions = None;
+        if self.queue.is_empty() {
+            None
+        } else {
+            let next = self.queue.remove(0);
+            self.turns.push(Turn::new(next.clone(), vec![], now_ms));
+            Some(next)
+        }
+    }
+
+    /// How full the context is, 0 to 100.
+    pub fn context_percent(&self) -> Option<u8> {
+        let (used, window) = self.context?;
+        if window == 0 {
+            return None;
+        }
+        let pct = used.saturating_mul(100) / window;
+        Some(u8::try_from(pct.min(100)).unwrap_or(100))
+    }
+}
+
+/// What [`Session::submit`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Submitted {
+    /// Nothing to send.
+    Nothing,
+    /// A turn starts with this text.
+    Started(String),
+    /// It waits behind the running turn.
+    Queued,
+}
+
+/// A title from a first message: its first line, cut at a word near 48 characters.
+pub fn title_from(text: &str) -> String {
+    let line = text.lines().next().unwrap_or_default().trim();
+    if line.chars().count() <= 48 {
+        return line.to_owned();
+    }
+    let cut: String = line.chars().take(48).collect();
+    match cut.rfind(' ') {
+        Some(i) if i > 20 => format!("{}…", cut.get(..i).unwrap_or(&cut)),
+        _ => format!("{cut}…"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_during_a_turn_queues_and_starts_when_it_ends() {
+        let mut s = Session::new("/src");
+        assert_eq!(s.submit("first", vec![], 0), Submitted::Started("first".into()));
+        assert_eq!(s.submit("second", vec![], 1), Submitted::Queued);
+        assert_eq!(s.status(), Status::Working);
+        let next = s.apply(TurnEvent::Ended(TurnEnd::Done), 2);
+        assert_eq!(next.as_deref(), Some("second"));
+        assert_eq!(s.turns.len(), 2);
+        assert!(s.queue.is_empty());
+        assert!(s.busy());
+    }
+
+    #[test]
+    fn the_first_message_names_a_new_session() {
+        let mut s = Session::new("/src");
+        s.submit("Fix the empty input error in the parser please, it crashes on blank lines", vec![], 0);
+        assert_eq!(s.title, "Fix the empty input error in the parser please,…");
+    }
+
+    #[test]
+    fn a_failed_turn_marks_the_session_failed_and_a_wait_marks_it_needs_you() {
+        let mut s = Session::new("/src");
+        s.submit("go", vec![], 0);
+        s.questions = Some(super::super::asks::Questions { id: 1, questions: vec![], shown_ms: 0 });
+        assert_eq!(s.status(), Status::NeedsYou);
+        s.apply(TurnEvent::Ended(TurnEnd::Failed("boom".into())), 1);
+        assert_eq!(s.status(), Status::Failed);
+        assert!(s.questions.is_none());
+    }
+
+    #[test]
+    fn context_fullness_is_a_percentage() {
+        let mut s = Session::new("/src");
+        s.apply(TurnEvent::Context { used: 124_000, window: 200_000 }, 0);
+        assert_eq!(s.context_percent(), Some(62));
+    }
+
+    #[test]
+    fn blank_messages_do_nothing() {
+        let mut s = Session::new("/src");
+        assert_eq!(s.submit("  \n ", vec![], 0), Submitted::Nothing);
+        assert!(s.turns.is_empty());
+    }
+}

@@ -1,0 +1,305 @@
+//! A session's conversation as Turnout shows it: each turn with what was sent, where it was
+//! routed and why, its tool steps, the answer as it streams and how it ended.
+
+/// Where the engine sent a turn.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Route {
+    /// The provider's name, as the person knows it ("Claude", "Codex").
+    pub provider: String,
+    /// The model the turn ran on.
+    pub model: String,
+    /// Why the engine picked it, in its own words.
+    pub reason: String,
+    /// Whether the turn moved away from the provider the session was on.
+    pub switched: bool,
+}
+
+/// How far a tool step got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepState {
+    /// Running now.
+    Running,
+    /// Finished well.
+    Done,
+    /// Finished with an error or a non-zero exit.
+    Failed,
+}
+
+/// One tool step of a turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    /// What the step does, as the engine names it ("Read src/lib.rs", "cargo test").
+    pub label: String,
+    /// How it went.
+    pub state: StepState,
+    /// The last lines it printed, kept short, when it failed.
+    pub output: String,
+    /// The file it edited, with lines added and removed.
+    pub edit: Option<Edit>,
+}
+
+/// A file a step changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    /// The file, relative to the folder where it can be.
+    pub path: String,
+    /// Lines added.
+    pub added: u32,
+    /// Lines removed.
+    pub removed: u32,
+}
+
+/// How a turn ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnEnd {
+    /// The model finished its answer.
+    Done,
+    /// The person stopped it.
+    Stopped,
+    /// It failed; the engine's words.
+    Failed(String),
+    /// No model could take it; the engine's words.
+    NoRoute(String),
+}
+
+/// One thing the engine reports while a turn runs, in Turnout's words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnEvent {
+    /// The engine picked where the turn runs.
+    Routed(Route),
+    /// The turn moved to another model mid-turn; the engine's note.
+    Switched(String),
+    /// A line from the engine about the turn (failover, verification).
+    Note(String),
+    /// The model is thinking.
+    Thinking,
+    /// A tool step started.
+    StepStarted(String),
+    /// The running step finished.
+    StepFinished { ok: bool, output: String },
+    /// A step changed a file.
+    Edited(Edit),
+    /// Answer text, added as it streams.
+    Text(String),
+    /// How full the context is after the turn: tokens used and the window.
+    Context { used: u64, window: u64 },
+    /// The turn ended.
+    Ended(TurnEnd),
+}
+
+/// One turn: what the person sent and everything the engine did with it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Turn {
+    /// What the person typed.
+    pub prompt: String,
+    /// Files sent with it, by name.
+    pub attachments: Vec<String>,
+    /// Where it ran.
+    pub route: Option<Route>,
+    /// Model switches during the turn, in order.
+    pub switches: Vec<String>,
+    /// The engine's notes about the turn.
+    pub notes: Vec<String>,
+    /// Whether the model is thinking right now.
+    pub thinking: bool,
+    /// Tool steps, in order.
+    pub steps: Vec<Step>,
+    /// The answer so far.
+    pub answer: String,
+    /// How it ended; `None` while it runs.
+    pub end: Option<TurnEnd>,
+    /// When the person sent it, in ms since the epoch.
+    pub asked_ms: u64,
+    /// How long it took, once it ended.
+    pub took_ms: Option<u64>,
+}
+
+/// The lines of output kept for a failed step.
+const OUTPUT_LINES: usize = 12;
+
+impl Turn {
+    /// A new turn for `prompt`, sent at `asked_ms`.
+    pub fn new(prompt: impl Into<String>, attachments: Vec<String>, asked_ms: u64) -> Self {
+        Self { prompt: prompt.into(), attachments, asked_ms, ..Self::default() }
+    }
+
+    /// Whether the turn is still running.
+    pub fn running(&self) -> bool {
+        self.end.is_none()
+    }
+
+    /// Takes in one event. Context sizes go to the session, not the turn, so they're ignored.
+    pub fn apply(&mut self, event: TurnEvent, now_ms: u64) {
+        match event {
+            TurnEvent::Routed(route) => self.route = Some(route),
+            TurnEvent::Switched(note) => self.switches.push(note),
+            TurnEvent::Note(note) => self.notes.push(note),
+            TurnEvent::Thinking => self.thinking = true,
+            TurnEvent::StepStarted(label) => {
+                self.thinking = false;
+                self.finish_running(true, String::new());
+                self.steps.push(Step { label, state: StepState::Running, output: String::new(), edit: None });
+            }
+            TurnEvent::StepFinished { ok, output } => self.finish_running(ok, output),
+            TurnEvent::Edited(edit) => self.record_edit(edit),
+            TurnEvent::Text(text) => {
+                self.thinking = false;
+                self.answer.push_str(&text);
+            }
+            TurnEvent::Context { .. } => {}
+            TurnEvent::Ended(end) => {
+                self.thinking = false;
+                let ok = !matches!(end, TurnEnd::Failed(_));
+                self.finish_running(ok, String::new());
+                self.took_ms = Some(now_ms.saturating_sub(self.asked_ms));
+                self.end = Some(end);
+            }
+        }
+    }
+
+    fn finish_running(&mut self, ok: bool, output: String) {
+        if let Some(step) = self.steps.iter_mut().rev().find(|s| s.state == StepState::Running) {
+            step.state = if ok { StepState::Done } else { StepState::Failed };
+            if !ok {
+                step.output = tail_lines(&output, OUTPUT_LINES);
+            }
+        }
+    }
+
+    fn record_edit(&mut self, edit: Edit) {
+        match self.steps.iter_mut().rev().find(|s| s.edit.is_none()) {
+            Some(step) => step.edit = Some(edit),
+            None => self.steps.push(Step { label: format!("Edit {}", edit.path), state: StepState::Done, output: String::new(), edit: Some(edit) }),
+        }
+    }
+
+    /// The files this turn changed, each once, with its lines added and removed summed.
+    pub fn files(&self) -> Vec<Edit> {
+        let mut files: Vec<Edit> = Vec::new();
+        for edit in self.steps.iter().filter_map(|s| s.edit.as_ref()) {
+            match files.iter_mut().find(|f| f.path == edit.path) {
+                Some(file) => {
+                    file.added = file.added.saturating_add(edit.added);
+                    file.removed = file.removed.saturating_add(edit.removed);
+                }
+                None => files.push(edit.clone()),
+            }
+        }
+        files
+    }
+
+    /// The steps that failed.
+    pub fn failed_steps(&self) -> usize {
+        self.steps.iter().filter(|s| s.state == StepState::Failed).count()
+    }
+}
+
+/// The last `n` lines of `text`.
+fn tail_lines(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    let start = lines.len().saturating_sub(n);
+    lines.get(start..).unwrap_or_default().join("\n")
+}
+
+/// How a turn's steps are shown: a long run folds into one line, with the latest few open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepFold {
+    /// How many steps the summary line stands for.
+    pub folded: usize,
+    /// The indices of the steps shown in full.
+    pub shown: Vec<usize>,
+}
+
+/// Steps shown in full when the list is folded.
+pub const OPEN_STEPS: usize = 3;
+
+/// Folds `steps` so 20 or 120 steps read as one line plus the latest [`OPEN_STEPS`]; a failed
+/// step always stays in view. `open` shows them all.
+pub fn fold_steps(steps: &[Step], open: bool) -> StepFold {
+    let total = steps.len();
+    if open || total <= OPEN_STEPS.saturating_add(1) {
+        return StepFold { folded: 0, shown: (0..total).collect() };
+    }
+    let cut = total.saturating_sub(OPEN_STEPS);
+    let mut shown: Vec<usize> = (0..cut).filter(|&i| steps.get(i).is_some_and(|s| s.state == StepState::Failed)).collect();
+    let folded = cut.saturating_sub(shown.len());
+    shown.extend(cut..total);
+    StepFold { folded, shown }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn turn_with_steps(n: usize) -> Turn {
+        let mut turn = Turn::new("fix it", vec![], 0);
+        for i in 0..n {
+            turn.apply(TurnEvent::StepStarted(format!("step {i}")), 1);
+        }
+        turn
+    }
+
+    #[test]
+    fn a_new_step_finishes_the_one_before_it() {
+        let turn = turn_with_steps(2);
+        assert_eq!(turn.steps.first().map(|s| s.state), Some(StepState::Done));
+        assert_eq!(turn.steps.get(1).map(|s| s.state), Some(StepState::Running));
+    }
+
+    #[test]
+    fn a_failed_step_keeps_the_end_of_its_output() {
+        let mut turn = turn_with_steps(1);
+        let output: String = (0..30).map(|i| format!("line {i}\n")).collect();
+        turn.apply(TurnEvent::StepFinished { ok: false, output }, 2);
+        let step = turn.steps.first().cloned().unwrap_or_else(|| Step { label: String::new(), state: StepState::Done, output: String::new(), edit: None });
+        assert_eq!(step.state, StepState::Failed);
+        assert_eq!(step.output.lines().count(), OUTPUT_LINES);
+        assert!(step.output.ends_with("line 29"));
+        assert_eq!(turn.failed_steps(), 1);
+    }
+
+    #[test]
+    fn an_edit_lands_on_its_step_and_files_sum_per_path() {
+        let mut turn = turn_with_steps(1);
+        turn.apply(TurnEvent::Edited(Edit { path: "a.rs".into(), added: 3, removed: 1 }), 2);
+        turn.apply(TurnEvent::Edited(Edit { path: "a.rs".into(), added: 2, removed: 0 }), 2);
+        assert_eq!(turn.files(), vec![Edit { path: "a.rs".into(), added: 5, removed: 1 }]);
+    }
+
+    #[test]
+    fn ending_records_how_long_it_took_and_stops_thinking() {
+        let mut turn = Turn::new("hi", vec![], 1_000);
+        turn.apply(TurnEvent::Thinking, 1_100);
+        turn.apply(TurnEvent::Text("Hello".into()), 1_200);
+        turn.apply(TurnEvent::Ended(TurnEnd::Done), 4_000);
+        assert!(!turn.running());
+        assert!(!turn.thinking);
+        assert_eq!(turn.took_ms, Some(3_000));
+        assert_eq!(turn.answer, "Hello");
+    }
+
+    #[test]
+    fn a_hundred_steps_fold_into_one_line_and_the_latest_three() {
+        let turn = turn_with_steps(100);
+        let fold = fold_steps(&turn.steps, false);
+        assert_eq!(fold.folded, 97);
+        assert_eq!(fold.shown, vec![97, 98, 99]);
+        assert_eq!(fold_steps(&turn.steps, true).shown.len(), 100);
+    }
+
+    #[test]
+    fn a_failed_step_stays_in_view_when_folded() {
+        let mut turn = turn_with_steps(10);
+        if let Some(step) = turn.steps.get_mut(2) {
+            step.state = StepState::Failed;
+        }
+        let fold = fold_steps(&turn.steps, false);
+        assert_eq!(fold.shown, vec![2, 7, 8, 9]);
+        assert_eq!(fold.folded, 6);
+    }
+
+    #[test]
+    fn four_steps_are_never_folded() {
+        assert_eq!(fold_steps(&turn_with_steps(4).steps, false).folded, 0);
+    }
+}
