@@ -95,7 +95,7 @@ fn build_backend(provider: ProviderId, run: Run) -> Box<dyn Backend> {
     };
     match provider {
         ProviderId::Claude => claude_code(ClaudeBackend::claude()),
-        ProviderId::Codex => Box::new(CodexBackend::codex()),
+        ProviderId::Codex => Box::new(CodexBackend::codex().with_questions(matches!(run, Run::Questioning))),
         ProviderId::Grok => Box::new(grok_backend()),
         ProviderId::Gemini => Box::new(match detect_gemini_flavor() {
             Flavor::GeminiCli => GeminiBackend::gemini_cli().with_env(gemini_env(&envfile::lookup)),
