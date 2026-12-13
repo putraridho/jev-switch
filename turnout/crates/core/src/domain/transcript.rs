@@ -104,6 +104,8 @@ pub enum TurnEvent {
     Text(String),
     /// How full the context is after the turn: tokens used and the window.
     Context { used: u64, window: u64 },
+    /// What the turn spent: tokens in and out, when the provider reported them.
+    Spent(Option<(u64, u64)>),
     /// The turn ended.
     Ended(TurnEnd),
 }
@@ -267,7 +269,7 @@ impl Turn {
                 self.thinking = false;
                 self.answer.push_str(&text);
             }
-            TurnEvent::Context { .. } => {}
+            TurnEvent::Context { .. } | TurnEvent::Spent(_) => {}
             TurnEvent::Ended(end) => {
                 self.thinking = false;
                 let ok = !matches!(end, TurnEnd::Failed(_));

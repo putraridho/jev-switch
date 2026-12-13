@@ -150,6 +150,19 @@ pub struct Session {
     pub context: Option<(u64, u64)>,
     /// The same session open in another program, and the turn running there.
     pub elsewhere: Elsewhere,
+    /// What this window's turns in the session spent.
+    pub spent: Spent,
+}
+
+/// Tokens and time this window's turns spent, as `/cost` counts them in jev-code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Spent {
+    pub turns: u32,
+    pub input: u64,
+    pub output: u64,
+    /// Turns whose provider reported no token counts.
+    pub unreported: u32,
+    pub ms: u64,
 }
 
 impl Session {
@@ -245,6 +258,18 @@ impl Session {
             self.context = Some((used, window));
             return None;
         }
+        if let TurnEvent::Spent(tokens) = event {
+            let s = &mut self.spent;
+            s.turns = s.turns.saturating_add(1);
+            match tokens {
+                Some((input, output)) => {
+                    s.input = s.input.saturating_add(input);
+                    s.output = s.output.saturating_add(output);
+                }
+                None => s.unreported = s.unreported.saturating_add(1),
+            }
+            return None;
+        }
         let ended = matches!(event, TurnEvent::Ended(_));
         let turn = self.turns.last_mut().filter(|t| t.running())?;
         turn.apply(event, now_ms);
@@ -253,6 +278,8 @@ impl Session {
         }
         self.approval = None;
         self.questions = None;
+        let took = self.turns.last().and_then(|t| t.took_ms).unwrap_or(0);
+        self.spent.ms = self.spent.ms.saturating_add(took);
         if self.queue.is_empty() {
             None
         } else {
@@ -300,6 +327,27 @@ pub fn title_from(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_turns_spend_adds_up_and_turns_without_counts_are_named() {
+        let mut s = Session::new("/src");
+        let _ = s.submit("first", vec![], 0);
+        s.apply(TurnEvent::Spent(Some((1_000, 200))), 10);
+        s.apply(TurnEvent::Ended(TurnEnd::Done), 4_000);
+        let _ = s.submit("second", vec![], 5_000);
+        s.apply(TurnEvent::Spent(None), 6_000);
+        s.apply(TurnEvent::Ended(TurnEnd::Done), 7_000);
+        assert_eq!(
+            s.spent,
+            Spent {
+                turns: 2,
+                input: 1_000,
+                output: 200,
+                unreported: 1,
+                ms: 6_000,
+            }
+        );
+    }
 
     #[test]
     fn a_message_during_a_turn_queues_and_starts_when_it_ends() {

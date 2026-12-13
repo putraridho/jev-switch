@@ -508,9 +508,23 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
                 ),
             ];
         }
-        "changes" => {
-            ws.take(open(vec![done_turn(), working_turn()]), cx);
-            ws.show_changes(cx);
+        "changes" | "cost" => {
+            let mut last = working_turn();
+            last.end = Some(TurnEnd::Done);
+            last.took_ms = Some(252_000);
+            ws.take(open(vec![done_turn(), last]), cx);
+            if scene == "changes" {
+                ws.show_changes(cx);
+            } else {
+                ws.session.context = Some((124_000, 200_000));
+                ws.session.spent = turnout_core::domain::session::Spent {
+                    turns: 2,
+                    input: 48_200,
+                    output: 6_900,
+                    unreported: 0,
+                    ms: 303_000,
+                };
+            }
         }
         "settings" | "whats-new" => {
             ws.take(open(vec![done_turn()]), cx);

@@ -2,7 +2,7 @@
 //! Open in editor per file and Undo for the last turn's edits; and the files list beside it.
 
 use gpui::{div, prelude::*, px, Context, Div, Hsla};
-use turnout_core::application::Command;
+use turnout_core::application::{Canned, Command};
 use turnout_core::domain::diff::{DiffLine, FileDiff, LineKind};
 use turnout_core::infrastructure::diff::{diffs, Diffs};
 
@@ -10,6 +10,14 @@ use crate::icon::Icon;
 use crate::theme::{face, Palette, Type};
 use crate::ui::{counts, pane_header, Button, Kind};
 use crate::window::{Centre, Workspace};
+
+/// "Commit 2 files".
+fn commit_label(n: usize) -> String {
+    match n {
+        1 => "Commit 1 file".into(),
+        n => format!("Commit {n} files"),
+    }
+}
 
 /// Lines shown per file before "Show N more lines".
 const FIRST_LINES: usize = 40;
@@ -90,6 +98,31 @@ impl Workspace {
                             this.host.send(Command::Undo);
                         }
                         cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("pr", "Open PR")
+                    .icon(Icon::Branch)
+                    .kind(Kind::Secondary)
+                    .disabled(busy)
+                    .render(t)
+                    .tooltip(crate::tooltip::text(
+                        "The agent commits on a branch and opens a pull request with gh",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.ask_canned(Canned::PullRequest, cx);
+                    })),
+            )
+            .child(
+                Button::new("commit", commit_label(files.len()))
+                    .kind(Kind::Primary)
+                    .disabled(busy || files.is_empty())
+                    .render(t)
+                    .tooltip(crate::tooltip::text(
+                        "The agent commits in this repo's message style, without pushing",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.ask_canned(Canned::Commit, cx);
                     })),
             );
         let mut body = div()

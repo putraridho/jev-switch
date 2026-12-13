@@ -5,6 +5,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 ## Unreleased
 
 - **Codex, Antigravity and DeepSeek can ask you questions too.** Their questions show on the same card as Claude's, in the full-screen UI and in Turnout. Codex uses its own question tool; Antigravity and the DeepSeek harness get an `ask_user` tool that jev-code serves itself. Where nobody can answer, they still get no question tool.
+- **Turnout can commit, open a pull request and compact the chat.** The Changes view has Commit and Open PR buttons, and the side panel has Compact and the tokens and time the session used. Each asks the AI with the same words as jev-code's `/commit`, `/pr` and `/compact`, which now live in `jev-turn` so both programs share them.
 - **Turnout's session list follows sessions started elsewhere.** A session started or saved in jev-code appears in Turnout's list within about a second, without reopening the window.
 - **Turnout and jev-code keep the same mode, model, effort and helpers setting.** A change in Turnout is jev-code's choice the next time it starts, and a change in jev-code shows in Turnout's message box within a second.
 - **Turnout shows what a turn in the terminal is asking.** When the session's turn runs in jev-code, its approvals and questions also appear in Turnout. Answer in either place; the first answer counts and the other card goes away.

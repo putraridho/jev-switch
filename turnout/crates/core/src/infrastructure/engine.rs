@@ -15,7 +15,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{oneshot, Mutex};
 
-use crate::application::{Command, EnginePort, PlanRow, Provider, Steer, Update};
+use crate::application::{Canned, Command, EnginePort, PlanRow, Provider, Steer, Update};
 use crate::domain::asks::{Approval, ApprovalAnswer, Choice, Question, Questions, Reply};
 use crate::domain::elsewhere::{Elsewhere, Place, RunningThere};
 use crate::domain::transcript::{Edit, Route, Step, StepState, Switch, Turn, TurnEnd, TurnEvent};
@@ -66,6 +66,7 @@ impl EngineHost {
             waits: Arc::default(),
             cancel: None,
             questions,
+            carry: Arc::default(),
         };
         runtime.spawn(watch_elsewhere(
             host.engine.clone(),
@@ -103,6 +104,8 @@ struct Host {
     waits: Shared<Waits>,
     cancel: Option<engine::Cancel>,
     questions: bool,
+    /// A `/compact` summary, sent ahead of the next message.
+    carry: Shared<Option<String>>,
 }
 
 impl Host {
@@ -119,7 +122,12 @@ impl Host {
                     text,
                     attachments,
                     steer,
-                } => self.send(text, attachments, steer),
+                } => self.send(text, None, attachments, steer),
+                Command::Canned { ask, steer } => {
+                    let prompt = self.canned(ask).await;
+                    self.send(ask.label().to_owned(), Some(prompt), Vec::new(), steer);
+                }
+                Command::Compact => self.compact(),
                 Command::Stop => {
                     if let Some(cancel) = &self.cancel {
                         cancel.cancel();
@@ -202,12 +210,81 @@ impl Host {
         *self.engine.lock().await = Some(eng);
     }
 
-    fn send(&mut self, text: String, attachments: Vec<String>, steer: Steer) {
+    /// The `/commit` or `/pr` prompt for the open folder.
+    async fn canned(&self, ask: Canned) -> String {
+        let guard = self.engine.lock().await;
+        match ask {
+            Canned::Commit => engine::canned::commit_prompt(None),
+            Canned::PullRequest => {
+                let branch = guard
+                    .as_ref()
+                    .and_then(|e| engine::canned::current_branch(e.dir()));
+                let task = guard
+                    .as_ref()
+                    .and_then(|e| engine::saved_turns(e).into_iter().find(|t| !t.note))
+                    .map(|t| t.prompt);
+                engine::canned::pr_prompt(None, branch.as_deref(), task.as_deref())
+            }
+        }
+    }
+
+    /// `/compact`: a read-only turn summarises the session; when a summary comes back, the
+    /// engine starts a fresh session and the summary goes ahead of the next message.
+    fn compact(&mut self) {
+        let cancel = engine::Cancel::new();
+        self.cancel = Some(cancel.clone());
+        let (slot, updates, waits, carry) = (
+            self.engine.clone(),
+            self.updates.clone(),
+            self.waits.clone(),
+            self.carry.clone(),
+        );
+        tokio::spawn(async move {
+            let mut guard = slot.lock().await;
+            let Some(eng) = guard.as_mut() else { return };
+            let turns = engine::saved_turns(eng).iter().filter(|t| !t.note).count();
+            let prompt = engine::canned::compact_prompt(None, &eng.sessions);
+            let mut ui = TurnoutUi {
+                updates: updates.clone(),
+                waits,
+                answering: false,
+                steps: None,
+            };
+            let report = {
+                let context = eng.summary_context();
+                context
+                    .engine
+                    .run_cancellable(&prompt, &mut ui, &cancel)
+                    .await
+            };
+            let _ = updates.send(Update::Turn(TurnEvent::Spent(spent(&report))));
+            let summary = report.text.trim();
+            if report.status != engine::TurnStatus::Answered || summary.is_empty() {
+                let _ = updates.send(Update::Turn(TurnEvent::Ended(TurnEnd::Failed(
+                    "No summary came back, so the session is as it was.".into(),
+                ))));
+                return;
+            }
+            eng.new_session();
+            *lock(&carry) = Some(engine::canned::compact_note(summary));
+            let _ = updates.send(Update::Turn(TurnEvent::Ended(TurnEnd::Done)));
+            let _ = updates.send(Update::Compacted { turns });
+        });
+    }
+
+    fn send(
+        &mut self,
+        text: String,
+        prompt: Option<String>,
+        attachments: Vec<String>,
+        steer: Steer,
+    ) {
         let cancel = engine::Cancel::new();
         self.cancel = Some(cancel.clone());
         let slot = self.engine.clone();
         let updates = self.updates.clone();
         let waits = self.waits.clone();
+        let carry = self.carry.clone();
         tokio::spawn(async move {
             let mut guard = slot.lock().await;
             let Some(eng) = guard.as_mut() else {
@@ -272,7 +349,11 @@ impl Host {
                 .filter(|p| is_image(p))
                 .collect();
             eng.attach_images(images);
-            let prompt = with_files(&text, &attachments);
+            let prompt = prompt.unwrap_or_else(|| with_files(&text, &attachments));
+            let prompt = match lock(&carry).take() {
+                Some(note) => format!("{note}\n\n---\n\n{prompt}"),
+                None => prompt,
+            };
             let mut ui = TurnoutUi {
                 updates: updates.clone(),
                 waits,
@@ -292,6 +373,7 @@ impl Host {
                     }));
                 }
             }
+            let _ = updates.send(Update::Turn(TurnEvent::Spent(spent(&report))));
             watching.store(false, std::sync::atomic::Ordering::Relaxed);
             if let Some((state, project, conversation, since)) = team {
                 let workers = crate::infrastructure::team::read(
@@ -600,6 +682,15 @@ fn with_files(text: &str, attachments: &[String]) -> String {
     }
     let list: Vec<String> = files.iter().map(|f| format!("- {f}")).collect();
     format!("{text}\n\nAttached files:\n{}", list.join("\n"))
+}
+
+/// The tokens a turn spent, when its provider reported them.
+fn spent(report: &engine::TurnReport) -> Option<(u64, u64)> {
+    report
+        .usage
+        .as_ref()
+        .filter(|u| u.measurement == engine::Measurement::Reported)
+        .map(|u| (u.input_tokens, u.output_tokens))
 }
 
 fn end_of(report: &engine::TurnReport) -> TurnEnd {

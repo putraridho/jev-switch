@@ -19,8 +19,12 @@ The first release.
 - **Everything a turn does, readable.** What you sent, where it was routed and why, each tool
   step with lines added and removed, failed steps, the answer as it streams and how the turn
   ended. Review changes file by file and undo the last turn's edits.
-- **Plans and context in the side panel.** Each plan's use and reset time, how full the chat
-  is. Panels fold away, and a narrow window folds the panel into one line.
+- **Commit and open a pull request from the Changes view.** The AI does the git work with the
+  same instructions as jev-code's /commit and /pr: it commits in the repository's own style,
+  never pushes a commit on its own, and opens the pull request with gh when gh is signed in.
+- **Plans, context and cost in the side panel.** Each plan's use and reset time, how full the
+  chat is with a Compact button, and the tokens and time this window's turns used. Panels fold
+  away, and a narrow window folds the panel into one line.
 - **Attachments.** Add files and pictures, preview them, and see them on the message you sent.
 - **Mouse first, standard keys.** Enter sends, Shift-Enter adds a line, Esc stops, Cmd-N (Ctrl-N)
   starts a session, Cmd-, (Ctrl-,) opens settings. Text size is a setting, with Cmd-+ and Cmd--.

@@ -1,12 +1,12 @@
-//! The command menu: "/" in the composer, or ⌘K. Each entry is something Turnout does itself;
-//! nothing is sent to the AI as text.
+//! The command menu: "/" in the composer, or ⌘K. Most entries Turnout does itself; Compact,
+//! Commit and Pull request run a turn.
 
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
 use gpui::Focusable;
 use gpui::{anchored, deferred, div, px, Anchor, ClipboardItem, Context, FontWeight, Window};
-use turnout_core::application::Command;
+use turnout_core::application::{Canned, Command};
 use turnout_core::domain::palette::{matching, Action, Entry, Group};
 use turnout_core::domain::session::SessionMark;
 
@@ -97,6 +97,10 @@ impl Workspace {
                     _ => "How full the chat is shows once a turn finishes.".into(),
                 });
             }
+            Action::Compact => self.compact(cx),
+            Action::Cost => self.notice = Some(spent_line(&self.session.spent)),
+            Action::Commit => self.ask_canned(Canned::Commit, cx),
+            Action::PullRequest => self.ask_canned(Canned::PullRequest, cx),
             Action::Copy => self.copy_last_answer(cx),
             Action::Export => self.export(cx),
             Action::Rename => self.rename(arg, cx),
@@ -345,7 +349,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_1()
-                    .child("Runs in Turnout. Nothing is sent to the AI."),
+                    .child("Compact, commit and pull request ask the AI. The rest runs here."),
             )
             .child("Also opens with")
             .child(kbd(cmd(), t))
@@ -381,7 +385,29 @@ impl Workspace {
 }
 
 /// "124k", "1.2M".
-fn tokens(n: u64) -> String {
+/// What this window's turns spent, as `/cost` says it.
+pub(crate) fn spent_line(s: &turnout_core::domain::session::Spent) -> String {
+    if s.turns == 0 {
+        return "Nothing spent yet in this window.".into();
+    }
+    let turns = if s.turns == 1 {
+        "1 turn".into()
+    } else {
+        format!("{} turns", s.turns)
+    };
+    let mut line = format!(
+        "{turns}: {} tokens in, {} out, {}.",
+        tokens(s.input),
+        tokens(s.output),
+        crate::conversation::clock(s.ms)
+    );
+    if s.unreported > 0 {
+        line.push_str(&format!(" {} reported no token counts.", s.unreported));
+    }
+    line
+}
+
+pub(crate) fn tokens(n: u64) -> String {
     match n {
         0..=999 => n.to_string(),
         1_000..=999_999 => format!("{}k", n / 1_000),

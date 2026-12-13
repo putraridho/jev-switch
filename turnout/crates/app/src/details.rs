@@ -4,10 +4,11 @@
 use gpui::{div, prelude::*, px, Context, Div, FontWeight};
 use turnout_core::infrastructure::engine::{now_ms, provider_name};
 
+use crate::commands::tokens;
 use crate::conversation::clock;
 use crate::icon::{self, Icon};
 use crate::theme::{Palette, Type};
-use crate::ui::{pane_header, usage_bar};
+use crate::ui::{pane_header, usage_bar, Button, Kind};
 use crate::window::Workspace;
 
 fn section(title: &str, t: Type) -> Div {
@@ -47,6 +48,15 @@ fn fact(label: &str, value: String, t: Type) -> Div {
         )
 }
 
+/// "3 turns".
+fn turns(n: u32) -> String {
+    if n == 1 {
+        "1 turn".into()
+    } else {
+        format!("{n} turns")
+    }
+}
+
 /// "resets in 3h" for a time in ms since the epoch.
 pub fn resets(at_ms: u64, now: u64) -> String {
     let mins = at_ms.saturating_sub(now) / 60_000;
@@ -59,7 +69,7 @@ pub fn resets(at_ms: u64, now: u64) -> String {
 }
 
 impl Workspace {
-    pub(crate) fn details_pane(&self, t: Type, _cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn details_pane(&self, t: Type, cx: &mut Context<Self>) -> impl IntoElement {
         let now = now_ms();
         let mut pane = div()
             .id("details")
@@ -160,8 +170,44 @@ impl Workspace {
                         format!("{}k of {}k tokens", used / 1000, window / 1000),
                         t,
                     ))
-                    .child(usage_bar(pct, t)),
+                    .child(usage_bar(pct, t))
+                    .child(
+                        div().flex().child(
+                        Button::new("compact", "Compact")
+                            .icon(Icon::Layers)
+                            .kind(Kind::Secondary)
+                            .disabled(self.session.busy())
+                            .render(t)
+                            .tooltip(crate::tooltip::text(
+                                "Summarizes the chat; your next message starts fresh from the summary",
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| this.compact(cx))),
+                        ),
+                    ),
             );
+        }
+
+        let spent = self.session.spent;
+        if spent.turns > 0 {
+            let mut s = section("Cost", t)
+                .child(fact(
+                    "Tokens",
+                    format!("{} in · {} out", tokens(spent.input), tokens(spent.output)),
+                    t,
+                ))
+                .child(fact(
+                    "Time",
+                    format!("{} over {}", clock(spent.ms), turns(spent.turns)),
+                    t,
+                ));
+            if spent.unreported > 0 {
+                s = s.child(fact(
+                    "Missing",
+                    format!("{} reported no counts", turns(spent.unreported)),
+                    t,
+                ));
+            }
+            pane = pane.child(s);
         }
 
         let ready: Vec<_> = self.providers.iter().filter(|p| !p.ready).collect();

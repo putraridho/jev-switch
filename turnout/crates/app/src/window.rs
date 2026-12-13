@@ -12,7 +12,7 @@ use gpui::{
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 use turnout_core::application::{
-    Command, EnginePort, HistoryPort, PlanRow, Provider, Steer, Update,
+    Canned, Command, EnginePort, HistoryPort, PlanRow, Provider, Steer, Update,
 };
 use turnout_core::domain::asks::{click_counts, ApprovalAnswer, Picks};
 use turnout_core::domain::session::{Session, SessionRow, Submitted};
@@ -367,6 +367,16 @@ impl Workspace {
             Update::Models(m) => self.models = m,
             Update::Undone(line) => self.notice = Some(line),
             Update::Problem(line) => self.notice = Some(line),
+            Update::Compacted { turns } => {
+                let summary = self.session.turns.pop();
+                self.session.turns = summary.into_iter().collect();
+                self.session.key = None;
+                self.session.context = None;
+                let noun = if turns == 1 { "turn" } else { "turns" };
+                self.notice = Some(format!(
+                    "Compacted {turns} {noun}. Your next message starts a fresh session from this summary."
+                ));
+            }
             Update::Workers(w) => self.session.workers = w,
             Update::Elsewhere(now) => {
                 if let Some(next) = self.session.elsewhere_now(now, now_ms()) {
@@ -408,6 +418,47 @@ impl Workspace {
     /// Keep the mode, model, effort and helpers for the next session here and in jev-code.
     pub(crate) fn keep_steer(&self) {
         self.host.send(Command::Keep(self.steer()));
+    }
+
+    /// Asks the agent to commit or open a pull request, with jev-code's own prompts.
+    pub(crate) fn ask_canned(&mut self, ask: Canned, cx: &mut Context<Self>) {
+        self.run_canned(
+            ask.label(),
+            Command::Canned {
+                ask,
+                steer: self.steer(),
+            },
+            cx,
+        );
+    }
+
+    /// Summarises the session so the next message starts fresh from the summary.
+    pub(crate) fn compact(&mut self, cx: &mut Context<Self>) {
+        if self.session.turns.is_empty() {
+            self.notice = Some("Nothing to compact yet.".into());
+            return;
+        }
+        self.run_canned("Compact the chat", Command::Compact, cx);
+    }
+
+    fn run_canned(&mut self, label: &str, command: Command, cx: &mut Context<Self>) {
+        if self.session.busy() {
+            self.notice = Some("Wait for the running turn to finish first.".into());
+            return;
+        }
+        self.session
+            .turns
+            .push(turnout_core::domain::transcript::Turn::new(
+                label,
+                vec![],
+                now_ms(),
+            ));
+        self.host.send(command);
+        self.start_tick(cx);
+        self.centre = Centre::Conversation;
+        self.notice = None;
+        self.scroll.scroll_to_bottom();
+        cx.notify();
     }
 
     /// Sends the last turn's message again.

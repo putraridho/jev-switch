@@ -15,6 +15,23 @@ pub struct Steer {
     pub orchestrate: bool,
 }
 
+/// Git work the agent does with jev-code's own `/commit` and `/pr` prompts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Canned {
+    Commit,
+    PullRequest,
+}
+
+impl Canned {
+    /// What the turn shows as the person's message.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Commit => "Commit the changes",
+            Self::PullRequest => "Open a pull request",
+        }
+    }
+}
+
 /// Something the window asks the engine to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -31,6 +48,10 @@ pub enum Command {
         attachments: Vec<String>,
         steer: Steer,
     },
+    /// Run a turn that does git work.
+    Canned { ask: Canned, steer: Steer },
+    /// Summarise the session; the next message starts a fresh one from the summary.
+    Compact,
     /// Stop the running turn.
     Stop,
     /// Answer the approval the turn waits on.
@@ -101,6 +122,8 @@ pub enum Update {
     Undone(String),
     /// Something went wrong outside a turn.
     Problem(String),
+    /// The session was summarised: the next message starts a fresh one from the summary.
+    Compacted { turns: usize },
     /// The workers the turn's planner started, as they are now.
     Workers(Vec<crate::domain::team::Worker>),
     /// Where else the session is open now, and what runs there.

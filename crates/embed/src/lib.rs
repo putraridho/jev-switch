@@ -48,6 +48,13 @@ pub use jev_backend::infrastructure::ask_mcp::serve_if_asked as serve_question_t
 
 /// The choices jev-code keeps between sessions (mode, model pin, effort, orchestration), in
 /// the same files, so a choice made in the terminal or in the app is the other's default.
+/// The prompts behind `/commit`, `/pr` and `/compact`, so Turnout's buttons ask the same.
+pub mod canned {
+    pub use jev_turn::infrastructure::canned::{commit_prompt, compact_note, compact_prompt, current_branch, pr_prompt};
+}
+
+pub use jev_shared::Measurement;
+
 pub mod prefs {
     pub use jev_approval::application::mode_store::save as save_mode_with;
     pub use jev_shared::infrastructure::system_host::SystemHost;

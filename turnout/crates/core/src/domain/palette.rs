@@ -1,11 +1,16 @@
 //! The command menu: what the composer's "/" and ⌘K offer. Each entry is something Turnout
-//! does itself; none is sent to the AI as text.
+//! does itself, except Compact, Commit and Pull request, which run a turn with jev-code's own
+//! prompts for `/compact`, `/commit` and `/pr`.
 
 /// What a command does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// Summarise the chat and go on from the summary.
+    Compact,
     /// Say how full the chat is.
     Context,
+    /// Say what this session's turns spent.
+    Cost,
     /// Copy the last answer.
     Copy,
     /// Save the chat as a Markdown file.
@@ -30,6 +35,10 @@ pub enum Action {
     Diff,
     /// Undo the last turn's edits.
     Undo,
+    /// Have the agent commit the changes.
+    Commit,
+    /// Have the agent open a pull request.
+    PullRequest,
     /// Open settings.
     Settings,
 }
@@ -92,11 +101,25 @@ const fn entry(
 }
 
 /// Every entry, grouped.
-pub const ENTRIES: [Entry; 14] = [
+pub const ENTRIES: [Entry; 18] = [
+    entry(
+        Action::Compact,
+        "compact",
+        "Compact the chat",
+        "Summarize older turns to make room",
+        Group::Chat,
+    ),
     entry(
         Action::Context,
         "context",
         "How full the chat is",
+        "",
+        Group::Chat,
+    ),
+    entry(
+        Action::Cost,
+        "cost",
+        "Tokens and time used",
         "",
         Group::Chat,
     ),
@@ -163,6 +186,20 @@ pub const ENTRIES: [Entry; 14] = [
         Action::Undo,
         "undo",
         "Undo the last turn",
+        "",
+        Group::Changes,
+    ),
+    entry(
+        Action::Commit,
+        "commit",
+        "Commit the changes",
+        "In this repo's message style",
+        Group::Changes,
+    ),
+    entry(
+        Action::PullRequest,
+        "pr",
+        "Open a pull request",
         "",
         Group::Changes,
     ),
