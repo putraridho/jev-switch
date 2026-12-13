@@ -75,7 +75,7 @@ impl Stamps {
 }
 
 /// Everything the live adapter hands the screen, built off the UI thread and shared.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Snapshot {
     /// The open session.
     pub transcript: Arc<Transcript>,

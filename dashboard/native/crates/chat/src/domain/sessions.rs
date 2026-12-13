@@ -690,6 +690,38 @@ pub const NO_FOLDERS: &str = "No folders inside.";
 /// The button that takes the folder.
 pub const USE_FOLDER: &str = "Use folder";
 
+/// What choosing a folder does to the open conversation, which the picker says before it does it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum FolderEffect {
+    /// Nothing has been said yet: the session simply works in the folder.
+    #[default]
+    Switch,
+    /// The conversation so far is left behind and a new one starts in the folder.
+    StartsNew,
+    /// The session's own folder is gone: the conversation carries on in the folder.
+    CarriesOn,
+}
+
+impl FolderEffect {
+    /// The picker's button.
+    pub fn button(self) -> &'static str {
+        match self {
+            Self::Switch => USE_FOLDER,
+            Self::StartsNew => "Start new chat here",
+            Self::CarriesOn => "Carry on here",
+        }
+    }
+
+    /// The words under the folder list.
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::Switch => FOLDER_NOTE,
+            Self::StartsNew => "This starts a new conversation. Agents can only touch files inside this folder.",
+            Self::CarriesOn => "The conversation carries on in this folder, which agents can touch.",
+        }
+    }
+}
+
 /// The working-folder picker: the folder asked for (typed, or reached through a row), the
 /// last folder that listed and its folders, and which request is current. A folder that
 /// fails to list leaves the last good listing in place under the error, so the person can

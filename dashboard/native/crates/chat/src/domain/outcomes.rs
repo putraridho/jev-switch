@@ -61,6 +61,8 @@ pub enum Act {
     TryNow,
     /// Open the provider's setup.
     SetUp(ProviderKey),
+    /// Open the working-folder picker.
+    ChooseFolder,
     /// Open the Usage page.
     OpenUsage,
 }
@@ -297,7 +299,7 @@ pub fn sends(act: Act, ask: &str) -> Option<String> {
     match act {
         Act::Retry | Act::RetryOn(_) => Some(ask.to_owned()),
         Act::Continue => Some(CONTINUE.to_owned()),
-        Act::CopyDetails | Act::UndoEdits | Act::SendAtReset | Act::TryNow | Act::SetUp(_) | Act::OpenUsage => None,
+        Act::CopyDetails | Act::UndoEdits | Act::SendAtReset | Act::TryNow | Act::SetUp(_) | Act::OpenUsage | Act::ChooseFolder => None,
     }
 }
 
@@ -438,7 +440,7 @@ pub enum SendError {
 }
 
 /// Why a message to a session whose folder is gone can't go, and what to do.
-pub const FOLDER_GONE: &str = "This session's folder was moved or deleted. Choose another folder with Change under Working in, and the conversation carries on there.";
+pub const FOLDER_GONE: &str = "This session's folder was moved or deleted. Choose another folder and the conversation carries on there.";
 
 /// The alert above the box: "Couldn't send. An attachment changed or moved. Your message is
 /// still here."
@@ -456,7 +458,10 @@ pub fn send_error(error: SendError) -> Banner {
         tone: Tone::Fail,
         text: format!("Couldn't send. {why} Your message is still here."),
         // Sending again would fail the same way until another folder is chosen.
-        action: (error != SendError::FolderGone).then(|| Action::new("Retry", Act::Retry, Emphasis::Main)),
+        action: Some(match error {
+            SendError::FolderGone => Action::new("Choose folder", Act::ChooseFolder, Emphasis::Main),
+            _ => Action::new("Retry", Act::Retry, Emphasis::Main),
+        }),
     }
 }
 
@@ -737,10 +742,10 @@ mod tests {
     }
 
     #[test]
-    fn a_gone_folder_says_how_to_go_on_and_offers_no_retry() {
+    fn a_gone_folder_offers_the_picker_not_a_retry() {
         let banner = send_error(SendError::FolderGone);
         assert_eq!(banner.text, format!("Couldn't send. {FOLDER_GONE} Your message is still here."));
-        assert!(banner.text.contains("Change") && banner.action.is_none(), "sending again would fail the same way");
+        assert_eq!(banner.action.as_ref().map(|a| a.act), Some(Act::ChooseFolder), "sending again would fail the same way");
     }
 
     #[test]

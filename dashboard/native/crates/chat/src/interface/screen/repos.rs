@@ -108,12 +108,27 @@ impl ChatScreen {
         cx.notify();
     }
 
-    /// The system's folder picker, then the folder joins the session.
+    /// The system's folder picker, then the folder joins the session. A picker that fails to
+    /// open, or answers with no folder on disk, says so instead of doing nothing.
     fn add_repository(&mut self, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(SharedString::from("Add to this session")) });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else { return };
-            let Some(folder) = paths.into_iter().next() else { return };
+            let folder = match picked.await {
+                Ok(Ok(Some(paths))) => match paths.into_iter().next() {
+                    Some(folder) => folder,
+                    None => {
+                        let _ = this.update(cx, |screen, cx| screen.fail("The folder picker didn't give back a folder on this computer.", cx));
+                        return;
+                    }
+                },
+                // Cancelled.
+                Ok(Ok(None)) => return,
+                Ok(Err(error)) => {
+                    let _ = this.update(cx, |screen, cx| screen.fail(format!("Couldn't open the folder picker: {error}"), cx));
+                    return;
+                }
+                Err(_) => return,
+            };
             let _ = this.update(cx, |screen, cx| {
                 let done = screen.ports.repos.add(folder);
                 screen.repos_work(done, cx);

@@ -7,7 +7,7 @@
 //! its box under a 40 px fade at the right edge. Below 520 it stacks to cards: the first cell
 //! as the card's title (14/600), then each other column's header (muted) and value.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
@@ -79,8 +79,6 @@ pub struct TableModel {
     rows: Rc<[Rc<[Paragraph]>]>,
     /// The columns' content widths and the body cell size they were measured at.
     natural: RefCell<Option<(f32, Rc<[f32]>)>>,
-    /// The grid's width at the last layout, which decides the fade.
-    width: Rc<Cell<f32>>,
 }
 
 impl TableModel {
@@ -92,7 +90,6 @@ impl TableModel {
             head: cells(&table.head),
             rows: table.rows.iter().map(|row| cells(row)).collect(),
             natural: RefCell::new(None),
-            width: Rc::new(Cell::new(f32::INFINITY)),
         }
     }
 
@@ -180,23 +177,21 @@ fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffl
                 c.children(cells.get(column).map(|p| p.styled(t.ink, weight, !head, t)))
             }))
     };
-    // Whether the table scrolls is known at layout: the box's width from the last frame
-    // decides the fade, and a change of width draws again.
-    let width = Rc::clone(&model.width);
-    let measure = canvas(
-        move |bounds, window, _| {
-            let w = waffle::unzoomed(f32::from(bounds.size.width));
-            if (w - width.get()).abs() > 0.5 {
-                width.set(w);
-                window.refresh();
+    // The fade is decided where the box's width is known, as it paints: no frame drawn with
+    // last frame's width, so a table that fits never shows it, even for a frame.
+    let fade = linear_gradient(90.0, linear_color_stop(t.paper.opacity(0.0), 0.0), linear_color_stop(t.paper, 1.0));
+    let edge = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            if scrolls(total, waffle::unzoomed(f32::from(bounds.size.width))) {
+                let fade_width = px(FADE).min(bounds.size.width);
+                let at = gpui::Bounds::new(gpui::point(bounds.right() - fade_width, bounds.top()), gpui::size(fade_width, bounds.size.height));
+                window.paint_quad(gpui::fill(at, fade));
             }
         },
-        |_, _, _, _| {},
     )
     .absolute()
     .size_full();
-    let scrolls = total > model.width.get() - 2.0 + 0.5;
-    let fade = linear_gradient(90.0, linear_color_stop(t.paper.opacity(0.0), 0.0), linear_color_stop(t.paper, 1.0));
     div()
         .relative()
         .border_w(1.0)
@@ -204,7 +199,6 @@ fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffl
         .rounded(px(6.0))
         .overflow_hidden()
         .bg(t.paper)
-        .child(measure)
         .child(
             div().id(id).overflow_x_scroll().child(
                 div()
@@ -216,7 +210,12 @@ fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffl
                     .children(model.rows.iter().map(|cells| row(cells, false))),
             ),
         )
-        .when(scrolls, |d| d.child(div().absolute().top_0().bottom_0().right_0().w(px(FADE)).bg(fade)))
+        .child(edge)
+}
+
+/// Whether content `total` px wide scrolls in a box whose inside is `inside` px wide.
+fn scrolls(total: f32, inside: f32) -> bool {
+    total > inside + 0.5
 }
 
 /// The cards: one per row, a 1 px rule box r 6, padded 8 × 12, 2 between lines, 8 between
@@ -281,5 +280,12 @@ mod tests {
         let (widths, scrolls) = column_widths(&natural, 558.0);
         assert!(scrolls);
         assert_eq!(widths, natural);
+    }
+
+    #[test]
+    fn the_fade_shows_only_when_the_content_is_wider_than_the_inside_of_the_box() {
+        assert!(!scrolls(600.0, 600.0), "a table that just fits has no fade");
+        assert!(!scrolls(601.4, 601.0), "half a pixel of rounding is not scrolling");
+        assert!(scrolls(602.0, 600.0));
     }
 }

@@ -25,6 +25,7 @@ pub mod motion;
 pub mod notch;
 pub mod presence;
 pub mod seg;
+pub mod select;
 pub mod sheet;
 pub mod split;
 pub mod switch;

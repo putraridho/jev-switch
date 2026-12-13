@@ -52,6 +52,7 @@ use crate::domain::attachment::{Bytes, Incoming, Limits, Source};
 use crate::domain::composer::Activity;
 use crate::domain::permission::Waiting;
 use crate::domain::pick::Pin;
+use crate::domain::sessions::FolderEffect;
 use crate::domain::follow::Unseen;
 use crate::domain::outcomes::{self, queue_title, Banner, NoRoute};
 use crate::domain::thoughts::Unfolded;
@@ -820,10 +821,21 @@ impl ChatScreen {
         let compact = f32::from(waffle::viewport(window).width) < 520.0;
         let chrome = if compact { FolderChrome::Sheet { top: 56.0 } } else { FolderChrome::Popover { top: 140.0, right: 24.0 } };
         let (path, lister, home, mode) = (self.ports.folder.path(), self.ports.folder.lister(), self.ports.folder.home(), self.mode);
+        // Say what choosing does before it does it: a folder that is gone lets the conversation
+        // carry on; otherwise a conversation already begun is left behind for a new one.
+        let effect = if !path.is_dir() {
+            FolderEffect::CarriesOn
+        } else if self.transcript.turns().is_empty() {
+            FolderEffect::Switch
+        } else {
+            FolderEffect::StartsNew
+        };
         let picker = cx.new(|cx| FolderPickerView::new(path, lister, home, chrome, mode, window, cx));
+        picker.update(cx, |picker, cx| picker.set_effect(effect, cx));
         cx.subscribe_in(&picker, window, |screen: &mut Self, _, event: &FolderEvent, window, cx| {
             if let FolderEvent::Use(path) = event {
                 screen.ports.folder.change(path.clone());
+                screen.send_error = None;
                 // The samples change at once; the live service tells through the feed.
                 screen.refresh(cx);
             }
@@ -1420,10 +1432,20 @@ impl ChatScreen {
         self.arrivals.borrow_mut().note(&model, earlier.is_none(), cx.reduce_motion(), std::time::Instant::now());
         let model = Rc::new(model);
         let rows: Rc<[Row]> = model.rows_with(marks).into();
-        match earlier.map(|built| conversation::changed_rows(&built.rows, &rows, &kept)) {
-            // Only the rows that moved are measured again; the list keeps its place (held to
-            // the bottom while it follows the end).
-            Some((range, count)) => self.list.splice(range, count),
+        match earlier.map(|built| conversation::list_patch(&built.rows, &rows, &kept)) {
+            // Rows whose identity stayed at the same place are remeasured in place so scrolling
+            // inside a long reply keeps its offset; only structural changes splice.
+            Some(patch) => {
+                if !patch.remeasure_head.is_empty() {
+                    self.list.remeasure_items(patch.remeasure_head);
+                }
+                if !patch.splice.0.is_empty() || patch.splice.1 > 0 {
+                    self.list.splice(patch.splice.0, patch.splice.1);
+                }
+                if !patch.remeasure_tail.is_empty() {
+                    self.list.remeasure_items(patch.remeasure_tail);
+                }
+            }
             None => {
                 // Every row may have changed: the list measures them again, still held to the
                 // bottom while it follows the end, and where the reader left it when they scrolled up.
@@ -1657,7 +1679,13 @@ impl ChatScreen {
             notices::banner("limit-banner", banner, t).id("chat-limit").cursor_pointer().on_click(cx.listener(|screen, _, _, cx| screen.show(Some(Overlay::Usage), cx)))
         });
         let send_error = self.send_error.as_ref().map(|banner| {
-            notices::banner("send-error", banner, t).id("chat-send-error").cursor_pointer().on_click(cx.listener(|screen, _, window, cx| screen.retry_send(window, cx)))
+            notices::banner("send-error", banner, t).id("chat-send-error").cursor_pointer().on_click(cx.listener(|screen, _, window, cx| {
+                if screen.send_error.as_ref().and_then(|b| b.action.as_ref()).is_some_and(|a| a.act == outcomes::Act::ChooseFolder) {
+                    screen.open_folder(window, cx);
+                } else {
+                    screen.retry_send(window, cx);
+                }
+            }))
         });
         let gone = self.ports.worktree.gone().map(|text| notices::banner("worktree-gone", &Banner { mark: "■", tone: outcomes::Tone::Quiet, text, action: None }, t));
         let error = self.wt.error.of(self.transcript.head().id).map(|banner| notices::banner("worktree-error", banner, t));

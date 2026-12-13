@@ -23,6 +23,7 @@ use gpui::{
 use waffle::zoom::Borders;
 use waffle::px;
 use waffle::button::{button, Look};
+use waffle::select::{Scope, SelKey, Selectable};
 use waffle::{face, root_font, Waffle};
 
 use super::table::{self, TableModel};
@@ -134,9 +135,25 @@ impl Paragraph {
     /// The text drawn at `size` on `line` px lines: as [`Paragraph::styled`] when it runs
     /// left to right, else wrapped and right-aligned by [`RtlText`], since GPUI's own wrapping
     /// measures right-to-left runs backwards.
-    pub fn element(&self, color: Hsla, weight: FontWeight, size: f32, line: f32, t: &Waffle) -> AnyElement {
+    ///
+    /// With a `key`, left-to-right text can be selected with the mouse and copied.
+    pub fn element(&self, key: Option<SelKey>, color: Hsla, weight: FontWeight, size: f32, line: f32, t: &Waffle) -> AnyElement {
         if self.rtl {
             RtlText { text: self.text.clone(), runs: self.runs(color, weight, false, t), size: px(size), line: px(line) }.into_any_element()
+        } else if let Some(key) = key {
+            let text = Selectable::new(key, self.text.clone(), self.styled(color, weight, false, t), highlight(t));
+            if self.links.is_empty() {
+                text.into_any_element()
+            } else {
+                let ranges = self.links.iter().map(|link| link.range.clone()).collect();
+                let links = Rc::clone(&self.links);
+                text.links(ranges, Rc::new(move |at, _, cx| {
+                    if let Some(link) = links.get(at) {
+                        open_link(&link.href, cx);
+                    }
+                }))
+                .into_any_element()
+            }
         } else if self.links.is_empty() {
             self.styled(color, weight, false, t).into_any_element()
         } else {
@@ -151,6 +168,11 @@ impl Paragraph {
                 .into_any_element()
         }
     }
+}
+
+/// The mark behind selected text.
+pub fn highlight(t: &Waffle) -> Hsla {
+    t.ink.opacity(0.16)
 }
 
 /// The font of body text at `weight`: DM Sans, the marks face and the system's faces after
@@ -302,17 +324,17 @@ fn prose(sizes: RichSizes, rtl: bool) -> Div {
     div().text_size(px(sizes.body)).line_height(px(sizes.line)).when(rtl, |d| d.text_right())
 }
 
-fn paragraph(p: &Paragraph, sizes: RichSizes, t: &Waffle) -> Div {
-    prose(sizes, p.rtl).child(p.element(t.ink, FontWeight::NORMAL, sizes.body, sizes.line, t))
+fn paragraph(p: &Paragraph, key: Option<SelKey>, sizes: RichSizes, t: &Waffle) -> Div {
+    prose(sizes, p.rtl).child(p.element(key, t.ink, FontWeight::NORMAL, sizes.body, sizes.line, t))
 }
 
-fn heading(level: u8, p: &Paragraph, sizes: RichSizes, t: &Waffle) -> Div {
+fn heading(level: u8, p: &Paragraph, key: Option<SelKey>, sizes: RichSizes, t: &Waffle) -> Div {
     div()
         .mt(px(4.0))
         .text_size(px(sizes.heading(level)))
         .line_height(px(24.0))
         .when(p.rtl, |d| d.text_right())
-        .child(p.element(t.ink, FontWeight::BOLD, sizes.heading(level), 24.0, t))
+        .child(p.element(key, t.ink, FontWeight::BOLD, sizes.heading(level), 24.0, t))
 }
 
 /// The space between a bold label and its list, and between that list's items (the long
@@ -321,9 +343,9 @@ const LABELLED_GAP: f32 = 4.0;
 
 /// A list: numbered and bulleted items `gap` apart (tasks 2), each nested level 22 in; the marker
 /// in an 18 px column, a task's box in added (done) or faint.
-fn list(items: &[ItemModel], gap: f32, sizes: RichSizes, t: &Waffle) -> Div {
+fn list(items: &[ItemModel], keys: Option<(Scope, usize)>, gap: f32, sizes: RichSizes, t: &Waffle) -> Div {
     let tasks = items.iter().all(|item| item.task.is_some());
-    div().flex().flex_col().gap(px(if tasks { 2.0 } else { gap })).children(items.iter().map(|item| {
+    div().flex().flex_col().gap(px(if tasks { 2.0 } else { gap })).children(items.iter().enumerate().map(|(n, item)| {
         let mark = match item.task {
             Some(done) => div().flex_none().w(px(TASK_BOX)).text_color(if done { t.added } else { t.faint }).child(if done { "☑" } else { "☐" }),
             None => div().flex_none().w(px(18.0)).font_weight(FontWeight::BOLD).child(item.marker.clone()),
@@ -341,12 +363,12 @@ fn list(items: &[ItemModel], gap: f32, sizes: RichSizes, t: &Waffle) -> Div {
                 }
             })
             .child(mark)
-            .child(paragraph(&item.text, sizes, t).flex_1().min_w_0())
+            .child(paragraph(&item.text, keys.map(|(scope, block)| scope.key(block, n)), sizes, t).flex_1().min_w_0())
     }))
 }
 
 /// A block quote: a 2 px rule at its start, 12 in, its paragraphs muted.
-fn quote(paragraphs: &[Paragraph], sizes: RichSizes, t: &Waffle) -> Div {
+fn quote(paragraphs: &[Paragraph], keys: Option<(Scope, usize)>, sizes: RichSizes, t: &Waffle) -> Div {
     let rtl = paragraphs.first().is_some_and(Paragraph::rtl);
     div()
         .flex()
@@ -354,7 +376,7 @@ fn quote(paragraphs: &[Paragraph], sizes: RichSizes, t: &Waffle) -> Div {
         .gap(px(sizes.gap))
         .border_color(t.rule)
         .map(|d| if rtl { d.border_r_w(2.0).pr(px(12.0)) } else { d.border_l_w(2.0).pl(px(12.0)) })
-        .children(paragraphs.iter().map(|p| prose(sizes, p.rtl).child(p.element(t.muted, FontWeight::NORMAL, sizes.body, sizes.line, t))))
+        .children(paragraphs.iter().enumerate().map(|(n, p)| prose(sizes, p.rtl).child(p.element(keys.map(|(scope, block)| scope.key(block, n)), t.muted, FontWeight::NORMAL, sizes.body, sizes.line, t))))
 }
 
 /// A code block: the chip header (language, Copy), then the lines, which scroll sideways.
@@ -390,7 +412,13 @@ fn code(id: BlockId<'_>, model: &CodeModel, sizes: RichSizes, t: &Waffle) -> Div
         .text_size(px(sizes.code()))
         .line_height(px(20.0))
         .text_color(t.ink)
-        .child(div().flex().flex_col().children(model.lines.iter().map(|line| div().h(px(20.0)).whitespace_nowrap().child(line.clone()))));
+        .child(div().flex().flex_col().children(model.lines.iter().enumerate().map(|(n, line)| {
+            let row = div().h(px(20.0)).whitespace_nowrap();
+            match id.scope {
+                Some(scope) => row.child(Selectable::new(scope.key(id.index, n), line.clone(), StyledText::new(line.clone()), highlight(t))),
+                None => row.child(line.clone()),
+            }
+        })));
     div()
         .flex()
         .flex_col()
@@ -553,6 +581,8 @@ pub struct BlockId<'a> {
     pub reply: &'a SharedString,
     /// The block's index in the reply.
     pub index: usize,
+    /// Where the reply reads among the selectable text, when its text can be selected.
+    pub scope: Option<Scope>,
 }
 
 impl BlockId<'_> {
@@ -564,11 +594,13 @@ impl BlockId<'_> {
 
 /// One block drawn.
 pub fn block(id: BlockId<'_>, model: &BlockModel, sizes: RichSizes, window: &Window, t: &Waffle) -> AnyElement {
+    let keys = id.scope.map(|scope| (scope, id.index));
+    let key = id.scope.map(|scope| scope.key(id.index, 0));
     match model {
-        BlockModel::Paragraph(p) => paragraph(p, sizes, t).into_any_element(),
-        BlockModel::Heading(level, p) => heading(*level, p, sizes, t).into_any_element(),
-        BlockModel::List(items) => list(items, sizes.gap, sizes, t).into_any_element(),
-        BlockModel::Quote(paragraphs) => quote(paragraphs, sizes, t).into_any_element(),
+        BlockModel::Paragraph(p) => paragraph(p, key, sizes, t).into_any_element(),
+        BlockModel::Heading(level, p) => heading(*level, p, key, sizes, t).into_any_element(),
+        BlockModel::List(items) => list(items, keys, sizes.gap, sizes, t).into_any_element(),
+        BlockModel::Quote(paragraphs) => quote(paragraphs, keys, sizes, t).into_any_element(),
         BlockModel::Code(c) => code(id, c, sizes, t).into_any_element(),
         BlockModel::Table(model) => table::table(id.element(), model, sizes, window, t).into_any_element(),
         BlockModel::Rule => rule(t).into_any_element(),
@@ -579,6 +611,7 @@ pub fn block(id: BlockId<'_>, model: &BlockModel, sizes: RichSizes, window: &Win
 /// the reply (unique among the replies on screen).
 pub fn blocks<'a>(
     reply: &'a SharedString,
+    scope: Option<Scope>,
     model: &'a RichModel,
     sizes: RichSizes,
     window: &'a Window,
@@ -591,16 +624,21 @@ pub fn blocks<'a>(
         if let (BlockModel::Paragraph(label), Some((_, BlockModel::List(items)))) = (b, at.peek()) {
             if label.is_label() {
                 at.next();
-                return Some(labelled(label, items, sizes, t).into_any_element());
+                return Some(labelled(label, items, scope.map(|scope| (scope, index)), sizes, t).into_any_element());
             }
         }
-        Some(block(BlockId { reply, index }, b, sizes, window, t))
+        Some(block(BlockId { reply, index, scope }, b, sizes, window, t))
     })
 }
 
 /// A bold label and its list, [`LABELLED_GAP`] apart.
-fn labelled(label: &Paragraph, items: &[ItemModel], sizes: RichSizes, t: &Waffle) -> Div {
-    div().flex().flex_col().gap(px(LABELLED_GAP)).child(paragraph(label, sizes, t)).child(list(items, LABELLED_GAP, sizes, t))
+fn labelled(label: &Paragraph, items: &[ItemModel], keys: Option<(Scope, usize)>, sizes: RichSizes, t: &Waffle) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(LABELLED_GAP))
+        .child(paragraph(label, keys.map(|(scope, block)| scope.key(block, 0)), sizes, t))
+        .child(list(items, keys.map(|(scope, block)| (scope, block + 1)), LABELLED_GAP, sizes, t))
 }
 
 /// A Markdown file in the preview's reading column: Waffle type at 15/24, serif headings (40,
@@ -619,7 +657,7 @@ pub fn reading(reading: &SharedString, model: &RichModel, window: &Window, t: &W
             .font_family(face::SERIF)
             .text_size(px(size))
             .line_height(px(line))
-            .child(p.element(t.ink, FontWeight::NORMAL, size, line, t))
+            .child(p.element(None, t.ink, FontWeight::NORMAL, size, line, t))
     };
     let bullets = |items: &[ItemModel]| {
         div().flex().flex_col().gap(px(14.0)).children(items.iter().map(|item| {
@@ -635,20 +673,20 @@ pub fn reading(reading: &SharedString, model: &RichModel, window: &Window, t: &W
                 .text_size(px(sizes.body))
                 .line_height(px(sizes.line))
                 .child(div().flex_none().text_color(t.faint).child(mark))
-                .child(div().flex_1().min_w_0().child(item.text.element(t.ink, FontWeight::NORMAL, sizes.body, sizes.line, t)))
+                .child(div().flex_1().min_w_0().child(item.text.element(None, t.ink, FontWeight::NORMAL, sizes.body, sizes.line, t)))
         }))
     };
     div().flex().flex_col().gap(px(sizes.gap)).children(model.blocks.iter().enumerate().map(|(index, b)| match b {
         BlockModel::Heading(level, p) => serif(*level, p).into_any_element(),
-        BlockModel::Paragraph(p) => paragraph(p, sizes, t).into_any_element(),
+        BlockModel::Paragraph(p) => paragraph(p, None, sizes, t).into_any_element(),
         BlockModel::List(items) => bullets(items).into_any_element(),
-        other => block(BlockId { reply: reading, index }, other, sizes, window, t),
+        other => block(BlockId { reply: reading, index, scope: None }, other, sizes, window, t),
     }))
 }
 
 /// A reply's blocks in a column, `sizes.gap` apart.
-pub fn column(reply: &SharedString, model: &RichModel, sizes: RichSizes, window: &Window, t: &Waffle) -> Div {
-    div().flex().flex_col().gap(px(sizes.gap)).children(blocks(reply, model, sizes, window, t))
+pub fn column(reply: &SharedString, scope: Option<Scope>, model: &RichModel, sizes: RichSizes, window: &Window, t: &Waffle) -> Div {
+    div().flex().flex_col().gap(px(sizes.gap)).children(blocks(reply, scope, model, sizes, window, t))
 }
 
 #[cfg(test)]

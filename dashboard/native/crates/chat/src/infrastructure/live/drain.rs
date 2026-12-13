@@ -115,6 +115,19 @@ impl Coalescer {
     }
 }
 
+/// Publishes `next` only when the open session's snapshot actually changed, so a background
+/// chat ticking in another session does not wake the open conversation's screen.
+fn publish_snapshot(tx: &watch::Sender<Arc<Snapshot>>, next: Snapshot) -> bool {
+    tx.send_if_modified(|current| {
+        if **current == next {
+            false
+        } else {
+            *current = Arc::new(next);
+            true
+        }
+    })
+}
+
 /// Starts following `service` on `runtime`. `home` writes folders as `~`.
 pub fn start(runtime: &tokio::runtime::Handle, service: ChatServiceHandle, home: Option<String>, local: Arc<dyn LocalTime>) -> Feeds {
     let mut stamps = Stamps::default();
@@ -142,7 +155,7 @@ pub fn start(runtime: &tokio::runtime::Handle, service: ChatServiceHandle, home:
             let state = service.state();
             let now = Instant::now();
             stamps.observe(&state, clock::clock_time(clock::now(&*local)), &|ms| saved(&*local, ms), now);
-            snapshot_tx.send_replace(Arc::new(map::snapshot(&state, &stamps, now, home.as_deref())));
+            publish_snapshot(&snapshot_tx, map::snapshot(&state, &stamps, now, home.as_deref()));
             let fresh = ListKey::of(&state);
             if fresh != key {
                 key = fresh;
@@ -199,5 +212,22 @@ mod tests {
             tx.send(note()).expect("a listener");
         }
         assert!(coalescer.next(false, TICK, FRAME).await);
+    }
+
+    #[test]
+    fn an_unchanged_snapshot_does_not_notify_the_feed() {
+        let state = jev_chat_core::ipc::ChatSessionState::fresh("/home/r/src/jev-switch".into(), Vec::new(), Default::default());
+        let stamps = Stamps::default();
+        let now = Instant::now();
+        let first = map::snapshot(&state, &stamps, now, Some("/home/r"));
+        let (tx, rx) = watch::channel(Arc::new(first.clone()));
+        assert!(!publish_snapshot(&tx, first), "equal snapshot is not published");
+        assert!(!rx.has_changed().unwrap_or(true), "feed watcher stays idle");
+
+        let mut changed = state;
+        changed.busy = true;
+        let second = map::snapshot(&changed, &stamps, now, Some("/home/r"));
+        assert!(publish_snapshot(&tx, second), "changed snapshot is published");
+        assert!(rx.has_changed().unwrap_or(false), "feed watcher wakes when open chat changes");
     }
 }

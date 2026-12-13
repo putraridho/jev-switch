@@ -2,7 +2,22 @@
 
 ## Unreleased
 
+## 1.1.0
+
+A side panel and the Usage dashboard, text selection in Chat, clearer folder changes, steadier scrolling.
+
+### Added
+
 - **A side panel replaces the header, and Usage is a dashboard.** The pages, each provider's fullest window and Settings now sit in a panel on the left; it folds to a strip of icons (`Ctrl+Alt+\`, `Cmd+Alt+\` on a Mac) and opens as a drawer on a narrow window. Usage opens on the window closest to its limit, what resets today and when the weekly windows reset, then every plan's windows on one row.
+- **Select and copy text in Chat's conversation.** Drag across your messages and the replies to mark text, from one paragraph into the next, double-click a word, or triple-click a paragraph; ⌘C (Ctrl C on Linux and Windows) copies it. Lists, quotes and code blocks select too; tables and right-to-left paragraphs don't yet. A click anywhere clears the selection, and links still open with a plain click.
+
+### Fixed
+
+- **Changing Chat's folder says what it does to the conversation.** Change under Working in quietly started a new conversation; the folder picker now says so ("Start new chat here") once a conversation has begun, and "Carry on here" when the session's own folder is gone.
+- **A session whose folder is gone has a way out.** The "Couldn't send" notice now has a Choose folder button that opens the folder picker; choosing a folder clears the notice and keeps your message.
+- **+ Add a repository says when the folder picker fails.** A picker that couldn't open, or gave back no folder on this computer, did nothing at all; Chat now says what went wrong.
+- **Scrolling inside a long reply in Chat stays where you left it.** When another session was running in the background or a long reply was still streaming, refreshing the conversation replaced the turn's rows in place and jumped your scroll back to that turn's message. Unchanged sessions no longer wake the open conversation on background ticks, and streaming or reworded rows now remeasure in place so your scroll position stays put.
+- **Tables in replies no longer twitch while Chat sits idle.** A table that fit its column flashed the right-edge fade on and off about once a second, because the fade was decided from the previous frame's width and every refresh started it over. The fade is now decided as the table paints, so it shows only on a table that really scrolls sideways.
 - **The preview pane's browser starts on a slow machine.** When the browser took its DevTools connection but answered late, as it can on Windows while still starting, the preview pane gave up at once. It now asks again for up to 10 seconds.
 
 ## 1.0.7

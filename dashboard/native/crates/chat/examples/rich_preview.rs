@@ -66,7 +66,7 @@ impl Render for Preview {
             .font(waffle::root_font())
             .text_size(px(16.0))
             .p(px(8.0))
-            .child(div().w(px(self.width)).child(column(&id, &self.model, self.sizes, window, &t)))
+            .child(div().w(px(self.width)).child(column(&id, None, &self.model, self.sizes, window, &t)))
     }
 }
 

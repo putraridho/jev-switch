@@ -196,6 +196,8 @@ pub fn start(cx: &mut App, services: Services, mode: Option<Mode>, opening: Open
     // Every key: the commands from the keymap (and `keymap.json`), and the fixed ones.
     let singles = tray.feed.settings().shortcuts;
     crate::keymap::start(cx, singles, jev_usage_io::wiring::app_dir());
+    // ⌘C (Ctrl C) copies text selected with the mouse in the conversation.
+    waffle::select::install(cx);
     // ⌘Q and the menu bar's Quit: a running turn is asked about first.
     cx.on_action(|_: &crate::keymap::Quit, cx| {
         request_quit(cx);

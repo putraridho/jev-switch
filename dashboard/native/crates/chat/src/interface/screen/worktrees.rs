@@ -130,7 +130,7 @@ impl ChatScreen {
             Act::CopyDetails => cx.write_to_clipboard(ClipboardItem::new_string(words.to_owned())),
             Act::UndoEdits => self.undo_edits(cx),
             Act::SetUp(_) => cx.emit(super::models::OpenSetup),
-            Act::Retry | Act::Continue | Act::SendAtReset | Act::TryNow | Act::OpenUsage => {}
+            Act::Retry | Act::Continue | Act::SendAtReset | Act::TryNow | Act::OpenUsage | Act::ChooseFolder => {}
         }
         cx.notify();
     }

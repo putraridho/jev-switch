@@ -23,6 +23,7 @@ use super::notices;
 use super::reroute::{self, NoteModel, OnOffer};
 use super::rewinding::{self, Marks, OnTurn};
 use super::rich::{self, RichModel, RichSizes};
+use waffle::select::{Scope, Selectable};
 use crate::domain::rich::{direction_of, Direction, Document};
 use crate::domain::layout::{ChatLayout, GUTTER};
 use crate::domain::media::Item;
@@ -326,16 +327,28 @@ impl ConversationModel {
     ) -> (Self, Vec<bool>) {
         let newest = transcript.turns().len().saturating_sub(1);
         let folder = media_row::working_folder(&transcript.head().folder);
-        // The newest turn (in either) is always worded again: the no-route card stands only there.
         let worded_for = (narrow, h24, ready.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>());
-        let keepable = before.filter(|(earlier, model)| earlier.head() == transcript.head() && model.worded_as(narrow, h24, ready)).map(|(earlier, model)| (earlier.turns(), earlier.turns().len().saturating_sub(1), model));
+        let keepable = before.filter(|(earlier, model)| earlier.head() == transcript.head() && model.worded_as(narrow, h24, ready));
         let mut kept = Vec::with_capacity(transcript.turns().len());
         let turns = transcript
             .turns()
             .iter()
             .enumerate()
             .map(|(n, turn)| {
-                let same = keepable.and_then(|(turns, last, model)| (n != newest && n != last && turns.get(n) == Some(turn)).then(|| model.turns.get(n)).flatten());
+                // Only the newest turn may hold the no-route card, so keep an unchanged turn when
+                // its attachments and no-route card also match.
+                let expected_card = (n == newest)
+                    .then_some(no_route)
+                    .flatten()
+                    .filter(|_| turn.reply.as_ref().is_some_and(|r| matches!(r.state, ReplyState::Done(Outcome::NoRoute { .. }))));
+                let same = keepable.and_then(|(earlier, model)| {
+                    if earlier.turns().get(n) != Some(turn) || earlier.files(turn.id) != transcript.files(turn.id) {
+                        return None;
+                    }
+                    let old = model.turns.get(n)?;
+                    let old_card = old.reply.as_ref().and_then(|r| r.card.as_ref());
+                    (old_card == expected_card).then_some(old)
+                });
                 kept.push(same.is_some());
                 match same {
                     Some(model) => model.clone(),
@@ -430,6 +443,35 @@ pub fn changed_rows(before: &[Row], after: &[Row], kept: &[bool]) -> (std::ops::
     let room = before.len().min(after.len()) - head;
     let tail = before.iter().rev().zip(after.iter().rev()).take(room).take_while(|(a, b)| same(a, b)).count();
     (head..before.len() - tail, after.len() - head - tail)
+}
+
+/// How `ListState` updates from `before` to `after` without blowing away the scroll position
+/// inside rows whose identity did not change (for example, a long reply streaming while the
+/// reader is scrolled up inside it).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ListPatch {
+    /// Existing rows at unchanged indices (before `splice`) to remeasure in place.
+    pub remeasure_head: std::ops::Range<usize>,
+    /// Structural replacement range in `before`, and how many rows from `after` replace it.
+    pub splice: (std::ops::Range<usize>, usize),
+    /// Existing rows shifted to their new indices (after `splice`) to remeasure in place.
+    pub remeasure_tail: std::ops::Range<usize>,
+}
+
+/// Plans the minimal `remeasure_items` and `splice` calls for [`changed_rows`].
+pub fn list_patch(before: &[Row], after: &[Row], kept: &[bool]) -> ListPatch {
+    let (range, count) = changed_rows(before, after, kept);
+    let (head, before_end, after_end) = (range.start, range.end, range.start + count);
+    let same_head = before[head..before_end].iter().zip(&after[head..after_end]).take_while(|(a, b)| a == b).count();
+    let mid_start = head + same_head;
+    let same_tail = before[mid_start..before_end].iter().rev().zip(after[mid_start..after_end].iter().rev()).take_while(|(a, b)| a == b).count();
+    let splice_end = before_end - same_tail;
+    let splice_count = after_end - same_tail - mid_start;
+    ListPatch {
+        remeasure_head: head..mid_start,
+        splice: (mid_start..splice_end, splice_count),
+        remeasure_tail: (after_end - same_tail)..after_end,
+    }
 }
 
 /// A file a message carried, as its chip or picture under the message: named as the tray named
@@ -552,6 +594,19 @@ fn tone_color(tone: Tone, t: &Waffle) -> Hsla {
     }
 }
 
+/// The conversation's pane among the selectable text.
+const PANE: u32 = 1;
+
+/// Where a turn's message reads among the selectable text: before its reply.
+fn ask_scope(turn: TurnId) -> Scope {
+    Scope { pane: PANE, order: turn.0.saturating_mul(2) }
+}
+
+/// Where a turn's reply reads among the selectable text.
+fn reply_scope(turn: TurnId) -> Scope {
+    Scope { pane: PANE, order: turn.0.saturating_mul(2).saturating_add(1) }
+}
+
 /// Body text at the layout's size.
 fn body(layout: &ChatLayout) -> Div {
     div().text_size(px(layout.body)).line_height(px(layout.line))
@@ -566,8 +621,8 @@ fn you(turn: &TurnModel, view: &View, layout: &ChatLayout, window: &Window, t: &
         div().flex_1().min_w_0().flex().flex_col().children(sent)
     } else {
         let prompt = match &turn.ask_rtl {
-            Some(rich) => rich::column(&SharedString::from(format!("ask-{}", turn.id.0)), rich, RichSizes::of(layout), window, t).flex_1().min_w_0(),
-            None => body(layout).flex_1().min_w_0().child(turn.ask.styled(t.ink, t)),
+            Some(rich) => rich::column(&SharedString::from(format!("ask-{}", turn.id.0)), Some(ask_scope(turn.id)), rich, RichSizes::of(layout), window, t).flex_1().min_w_0(),
+            None => body(layout).flex_1().min_w_0().child(Selectable::new(ask_scope(turn.id).key(0, 0), turn.ask.text().clone(), turn.ask.styled(t.ink, t), rich::highlight(t))),
         };
         if sent.is_some() {
             div().flex_1().min_w_0().flex().flex_col().gap(px(12.0)).child(prompt).children(sent)
@@ -728,7 +783,7 @@ fn reply(turn: &TurnModel, reply: &ReplyModel, view: &View, layout: &ChatLayout,
     }
     let content = div().flex().flex_col()
         .child(div().flex().flex_col().gap(px(2.0)).children(reply.steps.iter().enumerate().map(|(n, step)| view.rising(Part::Step(turn.id, n), step_row(step, turn.id, view, layout, t)))))
-        .children(rich::blocks(&SharedString::from(format!("reply-{}", turn.id.0)), &reply.body, RichSizes::of(layout), window, t))
+        .children(rich::blocks(&SharedString::from(format!("reply-{}", turn.id.0)), Some(reply_scope(turn.id)), &reply.body, RichSizes::of(layout), window, t))
         .children(media_row::replies_media(&reply.media, media_width(layout), &view.media, &SharedString::from(format!("media-{}", turn.id.0)), t).map(|m| m.mt(px(14.0))))
         .children(closing(turn, reply, view, t).map(|line| view.rising(Part::Closing(turn.id), line)))
         .children(reply.offer.as_ref().map(|offer| reroute::offer(offer, &view.on_offer, t)))
@@ -993,5 +1048,41 @@ mod tests {
         assert_eq!(changed_rows(&rows, &rows, &[false, false]), (0..5, 5));
         // Nothing moved.
         assert_eq!(changed_rows(&rows[..4], &rows[..4], &[true, true]), (4..4, 0));
+    }
+
+    #[test]
+    fn unchanged_newest_turn_is_kept_when_transcript_is_equal() {
+        let session = transcript(ChatScenario::Turns);
+        let built = ConversationModel::build(&session, false, false, &[], None);
+        let same = Transcript::with_turns(session.head().clone(), session.turns().to_vec());
+        let (_, kept) = ConversationModel::rebuild(Some((&session, &built)), &same, false, false, &[], None);
+        assert!(kept.iter().all(|k| *k), "every unchanged turn including the newest is kept");
+    }
+
+    #[test]
+    fn list_patch_remeasures_streaming_rows_in_place_without_splicing_them() {
+        use Row::{Ask, Cut, Reply, Thinking};
+        let rows = [Ask(0), Reply(0), Ask(1), Reply(1), Thinking];
+        // Streaming inside Reply(1): remeasure Ask(1)..=Thinking in place, no splice.
+        assert_eq!(
+            list_patch(&rows, &rows, &[true, false]),
+            ListPatch { remeasure_head: 2..5, splice: (5..5, 0), remeasure_tail: 5..5 }
+        );
+        // Turn finishes and Thinking disappears: remeasure Ask(1), Reply(1) in place, splice only Thinking.
+        assert_eq!(
+            list_patch(&rows, &rows[..4], &[true, false]),
+            ListPatch { remeasure_head: 2..4, splice: (4..5, 0), remeasure_tail: 4..4 }
+        );
+        // Cut removed before an unkept turn: splice Cut out, then remeasure shifted Ask(1), Reply(1).
+        let cut = [Ask(0), Reply(0), Cut(1), Ask(1), Reply(1)];
+        assert_eq!(
+            list_patch(&cut, &rows[..4], &[true, false]),
+            ListPatch { remeasure_head: 2..2, splice: (2..3, 0), remeasure_tail: 2..4 }
+        );
+        // Nothing changed: no remeasure and no splice.
+        assert_eq!(
+            list_patch(&rows[..4], &rows[..4], &[true, true]),
+            ListPatch { remeasure_head: 4..4, splice: (4..4, 0), remeasure_tail: 4..4 }
+        );
     }
 }

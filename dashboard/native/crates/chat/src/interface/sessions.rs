@@ -27,8 +27,8 @@ use waffle::{Caps, Mode, Waffle};
 
 use crate::domain::sessions::{
     expand_tilde, hold_order, parse_tag, tilde, Activity, Day, FolderLister, FolderPicker, Group, ListView, Query, RowAction, Session, TagError,
-    SessionId, SessionList, Ticket, CLEAR_SEARCH, FOLDER_NOTE, FOLDER_TITLE, NO_FOLDERS, NO_MATCH, SEARCH_PLACEHOLDER,
-    UP_ONE, USE_FOLDER,
+    SessionId, SessionList, Ticket, CLEAR_SEARCH, FolderEffect, FOLDER_TITLE, NO_FOLDERS, NO_MATCH, SEARCH_PLACEHOLDER,
+    UP_ONE,
 };
 
 /// The line height the design's rows inherit where they set none (the canvas page's 1.5).
@@ -975,6 +975,7 @@ pub struct FolderPickerView {
     selected: Option<usize>,
     use_when_listed: bool,
     listing: Option<Task<()>>,
+    effect: FolderEffect,
 }
 
 impl EventEmitter<FolderEvent> for FolderPickerView {}
@@ -1000,10 +1001,18 @@ impl FolderPickerView {
         let field = cx.new(|cx| TextField::new("", mode, cx));
         cx.subscribe_in(&field, window, Self::on_field).detach();
         let (picker, ticket) = FolderPicker::new(path);
-        let mut view = Self { picker, lister, home, chrome, mode, field, names: Vec::new(), selected: None, use_when_listed: false, listing: None };
+        let mut view = Self { picker, lister, home, chrome, mode, field, names: Vec::new(), selected: None, use_when_listed: false, listing: None, effect: FolderEffect::default() };
         view.show_path(window, cx);
         view.request(ticket, cx);
         view
+    }
+
+    /// Says what choosing a folder does to the conversation, on the button and under the list.
+    pub fn set_effect(&mut self, effect: FolderEffect, cx: &mut Context<Self>) {
+        if self.effect != effect {
+            self.effect = effect;
+            cx.notify();
+        }
     }
 
     /// Whether it is the sheet (compact), which covers the window.
@@ -1184,7 +1193,7 @@ impl FolderPickerView {
                     .child(field),
             )
             .child(
-                button("folder-use", USE_FOLDER, None, Look::Primary, t)
+                button("folder-use", self.effect.button(), None, Look::Primary, t)
                     .font_weight(FontWeight::MEDIUM)
                     .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.use_folder(cx))),
             )
@@ -1281,7 +1290,7 @@ impl FolderPickerView {
                     .pl(px(16.0))
                     .border_t_w(1.0)
                     .border_color(t.rule)
-                    .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(t.muted).child(FOLDER_NOTE))
+                    .child(div().text_size(px(12.0)).line_height(px(16.0)).text_color(t.muted).child(self.effect.note()))
                     .child(text_button("folder-close", "Close", t).font_weight(FontWeight::MEDIUM).on_click(emit(FolderEvent::Close, cx))),
             )
     }
@@ -1327,7 +1336,7 @@ impl FolderPickerView {
                     .text_size(px(12.0))
                     .line_height(px(16.0))
                     .text_color(t.muted)
-                    .child(FOLDER_NOTE),
+                    .child(self.effect.note()),
             );
         div().id("folder-scrim").absolute().inset_0().bg(t.scrim).on_click(emit(FolderEvent::Close, cx)).child(sheet)
     }
