@@ -15,7 +15,7 @@ use tokio::sync::{oneshot, Mutex};
 use crate::application::{Command, EnginePort, PlanRow, Provider, Steer, Update};
 use crate::domain::asks::{Approval, ApprovalAnswer, Choice, Question, Questions, Reply};
 use crate::domain::session::{Effort, Mode, Pick};
-use crate::domain::transcript::{Edit, Route, Step, StepState, Turn, TurnEnd, TurnEvent};
+use crate::domain::transcript::{Edit, Route, Step, StepState, Switch, Turn, TurnEnd, TurnEvent};
 
 /// Milliseconds since the epoch.
 pub fn now_ms() -> u64 {
@@ -453,6 +453,42 @@ fn saved_turn(t: engine::SavedTurn) -> Turn {
     }
 }
 
+/// A failure as a row label and as what the provider did.
+fn failure_words(kind: &engine::ErrorKind) -> (&'static str, &'static str) {
+    use engine::ErrorKind as K;
+    match kind {
+        K::Quota { .. } => ("Usage limit", "hit its usage limit"),
+        K::ModelQuota { .. } => ("Model limit", "hit the model's usage limit"),
+        K::NotEntitled => ("Not on your plan", "isn't on your plan for this model"),
+        K::Auth => ("Signed out", "needs you to sign in again"),
+        K::OutOfCredit => ("Out of credit", "ran out of credit"),
+        K::Empty => ("Empty answer", "gave an empty answer"),
+        K::Stalled => ("No reply", "stopped replying"),
+        K::UnusableHere => ("Won't run here", "won't run in this folder"),
+        K::Unsupported => ("Outdated CLI", "has a CLI that's too old"),
+        K::Network => ("Server error", "hit a server error"),
+        K::Denied => ("Refused", "refused the request"),
+        K::ToolDenied => ("Tool not allowed", "was stopped by a tool rule"),
+        K::FolderGone => ("Folder gone", "couldn't find the folder"),
+        K::Blocked(_) => ("Blocked", "was blocked by its own setup"),
+        K::Other => ("Error", "hit an error"),
+    }
+}
+
+/// The first line of what the CLI said, at most 120 characters.
+fn short_said(message: &str) -> String {
+    let line = message
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
+    if line.chars().count() > 120 {
+        format!("{}…", line.chars().take(119).collect::<String>())
+    } else {
+        line.to_owned()
+    }
+}
+
 fn count(n: impl TryInto<u32>) -> u32 {
     n.try_into().unwrap_or(u32::MAX)
 }
@@ -515,7 +551,7 @@ impl engine::Ui for TurnoutUi {
                 self.turn(TurnEvent::Text(text.clone()))
             }
             engine::Event::Failed { message } => self.turn(TurnEvent::Note(message.clone())),
-            engine::Event::ModelSwap(swap) => self.turn(TurnEvent::Switched(format!(
+            engine::Event::ModelSwap(swap) => self.turn(TurnEvent::Note(format!(
                 "{} served the turn instead of {}",
                 swap.served, swap.requested
             ))),
@@ -529,7 +565,17 @@ impl engine::Ui for TurnoutUi {
     }
 
     fn failover(&mut self, f: &engine::Failover) {
-        self.turn(TurnEvent::Switched(f.text.to_owned()));
+        let (what, how) = failure_words(f.kind);
+        self.turn(TurnEvent::Switched(Switch {
+            from: provider_name(f.provider.as_str()),
+            model: f.model.to_owned(),
+            what: what.to_owned(),
+            how: how.to_owned(),
+            said: short_said(f.message),
+            dropped: f.discarded,
+            retry: f.will_retry,
+            ..Switch::default()
+        }));
     }
 
     fn ask_permission(

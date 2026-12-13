@@ -109,6 +109,8 @@ pub struct Workspace {
     /// Whether the workers panel shows its rows.
     pub(crate) workers_open: bool,
     pub(crate) open_steps: HashSet<usize>,
+    /// Turns whose switch details are open.
+    pub(crate) open_switches: HashSet<usize>,
     pub(crate) picks: Option<Picks>,
     /// The diff the changes view shows, once read.
     pub(crate) diffs: Option<turnout_core::infrastructure::diff::Diffs>,
@@ -220,6 +222,7 @@ impl Workspace {
             command_at: 0,
             title_edit: None,
             open_steps: HashSet::new(),
+            open_switches: HashSet::new(),
             picks: None,
             page: 0,
             diffs: None,
@@ -282,6 +285,7 @@ impl Workspace {
                 self.session.effort = keep.effort;
                 self.session.orchestrate = keep.orchestrate;
                 self.open_steps.clear();
+                self.open_switches.clear();
                 self.scroll.scroll_to_bottom();
             }
             Update::Turn(event) => {

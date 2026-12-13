@@ -182,9 +182,7 @@ impl Workspace {
                 col = col.child(note_line(Some(&route.provider), route.reason.clone(), t));
             }
         }
-        for s in &turn.switches {
-            col = col.child(note_line(None, s.clone(), t));
-        }
+        col = col.children(self.switch_block(index, turn, t, cx));
         for n in &turn.notes {
             col = col.child(note_line(None, n.clone(), t));
         }

@@ -13,6 +13,7 @@ mod prose;
 mod session_menu;
 mod sessions;
 mod settings;
+mod switches;
 mod theme;
 mod tooltip;
 mod ui;

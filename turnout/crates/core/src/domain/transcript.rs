@@ -88,8 +88,8 @@ pub enum TurnEnd {
 pub enum TurnEvent {
     /// The engine picked where the turn runs.
     Routed(Route),
-    /// The turn moved to another model mid-turn; the engine's note.
-    Switched(String),
+    /// A model failed mid-turn; the engine moves on to another one or stops.
+    Switched(Switch),
     /// A line from the engine about the turn (failover, verification).
     Note(String),
     /// The model is thinking.
@@ -108,6 +108,83 @@ pub enum TurnEvent {
     Ended(TurnEnd),
 }
 
+/// A model that failed during a turn, and what the engine did next.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Switch {
+    /// When, from the start of the turn, in ms.
+    pub at_ms: u64,
+    /// How many steps had run.
+    pub at_step: usize,
+    /// The provider that failed ("Codex").
+    pub from: String,
+    /// Its model.
+    pub model: String,
+    /// What went wrong, as a label ("Server error").
+    pub what: String,
+    /// The same as what the provider did ("hit a server error", "ran out of credit").
+    pub how: String,
+    /// What the provider's CLI said, cut short.
+    pub said: String,
+    /// The failed attempt had written text, which was dropped.
+    pub dropped: bool,
+    /// Whether another model is tried next.
+    pub retry: bool,
+    /// The model that took over, once the engine routes again.
+    pub to: Option<Route>,
+}
+
+/// One line for the switches of a turn: "Codex hit a server error twice. DeepSeek took over
+/// at step 47."
+#[must_use]
+pub fn switch_summary(switches: &[Switch]) -> String {
+    let Some(first) = switches.first() else {
+        return String::new();
+    };
+    let Some(last) = switches.last() else {
+        return String::new();
+    };
+    let same = switches
+        .iter()
+        .all(|s| s.from == first.from && s.how == first.how);
+    let mut line = if same {
+        let times = match switches.len() {
+            1 => String::new(),
+            2 => " twice".to_owned(),
+            n => format!(" {n} times"),
+        };
+        format!("{} {}{times}.", first.from, first.how)
+    } else {
+        let names: Vec<&str> = switches.iter().map(|s| s.from.as_str()).collect();
+        let mut seen: Vec<&str> = Vec::new();
+        for n in names {
+            if !seen.contains(&n) {
+                seen.push(n);
+            }
+        }
+        format!("{} failed.", join_and(&seen))
+    };
+    match (&last.to, last.retry) {
+        (Some(to), _) if last.at_step > 0 => {
+            line.push_str(&format!(
+                " {} took over at step {}.",
+                to.provider, last.at_step
+            ));
+        }
+        (Some(to), _) => line.push_str(&format!(" {} took over.", to.provider)),
+        (None, true) => line.push_str(" Trying another model."),
+        (None, false) => line.push_str(" The turn ended there."),
+    }
+    line
+}
+
+fn join_and(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// One turn: what the person sent and everything the engine did with it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Turn {
@@ -117,8 +194,8 @@ pub struct Turn {
     pub attachments: Vec<String>,
     /// Where it ran.
     pub route: Option<Route>,
-    /// Model switches during the turn, in order.
-    pub switches: Vec<String>,
+    /// Models that failed during the turn, in order.
+    pub switches: Vec<Switch>,
     /// The engine's notes about the turn.
     pub notes: Vec<String>,
     /// Whether the model is thinking right now.
@@ -157,8 +234,19 @@ impl Turn {
     /// Takes in one event. Context sizes go to the session, not the turn, so they're ignored.
     pub fn apply(&mut self, event: TurnEvent, now_ms: u64) {
         match event {
-            TurnEvent::Routed(route) => self.route = Some(route),
-            TurnEvent::Switched(note) => self.switches.push(note),
+            TurnEvent::Routed(route) => {
+                if let Some(last) = self.switches.last_mut() {
+                    if last.retry && last.to.is_none() {
+                        last.to = Some(route.clone());
+                    }
+                }
+                self.route = Some(route);
+            }
+            TurnEvent::Switched(mut switch) => {
+                switch.at_ms = now_ms.saturating_sub(self.asked_ms);
+                switch.at_step = self.steps.len();
+                self.switches.push(switch);
+            }
             TurnEvent::Note(note) => self.notes.push(note),
             TurnEvent::Thinking => self.thinking = true,
             TurnEvent::StepStarted(label) => {
@@ -400,5 +488,64 @@ mod tests {
     #[test]
     fn four_steps_are_never_folded() {
         assert_eq!(fold_steps(&turn_with_steps(4).steps, false).folded, 0);
+    }
+
+    fn failed(from: &str, how: &str, to: Option<&str>, at_step: usize) -> Switch {
+        Switch {
+            from: from.into(),
+            how: how.into(),
+            retry: true,
+            at_step,
+            to: to.map(|p| Route {
+                provider: p.into(),
+                ..Route::default()
+            }),
+            ..Switch::default()
+        }
+    }
+
+    #[test]
+    fn switches_read_as_one_line() {
+        let twice = [
+            failed("Codex", "hit a server error", None, 47),
+            failed("Codex", "hit a server error", Some("DeepSeek"), 47),
+        ];
+        assert_eq!(
+            switch_summary(&twice),
+            "Codex hit a server error twice. DeepSeek took over at step 47."
+        );
+        let mixed = [
+            failed("Claude", "hit its usage limit", None, 0),
+            failed("Codex", "hit a server error", Some("DeepSeek"), 0),
+        ];
+        assert_eq!(
+            switch_summary(&mixed),
+            "Claude and Codex failed. DeepSeek took over."
+        );
+        let mut last = failed("DeepSeek", "ran out of credit", None, 3);
+        last.retry = false;
+        assert_eq!(
+            switch_summary(&[last]),
+            "DeepSeek ran out of credit. The turn ended there."
+        );
+    }
+
+    #[test]
+    fn the_next_route_is_who_took_over() {
+        let mut turn = Turn::new("go", vec![], 1_000);
+        turn.apply(
+            TurnEvent::Switched(failed("Codex", "hit a server error", None, 0)),
+            39_000,
+        );
+        turn.apply(
+            TurnEvent::Routed(Route {
+                provider: "DeepSeek".into(),
+                ..Route::default()
+            }),
+            39_500,
+        );
+        let s = &turn.switches[0];
+        assert_eq!(s.at_ms, 38_000);
+        assert_eq!(s.to.as_ref().map(|r| r.provider.as_str()), Some("DeepSeek"));
     }
 }

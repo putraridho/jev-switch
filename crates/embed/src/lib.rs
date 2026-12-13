@@ -10,7 +10,7 @@ pub use jev_approval::domain::question::{
 pub use jev_backend::Effort;
 pub use jev_turn::domain::effort::EffortSetting;
 pub use jev_backend::{
-    Decision, ElicitationAnswer, ElicitationField, ElicitationKind, ElicitationRequest, ElicitationValue, Event, FieldKind,
+    BlockedBy, Decision, ElicitationAnswer, ErrorKind, ElicitationField, ElicitationKind, ElicitationRequest, ElicitationValue, Event, FieldKind,
     Finish, PermissionRequest, PlanUsage,
 };
 pub use jev_providers::domain::availability::codex::parse_codex_login;

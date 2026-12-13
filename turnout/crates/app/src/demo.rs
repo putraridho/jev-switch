@@ -223,6 +223,37 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
                 "And check the lexer for the same bug".into(),
             ];
         }
+        "switched" | "switch-details" => {
+            use turnout_core::domain::transcript::Switch;
+            let mut turn = working_turn();
+            let deepseek = Route {
+                provider: "DeepSeek".into(),
+                model: "deepseek-chat".into(),
+                reason: "DeepSeek is the next model that can debug. It's pay as you go.".into(),
+                switched: true,
+            };
+            let codex = |at_ms, said: &str, to: Option<Route>| Switch {
+                at_ms,
+                at_step: 47,
+                from: "Codex".into(),
+                model: "gpt-5-codex".into(),
+                what: "Server error".into(),
+                how: "hit a server error".into(),
+                said: said.into(),
+                dropped: false,
+                retry: true,
+                to,
+            };
+            turn.switches = vec![
+                codex(38_000, "503 Service Unavailable", None),
+                codex(42_000, "connection reset", Some(deepseek.clone())),
+            ];
+            turn.route = Some(deepseek);
+            ws.take(open(vec![turn]), cx);
+            if scene == "switch-details" {
+                ws.open_switches.insert(0);
+            }
+        }
         "session-menu" | "rename" => ws.take(open(vec![failed_turn()]), cx),
         "failed" | "command-menu" | "command-filter" => {
             ws.take(open(vec![done_turn(), failed_turn()]), cx);
