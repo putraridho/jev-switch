@@ -29,7 +29,8 @@ actions!(
         StopTurn,
         TextLarger,
         TextSmaller,
-        AllowOnce
+        AllowOnce,
+        OpenCommands
     ]
 );
 
@@ -39,6 +40,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(crate::secondary!("n"), NewSession, None),
         KeyBinding::new(crate::secondary!(","), OpenSettings, None),
+        KeyBinding::new(crate::secondary!("k"), OpenCommands, None),
         KeyBinding::new("escape", StopTurn, None),
         KeyBinding::new(crate::secondary!("enter"), AllowOnce, None),
         KeyBinding::new(crate::secondary!("="), TextLarger, None),
@@ -94,6 +96,10 @@ pub struct Workspace {
     /// The first window, until it's left.
     pub(crate) welcome: bool,
     pub(crate) menu: Option<Menu>,
+    /// Whether Esc or a click elsewhere shut the command menu over a "/" in the composer.
+    pub(crate) commands_hidden: bool,
+    /// The highlighted command.
+    pub(crate) command_at: usize,
     /// The attachment open in the preview: its turn and its place among that turn's files.
     pub(crate) preview: Option<(usize, usize)>,
     /// Whether the workers panel shows its rows.
@@ -149,15 +155,40 @@ impl Workspace {
             );
             area
         });
-        let subs = vec![cx.subscribe_in(
-            &composer,
-            window,
-            |this, _, event: &FieldEvent, window, cx| match event {
-                FieldEvent::Submit => this.submit(window, cx),
-                FieldEvent::Escape => this.stop(cx),
-                FieldEvent::Changed => {}
-            },
-        )];
+        let me = window.window_handle();
+        let weak = cx.entity().downgrade();
+        // Arrow keys reach the composer's own bindings before any listener, so the open
+        // command menu and the attachment preview take them here first.
+        let arrows = cx.intercept_keystrokes(move |e, window, cx| {
+            if window.window_handle() != me || e.keystroke.modifiers.modified() {
+                return;
+            }
+            let key = e.keystroke.key.clone();
+            let took = weak
+                .update(cx, |this, cx| this.arrow(&key, cx))
+                .unwrap_or(false);
+            if took {
+                cx.stop_propagation();
+            }
+        });
+        let subs = vec![
+            arrows,
+            cx.subscribe_in(
+                &composer,
+                window,
+                |this, _, event: &FieldEvent, window, cx| match event {
+                    FieldEvent::Submit => this.submit(window, cx),
+                    FieldEvent::Escape => this.stop(cx),
+                    FieldEvent::Changed => {
+                        this.command_at = 0;
+                        if !this.composer.read(cx).text().starts_with('/') {
+                            this.commands_hidden = false;
+                        }
+                        cx.notify();
+                    }
+                },
+            ),
+        ];
         host.send(Command::Open {
             folder: folder.clone(),
             resume: None,
@@ -181,6 +212,8 @@ impl Workspace {
             preview: None,
             workers_open: true,
             menu: None,
+            commands_hidden: false,
+            command_at: 0,
             open_steps: HashSet::new(),
             picks: None,
             page: 0,
@@ -335,6 +368,9 @@ impl Workspace {
 
     /// Enter: start a turn, or queue the message behind the running one.
     pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.run_highlighted(window, cx) {
+            return;
+        }
         if self.session.approval.is_some() {
             if !self.composer.read(cx).text().trim().is_empty() {
                 self.refuse(window, cx);
@@ -383,8 +419,34 @@ impl Workspace {
         }));
     }
 
+    /// An arrow key for the attachment preview or the command menu; true when one took it.
+    fn arrow(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let by = match key {
+            "left" | "up" => -1,
+            "right" | "down" => 1,
+            _ => return false,
+        };
+        if self.preview.is_some() && matches!(key, "left" | "right") {
+            self.preview_step(by, cx);
+            true
+        } else if self.preview.is_none()
+            && matches!(key, "up" | "down")
+            && self.commands(cx).is_some()
+        {
+            self.command_step(by, cx);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Esc or Stop: ends the running turn.
     pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
+        if self.commands(cx).is_some() {
+            self.commands_hidden = true;
+            cx.notify();
+            return;
+        }
         if self.menu.take().is_some() {
             cx.notify();
             return;
@@ -583,17 +645,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::new_session))
             .on_action(cx.listener(Self::settings))
             .on_action(cx.listener(Self::escape))
-            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
-                if this.preview.is_none() {
-                    return;
-                }
-                match e.keystroke.key.as_str() {
-                    "left" => this.preview_step(-1, cx),
-                    "right" => this.preview_step(1, cx),
-                    _ => return,
-                }
-                cx.stop_propagation();
-            }))
+            .on_action(
+                cx.listener(|this, _: &OpenCommands, window, cx| this.open_commands(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &AllowOnce, _, cx| {
                 if this.session.approval.is_some() {
                     this.approve(ApprovalAnswer::Once, cx);

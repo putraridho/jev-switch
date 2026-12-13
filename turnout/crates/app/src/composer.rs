@@ -37,6 +37,7 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
+                .children(self.command_menu(t, cx))
                 .children(self.workers_panel(t, cx))
                 .child(self.composer_box(t, cx)),
         )

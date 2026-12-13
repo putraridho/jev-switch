@@ -3,6 +3,7 @@
 
 mod attachments;
 mod changes;
+mod commands;
 mod composer;
 mod conversation;
 mod details;
@@ -129,6 +130,7 @@ fn main() {
                         )
                     });
                     ws.update(cx, |ws, cx| demo::play(ws, &scene, cx));
+                    demo::press_keys(window, cx);
                     ws
                 })
                 .detach();

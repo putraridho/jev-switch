@@ -219,7 +219,9 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
                 "And check the lexer for the same bug".into(),
             ];
         }
-        "failed" => ws.take(open(vec![done_turn(), failed_turn()]), cx),
+        "failed" | "command-menu" | "command-filter" => {
+            ws.take(open(vec![done_turn(), failed_turn()]), cx);
+        }
         "no-route" => {
             let turn = Turn {
                 prompt: "Write the release notes for 0.4".into(),
@@ -440,7 +442,33 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             ws.menu = Some(Menu::Models("codex".into()));
         }
         "menu-effort" => ws.menu = Some(Menu::Effort),
+        "command-menu" => ws.composer.update(cx, |a, cx| a.set_text("/", cx)),
+        "command-filter" => ws.composer.update(cx, |a, cx| a.set_text("/ch", cx)),
         _ => {}
     }
     cx.notify();
+}
+
+/// Presses the keys in `TURNOUT_DEMO_KEYS` ("down down enter"), a second apart, after the
+/// window draws: for checking keys without a keyboard.
+pub fn press_keys(window: &mut gpui::Window, cx: &mut gpui::App) {
+    let Ok(keys) = std::env::var("TURNOUT_DEMO_KEYS") else {
+        return;
+    };
+    // Parsing wants text that lives for the whole run; this is a demo, so it does.
+    let keys: &'static str = Box::leak(keys.into_boxed_str());
+    let strokes: Vec<gpui::Keystroke> = keys
+        .split_whitespace()
+        .filter_map(|k| gpui::Keystroke::parse(k).ok())
+        .collect();
+    window
+        .spawn(cx, async move |cx| {
+            for stroke in strokes {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(700))
+                    .await;
+                let _ = cx.update(|window, cx| window.dispatch_keystroke(stroke, cx));
+            }
+        })
+        .detach();
 }

@@ -4,6 +4,7 @@ pub mod asks;
 pub mod attachment;
 pub mod changelog;
 pub mod diff;
+pub mod palette;
 pub mod session;
 pub mod team;
 pub mod transcript;

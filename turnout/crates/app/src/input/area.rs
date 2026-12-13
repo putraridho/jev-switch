@@ -183,6 +183,16 @@ impl TextArea {
         text
     }
 
+    /// Replaces the text, the caret at its end (a command picked from a key).
+    pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.lines.set(text);
+        self.shown = SharedString::from(self.lines.text().to_owned());
+        self.goal_x = None;
+        self.reveal = true;
+        cx.emit(FieldEvent::Changed);
+        cx.notify();
+    }
+
     /// The text shown while it is empty.
     pub fn set_placeholder(
         &mut self,
