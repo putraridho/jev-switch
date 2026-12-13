@@ -15,7 +15,7 @@ jev-usage-core = { path = "../usage-core" }
 jev-engine = { package = "jev-embed", path = "../../../crates/embed" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-tokio = { version = "=1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "process", "io-util"] }
+tokio = { version = "=1.54.2", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "process", "io-util"] }
 
 [dev-dependencies]
 tempfile = "=3.27.0"
