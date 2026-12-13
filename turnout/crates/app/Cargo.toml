@@ -25,3 +25,7 @@ demo = []
 
 [lints]
 workspace = true
+
+# The .rpm's settings are in packaging/rpm.toml; cargo-generate-rpm needs this table to merge
+# them into.
+[package.metadata.generate-rpm]

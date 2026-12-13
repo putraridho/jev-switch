@@ -24,6 +24,7 @@ on:
     branches: [turnout]
     paths:
       - turnout/packaging/**
+      - turnout/crates/app/Cargo.toml
       - .github/workflows/release-turnout.yml
   workflow_dispatch:
     inputs:
