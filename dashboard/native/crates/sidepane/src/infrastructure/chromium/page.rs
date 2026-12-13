@@ -31,6 +31,9 @@ enum Awaiting {
     /// A domain turned on while attaching: the page waits for every one before its first
     /// navigation, whose events a domain still turning on would miss.
     Enable,
+    /// `Emulation.setDeviceMetricsOverride`: once the page has its new size, the screencast is
+    /// started afresh for a frame at it.
+    Resized,
 }
 
 /// What the reader keeps for the pane.
@@ -120,13 +123,12 @@ impl ChromePage {
         }
         let page = Self { link, child: Mutex::new(Some(child)), profile };
         page.resize(Width::Desktop, (1280, 800));
-        page.screencast(true);
         Ok(page)
     }
 
     fn screencast(&self, on: bool) {
         if on {
-            self.link.call("Page.startScreencast", Screencast { format: "jpeg", quality: 80, every_nth_frame: 1 });
+            start_screencast(&self.link);
         } else {
             self.link.call("Page.stopScreencast", NoParams {});
         }
@@ -211,14 +213,11 @@ impl Page for ChromePage {
     fn resize(&self, width: Width, fit: (u32, u32)) {
         let (w, h) = width.size().unwrap_or(fit);
         let phone = width == Width::Phone;
-        // A screencast keeps its size until it is started again, and sends a frame only when the
-        // page paints: start it again (stopping it first could lose the start on a busy machine,
-        // and then no frame came at all) before the new size, whose relayout paints the first
-        // frame at it.
-        if self.link.state.lock().is_ok_and(|s| s.watching) {
-            self.screencast(true);
-        }
-        self.link.call("Emulation.setDeviceMetricsOverride", Metrics { width: w.max(1), height: h.max(1), device_scale_factor: 1.0, mobile: phone });
+        // A screencast sends a frame only when the page paints, and Chrome refuses a second start
+        // while one runs ("Screencast is already active"), so a start sent with the size did
+        // nothing: on a busy machine the page could paint before the capture began and never
+        // send a frame. The size's answer restarts the screencast instead (see `answered`).
+        self.link.call_awaiting("Emulation.setDeviceMetricsOverride", Metrics { width: w.max(1), height: h.max(1), device_scale_factor: 1.0, mobile: phone }, Awaiting::Resized);
         self.link.call("Emulation.setTouchEmulationEnabled", Enabled { enabled: phone });
         self.link.call("Emulation.setEmitTouchEventsForMouse", Enabled { enabled: phone });
     }
@@ -273,6 +272,19 @@ impl Drop for ChromePage {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// Asks for the page's frames, one per paint, each acked by the reader.
+fn start_screencast(link: &Link) {
+    link.call("Page.startScreencast", Screencast { format: "jpeg", quality: 80, every_nth_frame: 1 });
+}
+
+/// Stops the screencast and starts it again: a fresh capture sends a frame of the page as it is
+/// now, at its current size, even when nothing on it paints again. Sent after the size's answer,
+/// the start always comes after the size.
+fn restart_screencast(link: &Link) {
+    link.call("Page.stopScreencast", NoParams {});
+    start_screencast(link);
 }
 
 /// Reads the socket until it closes, keeping the state and waking the pane.
@@ -353,6 +365,12 @@ fn answered(id: u64, result: wire::Answer, link: &Link) -> bool {
         }
         Awaiting::Enable => {
             link.with_state(|s| s.enabling = s.enabling.saturating_sub(1));
+            false
+        }
+        Awaiting::Resized => {
+            if link.state.lock().is_ok_and(|s| s.watching) {
+                restart_screencast(link);
+            }
             false
         }
         Awaiting::History(step) => {
