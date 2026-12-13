@@ -110,6 +110,8 @@ pub enum Status {
 /// An open session.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Session {
+    /// The workers the running or last turn's planner started.
+    pub workers: Vec<crate::domain::team::Worker>,
     /// The engine's key, once saved.
     pub key: Option<String>,
     /// The folder.

@@ -5,4 +5,5 @@ pub mod attachment;
 pub mod changelog;
 pub mod diff;
 pub mod session;
+pub mod team;
 pub mod transcript;

@@ -210,6 +210,23 @@ impl Workspace {
     /// "Step 47" or "Thinking" for the running turn.
     pub(crate) fn working_line(&self) -> String {
         match self.session.running() {
+            Some(_)
+                if self.session.workers.iter().any(|w| {
+                    matches!(
+                        w.state,
+                        turnout_core::domain::team::WorkerState::Running
+                            | turnout_core::domain::team::WorkerState::Starting
+                    )
+                }) =>
+            {
+                let n = self
+                    .session
+                    .workers
+                    .iter()
+                    .filter(|w| !matches!(w.state, turnout_core::domain::team::WorkerState::Failed))
+                    .count();
+                format!("Team of {n} working")
+            }
             Some(turn) if !turn.steps.is_empty() => format!("Step {}", turn.steps.len()),
             Some(turn) if turn.route.is_none() => "Choosing a model".into(),
             _ => "Thinking".into(),

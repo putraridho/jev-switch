@@ -33,7 +33,13 @@ impl Workspace {
             .px(t.len(32.0))
             .pb(t.len(20.0))
             .gap(t.len(8.0));
-        dock.child(self.composer_box(t, cx))
+        dock.child(
+            div()
+                .flex()
+                .flex_col()
+                .children(self.workers_panel(t, cx))
+                .child(self.composer_box(t, cx)),
+        )
     }
 
     /// Messages queued behind the running turn, in a well at the top of the composer.
@@ -203,6 +209,17 @@ impl Workspace {
                 self.approval_words(&a.tool).0
             ),
             None if self.session.questions.is_some() => "Or reply in your own words…".to_string(),
+            None if busy
+                && self.session.workers.iter().any(|w| {
+                    matches!(
+                        w.state,
+                        turnout_core::domain::team::WorkerState::Running
+                            | turnout_core::domain::team::WorkerState::Starting
+                    )
+                }) =>
+            {
+                "Queue a message for when the team finishes…".to_string()
+            }
             None if busy => format!(
                 "Queue a message for when {} finishes this turn…",
                 self.asker().replace("The AI", "the AI")

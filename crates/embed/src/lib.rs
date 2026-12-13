@@ -40,6 +40,15 @@ pub use jev_turn::infrastructure::desktop_history::{
 };
 pub use jev_session::application::session_library::marks::Mark;
 
+/// The workers a conversation's planner started, as jev-code's workers panel reads them:
+/// the open ones from the registry and every attempt from the orchestration log.
+pub mod team {
+    pub use jev_orchestration::domain::worker_part::{Part, TakeOver, WorkerState};
+    pub use jev_orchestration::infrastructure::delegation_log::{recent_delegations, Delegation};
+    pub use jev_orchestration::infrastructure::worker_file::{open_workers, OpenWorker};
+    pub use jev_shared::infrastructure::jsonl_log::path_from_env;
+}
+
 /// What the agents in a folder may use, as jev-code's `/mcp`, `/skill` and `/permissions`
 /// read and change it: Flashboard's Settings › Workspace calls the same code.
 pub mod workspace {

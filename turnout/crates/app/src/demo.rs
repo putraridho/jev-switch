@@ -346,6 +346,72 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             .collect();
             ws.attachments.insert(2, "/tmp/parser/src/lexer.rs".into());
         }
+        "workers" => {
+            use turnout_core::domain::team::{Worker, WorkerState};
+            let w = |id: &str,
+                     role: &str,
+                     provider: &str,
+                     state,
+                     doing: &str,
+                     secs: u64,
+                     from: Option<&str>| Worker {
+                id: id.into(),
+                role: role.into(),
+                provider: provider.into(),
+                state,
+                doing: doing.into(),
+                age_ms: secs * 1000,
+                took_over_from: from.map(Into::into),
+                files: if state == WorkerState::Done {
+                    vec!["src/lexer.rs".into(), "tests/lexer.rs".into()]
+                } else {
+                    vec![]
+                },
+            };
+            let mut turn = working_turn();
+            turn.prompt = "Give blank input a clear error in the lexer, the parser and the CLI, with tests for each.".into();
+            turn.steps.truncate(3);
+            ws.take(open(vec![turn]), cx);
+            ws.session.orchestrate = true;
+            ws.session.workers = vec![
+                w(
+                    "w1",
+                    "Lexer",
+                    "codex",
+                    WorkerState::Done,
+                    "Finished, merged into your files",
+                    100,
+                    None,
+                ),
+                w(
+                    "w2",
+                    "Parser",
+                    "deepseek",
+                    WorkerState::Running,
+                    "Running cargo test -p parser",
+                    125,
+                    None,
+                ),
+                w(
+                    "w3",
+                    "CLI",
+                    "grok",
+                    WorkerState::Failed,
+                    "This Grok model isn't on your plan",
+                    8,
+                    None,
+                ),
+                w(
+                    "w4",
+                    "CLI",
+                    "antigravity",
+                    WorkerState::Running,
+                    "Took over from Grok · editing src/main.rs",
+                    51,
+                    Some("w3"),
+                ),
+            ];
+        }
         "changes" => {
             ws.take(open(vec![done_turn(), working_turn()]), cx);
             ws.show_changes(cx);

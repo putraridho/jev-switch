@@ -96,6 +96,8 @@ pub struct Workspace {
     pub(crate) menu: Option<Menu>,
     /// The attachment open in the preview: its turn and its place among that turn's files.
     pub(crate) preview: Option<(usize, usize)>,
+    /// Whether the workers panel shows its rows.
+    pub(crate) workers_open: bool,
     pub(crate) open_steps: HashSet<usize>,
     pub(crate) picks: Option<Picks>,
     /// The diff the changes view shows, once read.
@@ -177,6 +179,7 @@ impl Workspace {
             settings_page: crate::settings::Page::default(),
             welcome: crate::settings::first_run(),
             preview: None,
+            workers_open: true,
             menu: None,
             open_steps: HashSet::new(),
             picks: None,
@@ -289,6 +292,7 @@ impl Workspace {
             Update::Models(m) => self.models = m,
             Update::Undone(line) => self.notice = Some(line),
             Update::Problem(line) => self.notice = Some(line),
+            Update::Workers(w) => self.session.workers = w,
         }
         cx.notify();
     }

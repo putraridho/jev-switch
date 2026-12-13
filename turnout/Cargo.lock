@@ -2756,6 +2756,7 @@ version = "1.52.1"
 dependencies = [
  "jev-approval",
  "jev-backend",
+ "jev-orchestration",
  "jev-providers",
  "jev-routing",
  "jev-session",

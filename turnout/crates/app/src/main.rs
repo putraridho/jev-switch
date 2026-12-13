@@ -16,6 +16,7 @@ mod tooltip;
 mod ui;
 mod welcome;
 mod window;
+mod workers;
 
 #[cfg(feature = "demo")]
 mod demo;

@@ -96,6 +96,13 @@ impl Workspace {
                 (n, f) => format!("{n}, {f} failed"),
             };
             s = s.child(fact("Steps", steps, t));
+            if !self.session.workers.is_empty() {
+                s = s.child(fact(
+                    "Workers",
+                    turnout_core::domain::team::summary(&self.session.workers),
+                    t,
+                ));
+            }
             let files = turn.files();
             if !files.is_empty() {
                 s = s.child(fact("Files", files.len().to_string(), t));

@@ -202,6 +202,40 @@ impl Host {
                 return;
             };
             apply_steer(eng, &steer);
+            // Watch the planner's workers while the turn runs.
+            let watching = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let team = eng.state_dir().map(Path::to_path_buf).map(|state| {
+                let conversation = eng.start_conversation();
+                let project = eng.dir().to_path_buf();
+                (state, project, conversation, now_ms())
+            });
+            if let Some((state, project, conversation, since)) = team.clone() {
+                let updates = updates.clone();
+                let watching = watching.clone();
+                tokio::spawn(async move {
+                    let mut last = None;
+                    while watching.load(std::sync::atomic::Ordering::Relaxed) {
+                        let (state, project, conversation) =
+                            (state.clone(), project.clone(), conversation.clone());
+                        let now = tokio::task::spawn_blocking(move || {
+                            crate::infrastructure::team::read(
+                                &state,
+                                &project,
+                                &conversation,
+                                since,
+                                now_ms(),
+                            )
+                        })
+                        .await
+                        .unwrap_or_default();
+                        if last.as_ref() != Some(&now) {
+                            let _ = updates.send(Update::Workers(now.clone()));
+                            last = Some(now);
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    }
+                });
+            }
             eng.read_prompt_route(&text);
             let images: Vec<PathBuf> = attachments
                 .iter()
@@ -223,6 +257,17 @@ impl Host {
                         window: u64::from(window),
                     }));
                 }
+            }
+            watching.store(false, std::sync::atomic::Ordering::Relaxed);
+            if let Some((state, project, conversation, since)) = team {
+                let workers = crate::infrastructure::team::read(
+                    &state,
+                    &project,
+                    &conversation,
+                    since,
+                    now_ms(),
+                );
+                let _ = updates.send(Update::Workers(workers));
             }
             let _ = updates.send(Update::Turn(TurnEvent::Ended(end_of(&report))));
             if let Some(path) = eng.session_path() {

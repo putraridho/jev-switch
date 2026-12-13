@@ -3,3 +3,4 @@
 pub mod diff;
 pub mod engine;
 pub mod history;
+pub mod team;

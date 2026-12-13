@@ -97,6 +97,8 @@ pub enum Update {
     Undone(String),
     /// Something went wrong outside a turn.
     Problem(String),
+    /// The workers the turn's planner started, as they are now.
+    Workers(Vec<crate::domain::team::Worker>),
 }
 
 /// The engine, as the window sees it.
