@@ -299,9 +299,12 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             ws.take(open(vec![done_turn(), working_turn()]), cx);
             ws.show_changes(cx);
         }
-        "settings" => {
+        "settings" | "whats-new" => {
             ws.take(open(vec![done_turn()]), cx);
             ws.centre = Centre::Settings;
+            if scene == "whats-new" {
+                ws.settings_page = crate::settings::Page::WhatsNew;
+            }
         }
         _ => eprintln!("Turnout demo: no scene called {scene}"),
     }

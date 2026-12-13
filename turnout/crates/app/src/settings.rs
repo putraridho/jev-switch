@@ -56,17 +56,25 @@ pub enum Page {
     Appearance,
     Shared,
     Shortcuts,
+    WhatsNew,
     About,
 }
 
 impl Page {
-    const ALL: [Page; 4] = [Page::Appearance, Page::Shared, Page::Shortcuts, Page::About];
+    const ALL: [Page; 5] = [
+        Page::Appearance,
+        Page::Shared,
+        Page::Shortcuts,
+        Page::WhatsNew,
+        Page::About,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             Page::Appearance => "Appearance",
             Page::Shared => "Shared with jev-code",
             Page::Shortcuts => "Shortcuts",
+            Page::WhatsNew => "What's new",
             Page::About => "About",
         }
     }
@@ -115,6 +123,7 @@ impl Workspace {
             Page::Appearance => self.appearance(t, cx).into_any_element(),
             Page::Shared => shared(t).into_any_element(),
             Page::Shortcuts => shortcuts(t).into_any_element(),
+            Page::WhatsNew => whats_new(t).into_any_element(),
             Page::About => about(t).into_any_element(),
         };
         div().flex().flex_1().min_h_0().child(nav).child(
@@ -317,6 +326,55 @@ fn shortcuts(t: Type) -> impl IntoElement {
         .flex_col()
         .gap(t.len(12.0))
         .child(note("Everything here also has a button. jev-code's slash commands are menus and buttons in this window.", t))
+        .child(list)
+}
+
+/// jev-code's changelog, as built into this copy.
+const CHANGELOG: &str = include_str!("../../../../CHANGELOG.md");
+
+fn whats_new(t: Type) -> impl IntoElement {
+    let releases = turnout_core::domain::changelog::releases(CHANGELOG, 8);
+    let mut list = div().flex().flex_col();
+    for (i, r) in releases.iter().enumerate() {
+        list = list.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(t.len(6.0))
+                .py(t.len(16.0))
+                .when(i > 0, |d| d.border_t_1().border_color(Palette::line()))
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(t.len(10.0))
+                        .child(
+                            div()
+                                .font_family(face::MONO)
+                                .text_size(t.mono())
+                                .child(r.version.clone()),
+                        )
+                        .when(i == 0, |d| {
+                            d.child(
+                                div()
+                                    .text_size(t.small())
+                                    .text_color(Palette::muted())
+                                    .child("You're on this one"),
+                            )
+                        }),
+                )
+                .child(div().text_color(Palette::text2()).child(r.summary.clone())),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(t.len(4.0))
+        .mt(-t.len(14.0))
+        .child(note(
+            "Read from jev-code's changelog, so there's nothing to keep up by hand.",
+            t,
+        ))
         .child(list)
 }
 
