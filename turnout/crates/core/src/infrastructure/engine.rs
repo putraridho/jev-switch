@@ -68,7 +68,11 @@ impl EngineHost {
             cancel: None,
             questions,
         };
-        runtime.spawn(watch_elsewhere(host.engine.clone(), host.updates.clone()));
+        runtime.spawn(watch_elsewhere(
+            host.engine.clone(),
+            host.updates.clone(),
+            host.waits.clone(),
+        ));
         runtime.spawn(host.run(inbox));
         (Self { commands }, outbox)
     }
@@ -332,8 +336,10 @@ const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 async fn watch_elsewhere(
     slot: Arc<Mutex<Option<engine::Engine>>>,
     updates: UnboundedSender<Update>,
+    waits: Shared<Waits>,
 ) {
     let mut last: Option<Elsewhere> = None;
+    let mut relayed = Relayed::default();
     loop {
         tokio::time::sleep(LOOK_EVERY).await;
         if updates.is_closed() {
@@ -355,6 +361,8 @@ async fn watch_elsewhere(
         let running = engine::live::running_elsewhere(&state, &key, &|m| alive(m.pid));
         let came = engine::follow_session(eng);
         drop(guard);
+        let asking = running.as_ref().map(|m| (m.pid, place_of(&m.surface)));
+        relayed.look(&state, asking, &waits, &updates);
         let now = Elsewhere {
             open_in: holders.first().map(|o| place_of(&o.surface)),
             turn: running.map(|m| RunningThere {
@@ -375,6 +383,162 @@ async fn watch_elsewhere(
         if last.as_ref() != Some(&now) {
             let _ = updates.send(Update::Elsewhere(now.clone()));
             last = Some(now);
+        }
+    }
+}
+
+/// What a turn running elsewhere asks the person, shown here too: the terminal posts each
+/// approval and each set of the model's questions on the ask board, and whichever answer
+/// reaches that turn first, here or there, counts. Keyed by the board's file stem.
+#[derive(Default)]
+struct Relayed {
+    shown: HashMap<String, Shown>,
+}
+
+/// One relayed ask: Turnout's id for its card, and which kind of card it is.
+#[derive(Clone, Copy)]
+struct Shown {
+    id: u64,
+    question: bool,
+}
+
+impl Relayed {
+    /// Show what the turn in process `asking` has posted and nobody has answered, and take
+    /// down what was answered or settled since. No turn elsewhere takes everything down.
+    fn look(
+        &mut self,
+        state: &Path,
+        asking: Option<(u32, Place)>,
+        waits: &Shared<Waits>,
+        updates: &UnboundedSender<Update>,
+    ) {
+        let asks = asking.map_or_else(Vec::new, |(pid, _)| engine::live::posted(state, pid));
+        let open: std::collections::HashSet<String> = asks.iter().map(|a| a.id.stem()).collect();
+        self.shown.retain(|stem, shown| {
+            if open.contains(stem) {
+                return true;
+            }
+            let mut w = lock(waits);
+            w.by_request.remove(&board_key(stem));
+            if shown.question {
+                w.questions.remove(&shown.id);
+                drop(w);
+                let _ = updates.send(Update::QuestionsGone(shown.id));
+            } else {
+                w.permissions.remove(&shown.id);
+                drop(w);
+                let _ = updates.send(Update::ApprovalGone(shown.id));
+            }
+            false
+        });
+        let place = asking.map_or(Place::Terminal, |(_, place)| place);
+        for ask in asks {
+            let stem = ask.id.stem();
+            if self.shown.contains_key(&stem) {
+                continue;
+            }
+            let shown = relay(state, ask, place, waits, updates);
+            self.shown.insert(stem, shown);
+        }
+    }
+}
+
+/// The wait key of a relayed ask, apart from the engine's own request ids.
+fn board_key(stem: &str) -> String {
+    format!("board:{stem}")
+}
+
+/// Put `ask` on a card here; the answer given here goes back on the board.
+fn relay(
+    state: &Path,
+    ask: engine::live::OpenAsk,
+    place: Place,
+    waits: &Shared<Waits>,
+    updates: &UnboundedSender<Update>,
+) -> Shown {
+    let (state, ask_id) = (state.to_path_buf(), ask.id.clone());
+    let key = board_key(&ask.id.stem());
+    match ask.kind {
+        engine::live::AskKind::Approval {
+            tool,
+            summary,
+            always,
+            ..
+        } => {
+            let (tx, rx) = oneshot::channel();
+            let id = {
+                let mut w = lock(waits);
+                let id = w.id_for(&key);
+                w.permissions.insert(id, tx);
+                id
+            };
+            let _ = updates.send(Update::Approval(Approval {
+                id,
+                tool,
+                summary,
+                always,
+                no_always: None,
+                shown_ms: now_ms(),
+            }));
+            tokio::spawn(async move {
+                let answer = match rx.await {
+                    Ok(Some(engine::Decision::Allow)) => engine::live::RemoteAnswer::AllowOnce,
+                    Ok(Some(engine::Decision::AllowAlways)) => {
+                        engine::live::RemoteAnswer::AllowAlways
+                    }
+                    Ok(Some(engine::Decision::Deny { reason })) => {
+                        engine::live::RemoteAnswer::Deny { note: reason }
+                    }
+                    Ok(None) | Err(_) => return,
+                };
+                let _ = engine::live::give(&state, &ask_id, &answer);
+            });
+            Shown {
+                id,
+                question: false,
+            }
+        }
+        engine::live::AskKind::Questions(asked) => {
+            let questions = asked
+                .into_iter()
+                .map(|q| Question {
+                    header: String::new(),
+                    text: q.text,
+                    choices: q
+                        .choices
+                        .into_iter()
+                        .map(|label| Choice {
+                            label,
+                            description: String::new(),
+                        })
+                        .collect(),
+                    multi: q.multi,
+                })
+                .collect();
+            let note = match place {
+                Place::Terminal => {
+                    "Asked in the terminal. The first answer, here or there, counts."
+                }
+                Place::Turnout => {
+                    "Asked in another Turnout window. The first answer, here or there, counts."
+                }
+            };
+            let rx = show_questions(updates, waits, &key, questions, None, Some(note.to_owned()));
+            tokio::spawn(async move {
+                if let Ok(answers) = rx.await {
+                    let _ = engine::live::give(
+                        &state,
+                        &ask_id,
+                        &engine::live::RemoteAnswer::Questions(answers),
+                    );
+                }
+            });
+            let id = lock(waits)
+                .by_request
+                .get(&key)
+                .copied()
+                .unwrap_or_default();
+            Shown { id, question: true }
         }
     }
 }
@@ -844,6 +1008,127 @@ impl engine::Ui for TurnoutUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn post(state: &Path, stem: &str, body: &serde_json::Value) {
+        let dir = state.join("asks");
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join(format!("{stem}.json")), body.to_string());
+    }
+
+    fn answer_of(state: &Path, stem: &str) -> serde_json::Value {
+        let text = std::fs::read_to_string(state.join(format!("asks/{stem}.answer.json")))
+            .unwrap_or_default();
+        serde_json::from_str(&text).unwrap_or_default()
+    }
+
+    async fn settle_a_little() {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
+    #[tokio::test]
+    async fn the_terminals_asks_show_here_and_the_answer_given_here_goes_back() {
+        let state = std::env::temp_dir().join(format!("turnout-relay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        post(
+            &state,
+            "77-1",
+            &serde_json::json!({"v":1,"pid":77,"n":1,"asked_ms":1,"kind":"approval",
+                "tool":"Bash","summary":"cargo test","mode":"ask","always":"Bash(cargo test:*)"}),
+        );
+        post(
+            &state,
+            "77-2",
+            &serde_json::json!({"v":1,"pid":77,"n":2,"asked_ms":2,"kind":"questions",
+                "questions":[{"text":"Which branch?","choices":["main","turnout"]}]}),
+        );
+        let (updates, mut seen) = unbounded_channel();
+        let waits: Shared<Waits> = Arc::default();
+        let mut relayed = Relayed::default();
+        relayed.look(&state, Some((77, Place::Terminal)), &waits, &updates);
+
+        let Ok(Update::Approval(card)) = seen.try_recv() else {
+            panic!("the approval shows first");
+        };
+        assert_eq!(
+            (card.tool.as_str(), card.always.as_deref()),
+            ("Bash", Some("Bash(cargo test:*)"))
+        );
+        let Ok(Update::Questions(asked)) = seen.try_recv() else {
+            panic!("then the questions");
+        };
+        assert_eq!(asked.questions[0].choices.len(), 2);
+        assert!(asked
+            .note
+            .as_deref()
+            .is_some_and(|n| n.contains("terminal")));
+
+        relayed.look(&state, Some((77, Place::Terminal)), &waits, &updates);
+        assert!(
+            seen.try_recv().is_err(),
+            "an ask already shown is not shown again"
+        );
+
+        let allow = lock(&waits).permissions.remove(&card.id);
+        let Some(allow) = allow else {
+            panic!("the approval waits for an answer");
+        };
+        let _ = allow.send(Some(engine::Decision::AllowAlways));
+        let pick = lock(&waits).questions.remove(&asked.id);
+        let Some(pick) = pick else {
+            panic!("the questions wait for an answer");
+        };
+        let _ = pick.send(vec![engine::QuestionAnswer::Picked {
+            labels: vec!["turnout".into()],
+            other: None,
+        }]);
+        settle_a_little().await;
+        assert_eq!(answer_of(&state, "77-1")["answer"], "allow_always");
+        assert_eq!(
+            answer_of(&state, "77-2")["answers"][0]["labels"][0],
+            "turnout"
+        );
+
+        // The terminal settles both: the cards come down here.
+        let _ = std::fs::remove_file(state.join("asks/77-1.json"));
+        let _ = std::fs::remove_file(state.join("asks/77-2.json"));
+        relayed.look(&state, Some((77, Place::Terminal)), &waits, &updates);
+        let gone: Vec<Update> = std::iter::from_fn(|| seen.try_recv().ok()).collect();
+        assert!(matches!(
+            gone.as_slice(),
+            [Update::ApprovalGone(_), Update::QuestionsGone(_)]
+                | [Update::QuestionsGone(_), Update::ApprovalGone(_)]
+        ));
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[tokio::test]
+    async fn an_ask_the_terminal_answered_first_comes_down_without_an_answer_from_here() {
+        let state =
+            std::env::temp_dir().join(format!("turnout-relay-first-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        post(
+            &state,
+            "78-1",
+            &serde_json::json!({"v":1,"pid":78,"n":1,"asked_ms":1,"kind":"approval",
+                "tool":"Edit","summary":"src/lib.rs","mode":"ask"}),
+        );
+        let (updates, mut seen) = unbounded_channel();
+        let waits: Shared<Waits> = Arc::default();
+        let mut relayed = Relayed::default();
+        relayed.look(&state, Some((78, Place::Terminal)), &waits, &updates);
+        let Ok(Update::Approval(card)) = seen.try_recv() else {
+            panic!("the approval shows");
+        };
+        let _ = std::fs::remove_file(state.join("asks/78-1.json"));
+        relayed.look(&state, None, &waits, &updates);
+        assert!(matches!(seen.try_recv(), Ok(Update::ApprovalGone(id)) if id == card.id));
+        assert!(
+            lock(&waits).permissions.is_empty(),
+            "nothing waits for an answer here"
+        );
+        assert!(!state.join("asks/78-1.answer.json").exists());
+        let _ = std::fs::remove_dir_all(&state);
+    }
 
     #[test]
     fn files_that_are_not_images_are_named_in_the_prompt() {

@@ -51,6 +51,8 @@ pub mod live {
         begin_in, doing, end, marker_alive, process_alive, routed, running_elsewhere, Marker, DESKTOP, TERMINAL,
     };
     pub use jev_turn::infrastructure::presence::{announce, leave, open_alive, open_elsewhere, others, Open};
+    pub use jev_turn::infrastructure::ask_files::{give, posted};
+    pub use jev_turn::domain::open_ask::{AskId, AskKind, AskedQuestion, OpenAsk, RemoteAnswer};
 }
 pub use jev_session::application::session_library::marks::Mark;
 
