@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.52.0
+
+Adaptive routing, automatic effort, reliable provider failover, and cleaner chat copying.
+
 - **Automatic effort follows the task.** New sessions use `/effort auto`: quick edits use low effort, explanations and features use medium, and debugging, reviews and security use high. `/effort default` restores each CLI's own setting.
 - **Failed checks and repeated failed edits can move a turn up.** Automatic routing retries a failed project check once at a higher eligible tier, and can hand off repeated failed edits or checks while the turn is running. Pins, approval decisions, privacy rules, budgets and failover limits still apply.
 - **Routing learns corrections and accepted work.** An explicitly judged user correction rejects the preceding answer, including answer-only turns. A lower-tier model can keep a task type after enough comparable accepted outcomes; security and very hard work retain their stronger routes.
