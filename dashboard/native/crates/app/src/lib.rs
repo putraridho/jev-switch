@@ -15,6 +15,7 @@ pub mod notify;
 pub mod phone;
 pub mod services;
 pub mod shell;
+pub mod sidebar;
 pub mod sidepane;
 pub mod terminal;
 pub mod text_check;

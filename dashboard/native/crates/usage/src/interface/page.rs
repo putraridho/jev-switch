@@ -8,7 +8,7 @@ use gpui::{div, prelude::*, AnyElement, Context, Div, Entity, FocusHandle, FontW
 use waffle::zoom::Borders;
 use waffle::px;
 use jev_usage_core::ipc::{ProviderKey, SettingsPatch, Snapshot};
-use waffle::button::{icon_label_button, small_button, Look};
+use waffle::button::{icon_label_button, Look};
 use waffle::icon::Icon;
 use waffle::text::serif;
 use waffle::fluid::{Class, CONTENT_MAX};
@@ -18,15 +18,15 @@ use super::detail::{self, History};
 use super::first_run as first_run_view;
 use super::keys::{Back, DETAIL};
 use super::meter::{self, big};
-use super::parts::{balance_block, banner, command, copying_button, hide_link, muted_line, name_line, retry_button, BANNER_LINE};
+use super::parts::{balance_block, banner, command, hide_link, muted_line, name_line, retry_button};
 use super::status::{self, Freshness};
 use crate::application::ports::{Time, UsageActions, UsageFeed, UsageHistory, UsagePorts, UsageSettings};
-use crate::domain::copy::{self, Clock, Notice, NO_SOURCE};
+use crate::domain::copy::{self, Clock};
 use crate::domain::first_run;
-use crate::domain::sizes::{self, Arrangement, DetailSizes, FirstRunSizes, Others, Sizes};
-use crate::domain::model::{self, Banner, Page, Provider, Why};
+use crate::domain::sizes::{self, Arrangement, DetailSizes, FirstRunSizes, Sizes};
+use crate::domain::model::{self, Page, Provider, Why};
 use crate::domain::overview;
-use crate::domain::rows::{self, RowTone};
+use crate::domain::dashboard::{self, PanelRow, Reset};
 
 /// How often the page redraws on its own, so "1 min ago" and the countdowns move.
 const TICK: Duration = Duration::from_secs(20);
@@ -258,69 +258,20 @@ impl UsagePage {
         })
     }
 
-    /// A plan provider: its column (medium and up) or its card (compact). When a column
-    /// beside it has a banner (`banner_row`), an empty line keeps both columns' meters level.
-    fn plan(&self, p: &Provider, sizes: &Sizes, banner_row: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        let look = meter::MeterLook::of(sizes);
-        let banner = match &p.banner {
-            Some(b) => Some(banner(p.key, b, self.hide_in_settings(p, t, cx), &self.actions, t)),
-            None => banner_row.then(|| div().min_h(px(BANNER_LINE))),
-        };
-        let balance = p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, sizes.balance, t));
-        match sizes.arrangement {
-            Arrangement::Small => {
-                let mut card = div()
-                    .flex()
-                    .flex_col()
-                    .pt(px(12.0))
-                    .px(px(sizes.card_pad))
-                    .pb(px(4.0))
-                    .border_w(1.0)
-                    .border_color(t.rule)
-                    .rounded(px(8.0))
-                    .child(self.heading(p, true, t, cx))
-                    .children(banner.map(|b| b.my(px(8.0))));
-                for (index, m) in p.meters.iter().enumerate() {
-                    if index > 0 {
-                        card = card.child(div().h(px(1.0)).flex_none().bg(t.rule));
-                    }
-                    card = card.child(meter::meter(m, look, t));
-                }
-                card.children(balance)
-            }
-            Arrangement::Side => div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                .gap(px(sizes.meter_gap))
-                .child(title(self.heading(p, false, t, cx), banner))
-                .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
-                .children(balance),
-            Arrangement::Stacked { .. } => div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                // More meters than half the row holds (Antigravity has four) take the whole row.
-                .when(p.meters.len() > 2, |plan| plan.col_span_full())
-                .gap(px(16.0))
-                .child(title(self.heading(p, false, t, cx), banner))
-                .child(
-                    div()
-                        .grid()
-                        .group(meter::CARD)
-                        .grid_cols(sizes::meter_columns(p.meters.len()))
-                        .gap(px(sizes.meter_gap))
-                        .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
-                        .children(balance),
-                ),
-        }
-    }
-
-    /// Another provider as a block in the grid (medium and up).
-    fn other(&self, p: &Provider, sizes: &Sizes, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        let block = div().flex().flex_col().min_w_0().gap(px(8.0)).items_start().child(self.heading(p, false, t, cx));
+    /// What another provider shows beside its name: its balance, its first number being
+    /// asked for, its notice, or its meters.
+    fn other(&self, p: &Provider, sizes: &Sizes, wide: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let block = div().flex().flex_col().min_w_0().gap(px(8.0)).items_start();
         if let Some(b) = &p.balance {
-            return block.child(big(&b.amount, "", sizes.balance, b.low, t)).child(muted_line(&b.caption, t));
+            let size = if wide { 40.0 } else { sizes.balance.min(40.0) };
+            return block.child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(px(8.0))
+                    .child(big(&b.amount, "", size, b.low, t))
+                    .child(div().pb(px(4.0)).text_size(px(13.0)).text_color(t.muted).child(b.caption.clone())),
+            );
         }
         if p.checking {
             // A small empty grid while the first number is asked for.
@@ -356,79 +307,6 @@ impl UsagePage {
         }
     }
 
-    /// Another provider as a list row (compact): name and what it says, then its amount or
-    /// one action.
-    fn other_row(&self, p: &Provider, last: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
-        let (detail, tone) = match (&p.balance, &p.banner) {
-            (Some(b), _) => (Some(b.caption.clone()), t.muted),
-            (None, Some(banner)) => {
-                let tone = match rows::tone(banner) {
-                    RowTone::Stale => t.stale,
-                    RowTone::Alert => t.alert,
-                    RowTone::Muted => t.muted,
-                };
-                (Some(rows::notice(&banner.notice.text, p.name).into_owned()), tone)
-            }
-            (None, None) if p.checking => (Some(format!("Checking {}…", p.name)), t.muted),
-            (None, None) => (p.meters.first().map(|m| m.caption.clone()), t.muted),
-        };
-        let action: Option<AnyElement> = match &p.banner {
-            Some(banner) if banner.retry => Some(small_button(gpui::SharedString::from(format!("retry-row-{:?}", p.key)), "Retry", Look::Outline, t)
-                .on_click({
-                    let actions = Rc::clone(&self.actions);
-                    let key = p.key;
-                    move |_, _, _| actions.retry(key)
-                })
-                .into_any_element()),
-            Some(Banner { notice: Notice { command: Some(c), .. }, .. }) => {
-                let label = gpui::SharedString::from(format!("copy-row-{c}"));
-                Some(copying_button(label, "Copy", Some(Icon::Copy), Look::Outline, (*c).to_owned(), t).h(px(28.0)).px(px(12.0)).into_any_element())
-            }
-            _ => None,
-        };
-        row(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .flex_1()
-                .min_w_0()
-                .child(self.heading(p, false, t, cx))
-                .children(detail.map(|d| div().text_size(px(13.0)).line_height(px(20.0)).text_color(tone).child(d)))
-                // The link's own padding hangs out to the left, so its words line up with the text.
-                .children(self.hide_in_settings(p, t, cx).map(|link| div().ml(px(-12.0)).child(link))),
-            last,
-            t,
-        )
-        .children(p.balance.as_ref().map(|b| serif(b.amount.clone(), 32.0, 32.0)))
-        .children(action)
-    }
-}
-
-/// A compact list row: min h 56, pad 8 0, a rule under it unless it is the last.
-fn row(content: Div, last: bool, t: &Waffle) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .min_h(px(56.0))
-        .py(px(8.0))
-        .when(!last, |r| r.border_b_w(1.0).border_color(t.rule))
-        .child(content)
-}
-
-/// The providers with no source, as a block: the names, then why there is no number.
-fn no_source(names: &[&str], t: &Waffle) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .min_w_0()
-        .gap(px(4.0))
-        .text_size(px(13.0))
-        .line_height(px(20.0))
-        .text_color(t.muted)
-        .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).child(names.join(", ")))
-        .children(NO_SOURCE.map(|line| div().child(line)))
 }
 
 impl Render for UsagePage {
@@ -472,45 +350,60 @@ impl Render for UsagePage {
         }
         let viewport = waffle::viewport(window);
         let sizes = Sizes::at(f32::from(viewport.width), f32::from(viewport.height));
+        let wide = f32::from(viewport.width) >= WIDE_FROM;
         let compact = sizes.class == Class::Compact;
-        let title = div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("Usage at a glance");
-        // Compact moves the freshness and refresh out of the header, beside the title.
-        let title = if compact {
-            // While refreshing the line says so, and the button steps aside.
-            let refresh = (self.freshness() != Freshness::Refreshing).then(|| self.header_refresh(&t));
+        let pad = if wide { WIDE_PAD } else { sizes.pad };
+        // The page bar: the serif title on a wide page, the quiet one beside the freshness on a
+        // narrower one. While refreshing the line says so, and the button steps aside.
+        let refresh = (self.freshness() != Freshness::Refreshing).then(|| self.header_refresh(&t));
+        let fresh = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(status::freshness(&self.freshness_fit(sizes.short_words), &t))
+            .children(refresh);
+        let bar = if wide {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .h(px(BAR))
+                .flex_none()
+                .child(serif("Usage", 32.0, 40.0))
+                .child(fresh)
+        } else {
             div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(px(12.0))
                 .min_h(px(28.0))
-                .child(title)
-                .child(div().flex().items_center().gap(px(6.0)).child(status::freshness(&self.freshness_fit(sizes.short_words), &t)).children(refresh))
-        } else {
-            title
+                .child(div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("Usage at a glance"))
+                .child(fresh)
         };
         let body = div()
             .flex()
             .flex_col()
             .w_full()
-            .max_w(px(CONTENT_MAX + 2.0 * sizes.pad))
+            .max_w(px(CONTENT_MAX + 2.0 * pad))
             .mx_auto()
-            .gap(px(sizes.gap))
-            .pt(px(sizes.top))
-            .px(px(sizes.pad))
-            .pb(px(sizes.bottom))
+            .px(px(pad))
+            .pt(px(if wide { 0.0 } else { sizes.top }))
+            .pb(px(if wide { WIDE_BOTTOM } else { sizes.bottom }))
             // Its full height, so the page scrolls rather than squeezing it into the window.
             .flex_none()
-            .child(title);
-        let body = match page {
-            Page::Loading => body.child(muted_line("Checking your providers…", &t)),
-            Page::Empty => body
+            .child(bar);
+        let blocks = div().flex().flex_col().gap(px(if wide { WIDE_GAP } else { sizes.gap })).pt(px(if wide { WIDE_TOP } else { sizes.gap }));
+        let blocks = match page {
+            Page::Loading => blocks.child(muted_line("Checking your providers…", &t)),
+            Page::Empty => blocks
                 .child(serif("Nothing to watch yet.", 32.0, 36.0))
                 .child(muted_line("Every provider is hidden. Turn one on in Settings.", &t)),
             Page::Shown { offline, plans, others, unsupported } => {
                 // The offline banner (the System sheet's "State offline"): one chip panel for the
                 // whole app, its action beside the words and under them in a compact page.
-                let banner = offline.then(|| {
+                let offline = offline.then(|| {
                     div()
                         .flex()
                         .when(compact, |panel| panel.flex_col().items_start().gap(px(8.0)))
@@ -524,87 +417,29 @@ impl Render for UsagePage {
                         .child("You're offline. Showing the last readings.")
                         .child(self.retry_all_button(&t))
                 });
-                let plans_block = if compact {
-                    div().flex().flex_col().gap(px(sizes.provider_gap)).children(plans.iter().map(|p| self.plan(p, &sizes, false, &t, cx)))
-                } else {
-                    let banner_row = plans.iter().any(|p| p.banner.is_some());
-                    // Two plans a row, a plan with more meters than half a row holds alone. The
-                    // rows are painted bottom first, so a meter's detail card, which hangs below
-                    // it, is drawn over the row under it rather than under it.
-                    let mut rows: Vec<Vec<&Provider>> = Vec::new();
-                    for p in plans.iter() {
-                        match rows.last_mut() {
-                            Some(row) if p.meters.len() <= 2 && row.len() == 1 && row[0].meters.len() <= 2 => row.push(p),
-                            _ => rows.push(vec![p]),
-                        }
-                    }
-                    let rows: Vec<Div> = rows
-                        .into_iter()
-                        .map(|row| div().grid().grid_cols(2).gap(px(sizes.provider_gap)).children(row.into_iter().map(|p| self.plan(p, &sizes, banner_row, &t, cx))))
-                        .collect();
-                    div().flex().flex_col_reverse().gap(px(sizes.provider_gap)).children(rows.into_iter().rev())
-                };
-                let heading = div()
-                    .text_size(px(13.0))
-                    .line_height(px(20.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.muted)
-                    .child("Other providers");
-                let others_block = match sizes.others {
-                    Others::List => {
-                        let count = others.len() + usize::from(!unsupported.is_empty());
-                        let mut list = div().flex().flex_col().mt(px(sizes.others_top)).child(heading.pb(px(4.0)));
-                        for (index, p) in others.iter().enumerate() {
-                            list = list.child(self.other_row(p, index + 1 == count, &t, cx));
-                        }
-                        if !unsupported.is_empty() {
-                            list = list.child(row(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.0))
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).text_color(t.muted).child(unsupported.join(", ")))
-                                    .child(div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.muted).child(NO_SOURCE[0])),
-                                true,
-                                &t,
-                            ));
-                        }
-                        list
-                    }
-                    Others::Grid(columns) => div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(sizes.others_heading_gap))
-                        .mt(px(sizes.others_top))
-                        .pt(px(sizes.others_pad))
-                        .border_t_w(1.0)
-                        .border_color(t.rule)
-                        .child(heading)
-                        .child(
-                            div()
-                                .grid()
-                                .grid_cols(u16::try_from(columns).unwrap_or(4))
-                                .items_start()
-                                .gap(px(sizes.others_gap))
-                                .children(others.iter().map(|p| self.other(p, &sizes, &t, cx)))
-                                .when(!unsupported.is_empty(), |grid| grid.child(no_source(&unsupported, &t))),
-                        ),
-                };
-                // The detail card of a meter opens over "Other providers"; reversed, the others
-                // are placed first in the tree (so painted first) and the plans on top.
-                let has_others = !others.is_empty() || !unsupported.is_empty();
-                body.children(banner).child(
+                // Each plan's stale or failure line, above everything it is about.
+                let notices: Vec<Div> = plans
+                    .iter()
+                    .filter_map(|p| p.banner.as_ref().map(|b| banner(p.key, b, self.hide_in_settings(p, &t, cx), &self.actions, &t)))
+                    .collect();
+                let notices = (!notices.is_empty()).then(|| div().flex().flex_col().gap(px(8.0)).children(notices));
+                let hero = self.hero(&plans, &clock, wide, &sizes, &t, cx);
+                let windows = self.all_windows(&plans, wide, &t, cx);
+                let others = self.others(&others, &unsupported, wide, &sizes, &t, cx);
+                // A meter's detail card hangs below it: reversed, the later blocks are painted
+                // first and the ones above them on top.
+                blocks.children(offline).children(notices).child(
                     div()
                         .flex()
                         .flex_col_reverse()
-                        .gap(px(sizes.gap))
-                        .when(has_others, |stack| stack.child(others_block))
-                        .child(plans_block),
+                        .gap(px(if wide { WIDE_GAP } else { sizes.gap }))
+                        .children(others)
+                        .child(windows)
+                        .children(hero),
                 )
             }
         };
+        let body = body.child(blocks);
         let backdrop = super::backdrop::backdrop(snapshot.as_deref(), &t, window, cx);
         div().id("usage").relative().flex().flex_col().flex_1().min_h_0().overflow_y_scroll().child(backdrop).child(body)
     }
@@ -619,7 +454,196 @@ impl UsagePage {
     }
 }
 
-/// A plan column's name with its banner under it, 12 apart (the meters keep their own gap).
-fn title(heading: impl IntoElement, banner: Option<Div>) -> Div {
-    div().flex().flex_col().gap(px(12.0)).child(heading).children(banner)
+
+/// From this width (beside the side panel) the page takes the wide dashboard: the serif page
+/// bar, the hero beside the next resets, and each plan's windows on one row.
+const WIDE_FROM: f32 = 900.0;
+/// The wide page's side padding.
+const WIDE_PAD: f32 = 56.0;
+/// The wide page bar's height.
+const BAR: f32 = 72.0;
+/// Under the wide page bar.
+const WIDE_TOP: f32 = 24.0;
+/// Under the wide page's last block.
+const WIDE_BOTTOM: f32 = 64.0;
+/// Between the wide page's blocks.
+const WIDE_GAP: f32 = 48.0;
+/// The hero's waffle pitch and number on a wide page.
+const HERO_PITCH: f32 = 20.0;
+const HERO_NUMBER: f32 = 96.0;
+/// The small waffles of "All windows".
+const SMALL_PITCH: f32 = 7.0;
+/// The name column of "All windows" and "Other providers".
+const NAME_COLUMN: f32 = 150.0;
+/// The "Next resets" column beside the hero.
+const RESETS_COLUMN: f32 = 400.0;
+
+impl UsagePage {
+    /// Each provider's line for the side panel, from the same page the overview draws.
+    pub fn panel_rows(&self) -> Vec<PanelRow> {
+        let snapshot = self.feed.shared_snapshot();
+        let (clock, settings) = self.clock();
+        match model::page(snapshot.as_deref(), &settings, &clock) {
+            Page::Shown { plans, others, unsupported, .. } => dashboard::panel_rows(&plans, &others, &unsupported),
+            Page::Loading | Page::Empty => Vec::new(),
+        }
+    }
+
+    /// The hero: the window closest to its limit, big, with what resets today beside it (wide)
+    /// or under it.
+    fn hero(&self, plans: &[Provider], clock: &Clock<'_>, wide: bool, sizes: &Sizes, t: &Waffle, cx: &mut Context<Self>) -> Option<Div> {
+        let closest = dashboard::closest(plans);
+        let resets = dashboard::resets_today(plans, clock);
+        if closest.is_none() && resets.is_empty() {
+            return None;
+        }
+        let left = closest.map(|c| {
+            // The number says it in the alert colour; the badge would say it twice.
+            let mut shown = c.meter.clone();
+            shown.badge = false;
+            let (pitch, number) = match (wide, sizes.class) {
+                (true, _) => (HERO_PITCH, HERO_NUMBER),
+                (false, Class::Compact) => (12.0, 48.0),
+                (false, _) => (16.0, 64.0),
+            };
+            let look = meter::MeterLook { arrangement: Arrangement::Side, pitch, number, marks: true };
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .min_w_0()
+                .child(small_heading("Closest to a limit", t))
+                .child(self.heading(c.provider, true, t, cx))
+                .child(meter::meter(&shown, look, t))
+        });
+        let next = self.next_resets(&resets, dashboard::weekly_days(plans, clock), wide, t, cx);
+        Some(if wide {
+            div()
+                .flex()
+                .items_start()
+                .gap(px(56.0))
+                .children(left.map(|l| l.flex_1()))
+                .child(next.w(px(RESETS_COLUMN)).flex_none())
+        } else {
+            div().flex().flex_col().gap(px(32.0)).children(left).child(next)
+        })
+    }
+
+    /// "Next resets": today's resets, soonest first, each a way into its provider's page, then
+    /// the days the weekly windows reset.
+    fn next_resets(&self, resets: &[Reset], weekly: Option<String>, wide: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let head = if wide {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(small_heading("Next resets", t))
+                .child(div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.faint).child("Today"))
+        } else {
+            small_heading("Next resets today", t)
+        };
+        let line = || div().flex().items_center().gap(px(12.0)).py(px(12.0)).border_t_w(1.0).border_color(t.rule).text_size(px(13.0)).line_height(px(20.0));
+        let mut list = div().flex().flex_col().border_b_w(1.0).border_color(t.rule);
+        if resets.is_empty() {
+            list = list.child(line().text_color(t.muted).child("Nothing else resets today."));
+        }
+        for (index, reset) in resets.iter().enumerate() {
+            let key = reset.key;
+            list = list.child(
+                line()
+                    .id(gpui::ElementId::NamedInteger("next-reset".into(), index as u64))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(t.chip))
+                    .child(div().w(px(80.0)).flex_none().font_weight(FontWeight::SEMIBOLD).child(reset.time.clone()))
+                    .child(div().flex_1().min_w_0().truncate().child(reset.label.clone()))
+                    .child(div().flex_none().text_color(t.muted).child(reset.value.clone()))
+                    .on_click(cx.listener(move |this, _, window, cx| this.open(key, window, cx))),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(head)
+            .child(list)
+            .children(weekly.map(|w| div().text_size(px(13.0)).line_height(px(20.0)).text_color(t.faint).child(w)))
+    }
+
+    /// "All windows": a row for each plan, its name then its windows' small meters.
+    fn all_windows(&self, plans: &[Provider], wide: bool, t: &Waffle, cx: &mut Context<Self>) -> Div {
+        let head = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .pb(px(8.0))
+            .child(div().text_size(px(14.0)).line_height(px(20.0)).font_weight(FontWeight::SEMIBOLD).child("All windows"))
+            .child(status::legend(self.warn_at(), t));
+        let look = meter::MeterLook { arrangement: Arrangement::Small, pitch: SMALL_PITCH, number: 24.0, marks: false };
+        let rows = plans.iter().map(|p| {
+            let meters = div()
+                .grid()
+                .grid_cols(if wide { 4 } else { 2 })
+                .gap_x(px(16.0))
+                .flex_1()
+                .min_w_0()
+                .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
+                .children(p.balance.as_ref().map(|b| balance_block(&b.amount, &b.caption, b.low, 24.0, t)));
+            let name = div().pt(px(12.0)).child(self.heading(p, false, t, cx));
+            let row = div().flex().py(px(8.0)).border_t_w(1.0).border_color(t.rule);
+            if wide {
+                row.items_start().gap(px(16.0)).child(name.w(px(NAME_COLUMN)).flex_none()).child(meters)
+            } else {
+                row.flex_col().child(name).child(meters)
+            }
+        });
+        div().flex().flex_col().child(head).children(rows)
+    }
+
+    /// "Other providers": each one's name then what it shows, and one quiet line for the
+    /// providers with no usage source.
+    fn others(&self, others: &[Provider], unsupported: &[&str], wide: bool, sizes: &Sizes, t: &Waffle, cx: &mut Context<Self>) -> Option<Div> {
+        if others.is_empty() && unsupported.is_empty() {
+            return None;
+        }
+        let rows = others.iter().map(|p| {
+            let name = div().child(self.heading(p, false, t, cx));
+            let row = div().flex().py(px(12.0)).border_t_w(1.0).border_color(t.rule);
+            let body = self.other(p, sizes, wide, t, cx);
+            if wide {
+                row.items_start().gap(px(16.0)).child(name.w(px(NAME_COLUMN)).flex_none()).child(body.flex_1())
+            } else {
+                row.flex_col().gap(px(8.0)).child(name).child(body)
+            }
+        });
+        let none = (!unsupported.is_empty()).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .py(px(12.0))
+                .border_t_w(1.0)
+                .border_color(t.rule)
+                .text_size(px(13.0))
+                .line_height(px(20.0))
+                .text_color(t.faint)
+                .child(Icon::Dash.draw(14.0, t.faint))
+                .child(format!("No usage source yet for {}", names(unsupported)))
+        });
+        Some(div().flex().flex_col().child(small_heading("Other providers", t).pb(px(8.0))).children(rows).children(none))
+    }
+}
+
+/// A block's quiet heading: 13/500 muted.
+fn small_heading(text: &'static str, t: &Waffle) -> Div {
+    div().text_size(px(13.0)).line_height(px(20.0)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child(text)
+}
+
+/// "Grok", "Grok and Antigravity", "A, B and C".
+fn names(list: &[&str]) -> String {
+    match list {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }

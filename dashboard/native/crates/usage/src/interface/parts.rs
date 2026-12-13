@@ -171,8 +171,17 @@ pub fn banner(key: ProviderKey, banner: &Banner, hide: Option<AnyElement>, actio
                 .text_size(px(13.0))
                 .line_height(px(20.0))
                 .text_color(color)
-                .child(if stale { Icon::Clock } else { Icon::Warn }.draw(14.0, color))
-                .child(banner.notice.text.clone())
+                // The words wrap in a narrow page rather than run past its edge, the mark
+                // beside their first line.
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.0))
+                        .min_w_0()
+                        .child(div().pt(px(3.0)).child(if stale { Icon::Clock } else { Icon::Warn }.draw(14.0, color)))
+                        .child(div().min_w_0().child(banner.notice.text.clone())),
+                )
                 .when(banner.retry, |line| line.child(div().ml(px(4.0)).child(small_retry_button(key, actions, t))))
                 .children(hide),
         )

@@ -80,12 +80,41 @@ pub fn unzoomed(device: f32) -> f32 {
 }
 
 /// The window's viewport in design pixels: its size divided by the zoom, like a browser's CSS
-/// viewport. Every layout class and fluid size is decided on this, never on
+/// viewport, less the width the window's sidebar takes ([`set_sidebar`]). Every page decides
+/// its layout class and fluid sizes on this, the room it is drawn in, never on
 /// `Window::viewport_size`.
 pub fn viewport(window: &Window) -> Size<Pixels> {
+    let whole = window_viewport(window);
+    let side = sidebar(window);
+    Size { width: gpui::px((f32::from(whole.width) - side).max(0.0)), height: whole.height }
+}
+
+/// The whole window's viewport in design pixels, the sidebar included: what the window's own
+/// chrome is laid out on.
+pub fn window_viewport(window: &Window) -> Size<Pixels> {
     let size = window.viewport_size();
     let z = zoom();
     Size { width: gpui::px(f32::from(size.width) / z), height: gpui::px(f32::from(size.height) / z) }
+}
+
+thread_local! {
+    /// The width each window's sidebar takes, in design pixels, by window.
+    static SIDEBARS: std::cell::RefCell<std::collections::HashMap<gpui::WindowId, f32>> = std::cell::RefCell::default();
+}
+
+/// Says that `window`'s sidebar takes `width` design pixels at its left, so [`viewport`] gives
+/// the pages the room beside it. The window's root sets this as it draws, before its pages.
+pub fn set_sidebar(window: &Window, width: f32) {
+    let id = window.window_handle().window_id();
+    SIDEBARS.with(|map| {
+        map.borrow_mut().insert(id, width.max(0.0));
+    });
+}
+
+/// The width `window`'s sidebar takes, 0 for a window with none.
+pub fn sidebar(window: &Window) -> f32 {
+    let id = window.window_handle().window_id();
+    SIDEBARS.with(|map| map.borrow().get(&id).copied().unwrap_or(0.0))
 }
 
 #[cfg(test)]

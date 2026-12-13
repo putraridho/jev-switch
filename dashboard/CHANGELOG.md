@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A side panel replaces the header, and Usage is a dashboard.** The pages, each provider's fullest window and Settings now sit in a panel on the left; it folds to a strip of icons (`Ctrl+Alt+\`, `Cmd+Alt+\` on a Mac) and opens as a drawer on a narrow window. Usage opens on the window closest to its limit, what resets today and when the weekly windows reset, then every plan's windows on one row.
 - **The preview pane's browser starts on a slow machine.** When the browser took its DevTools connection but answered late, as it can on Windows while still starting, the preview pane gave up at once. It now asks again for up to 10 seconds.
 
 ## 1.0.7

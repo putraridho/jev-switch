@@ -265,17 +265,28 @@ pub fn start(program: &Path) -> io::Result<Started> {
 mod tests {
     use super::*;
 
-    /// A DevTools port that takes the first ask and never answers it, then lists one page.
+    /// A DevTools port that takes the first ask and never answers it, then lists one page to
+    /// every later ask. Each ask is read to its end before the answer: a socket closed with
+    /// part of the ask unread is reset, and the reset can reach the client before the answer.
     fn slow_then_listing() -> u16 {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             let (silent, _) = listener.accept().unwrap();
-            let (mut answered, _) = listener.accept().unwrap();
-            let mut ask = [0u8; 1024];
-            let _ = answered.read(&mut ask);
             let body = r#"[{"type":"page","webSocketDebuggerUrl":"ws://127.0.0.1:9/devtools/page/P1"}]"#;
-            let _ = write!(answered, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            for answered in listener.incoming() {
+                let Ok(mut answered) = answered else { continue };
+                let mut ask = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !ask.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match answered.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => ask.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let _ = write!(answered, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                let _ = answered.flush();
+            }
             drop(silent);
         });
         port

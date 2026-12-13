@@ -33,10 +33,26 @@ pub enum Icon {
     Mark,
     /// The arc of a spinner.
     Spin,
+    /// The Usage page: four dots, one hollow.
+    Usage,
+    /// Chat: a speech bubble.
+    Chat,
+    /// Agents: a robot's head.
+    Agents,
+    /// Settings: a gear.
+    Settings,
+    /// The sidebar's toggle: a window with its left pane marked.
+    Panel,
+    /// The app mark's red square (with [`Icon::BrandPaper`] and [`Icon::BrandSalmon`] on top).
+    BrandSquare,
+    /// The app mark's paper stripes.
+    BrandPaper,
+    /// The app mark's salmon stripes.
+    BrandSalmon,
 }
 
 impl Icon {
-    const ALL: [(Self, &'static str, &'static [u8]); 12] = [
+    const ALL: [(Self, &'static str, &'static [u8]); 20] = [
         (Self::Refresh, "icons/refresh.svg", include_bytes!("../assets/icons/refresh.svg")),
         (Self::Clock, "icons/clock.svg", include_bytes!("../assets/icons/clock.svg")),
         (Self::Warn, "icons/warn.svg", include_bytes!("../assets/icons/warn.svg")),
@@ -49,6 +65,14 @@ impl Icon {
         (Self::Dots, "icons/dots.svg", include_bytes!("../assets/icons/dots.svg")),
         (Self::Mark, "icons/mark.svg", include_bytes!("../assets/icons/mark.svg")),
         (Self::Spin, "icons/spin.svg", include_bytes!("../assets/icons/spin.svg")),
+        (Self::Usage, "icons/usage.svg", include_bytes!("../assets/icons/usage.svg")),
+        (Self::Chat, "icons/chat.svg", include_bytes!("../assets/icons/chat.svg")),
+        (Self::Agents, "icons/agents.svg", include_bytes!("../assets/icons/agents.svg")),
+        (Self::Settings, "icons/settings.svg", include_bytes!("../assets/icons/settings.svg")),
+        (Self::Panel, "icons/panel.svg", include_bytes!("../assets/icons/panel.svg")),
+        (Self::BrandSquare, "icons/brand-square.svg", include_bytes!("../assets/icons/brand-square.svg")),
+        (Self::BrandPaper, "icons/brand-paper.svg", include_bytes!("../assets/icons/brand-paper.svg")),
+        (Self::BrandSalmon, "icons/brand-salmon.svg", include_bytes!("../assets/icons/brand-salmon.svg")),
     ];
 
     fn path(self) -> &'static str {
@@ -59,6 +83,19 @@ impl Icon {
     pub fn draw(self, size: f32, color: Hsla) -> Svg {
         svg().path(self.path()).size(px(size)).flex_none().text_color(color)
     }
+}
+
+/// The Flashboard app mark at `size` px: the red square of the app icon (`packaging/icons`)
+/// crossed by its paper and salmon stripes, in the icon's own colours on either theme.
+pub fn app_mark(size: f32) -> gpui::Div {
+    let layer = |icon: Icon, color: Hsla| icon.draw(size, color).absolute().top_0().left_0();
+    gpui::div()
+        .relative()
+        .flex_none()
+        .size(px(size))
+        .child(layer(Icon::BrandSquare, crate::theme::brand::RED))
+        .child(layer(Icon::BrandSalmon, crate::theme::brand::SALMON))
+        .child(layer(Icon::BrandPaper, crate::theme::brand::PAPER))
 }
 
 /// Serves the bundled icons to GPUI (`Application::with_assets`).

@@ -322,7 +322,10 @@ impl MeterLook {
 fn label(meter: &Meter, small: bool, t: &Tokens) -> Div {
     let row = div().flex().items_center().gap(px(8.0)).min_w_0();
     if small {
+        // A narrow column puts "Near limit" under the window's name.
         return row
+            .flex_wrap()
+            .gap_y(px(2.0))
             .text_size(px(13.0))
             .font_weight(FontWeight::MEDIUM)
             .text_color(t.muted)

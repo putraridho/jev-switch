@@ -318,8 +318,10 @@ pub fn page(
             .when(!p.meters.is_empty(), |col| col.child(div().grid().grid_cols(2).gap(px(48.0)).children(p.meters.iter().map(|m| meter::meter(m, look, t)))))
             .children(balance)
             .child(history),
+        // The side panel has no room for the way back, so the compact page keeps its own.
         DetailLayout::Compact => body
             .gap(px(24.0))
+            .child(title())
             .child(freshness)
             .children(banner)
             .children(p.meters.iter().map(|m| meter::meter(m, look, t)))
