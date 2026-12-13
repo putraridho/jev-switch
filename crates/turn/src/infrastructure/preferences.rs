@@ -1,6 +1,7 @@
 //! Choices that carry over to the next `jev-code`: what the person set with `/mode`,
 //! `/model`, `/effort`, `/verify`, `/orchestrate`, `/provider` and `/thinking` (or Shift-Tab)
-//! stays set. One small file each in the state folder, replaced whole so a crash never leaves
+//! stays set, and Turnout reads and writes the same files, so a choice made in one is the
+//! other's next default. One small file each in the state folder, replaced whole so a crash never leaves
 //! half a word; a missing or unreadable file is no choice at all, and the environment or the
 //! default decides.
 
@@ -9,8 +10,8 @@ use std::path::Path;
 use jev_approval::domain::mode::Mode;
 use jev_approval::infrastructure::mode_store;
 use jev_routing::domain::decide::Pin;
-use jev_turn::domain::effort::EffortSetting;
-use jev_turn::domain::verify_mode::VerifyMode;
+use crate::domain::effort::EffortSetting;
+use crate::domain::verify_mode::VerifyMode;
 
 const MODEL_FILE: &str = "model";
 const EFFORT_FILE: &str = "effort";

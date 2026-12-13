@@ -18,10 +18,9 @@ use tokio::sync::{oneshot, Mutex};
 use crate::application::{Command, EnginePort, PlanRow, Provider, Steer, Update};
 use crate::domain::asks::{Approval, ApprovalAnswer, Choice, Question, Questions, Reply};
 use crate::domain::elsewhere::{Elsewhere, Place, RunningThere};
-use crate::domain::session::{Effort, Mode, Pick};
 use crate::domain::transcript::{Edit, Route, Step, StepState, Switch, Turn, TurnEnd, TurnEvent};
-use crate::infrastructure::forms;
 use crate::infrastructure::history::place_of;
+use crate::infrastructure::{forms, prefs};
 
 /// Milliseconds since the epoch.
 pub fn now_ms() -> u64 {
@@ -111,6 +110,11 @@ impl Host {
         while let Some(command) = inbox.recv().await {
             match command {
                 Command::Open { folder, resume } => self.open(folder, resume).await,
+                Command::Keep(steer) => {
+                    if let Some(state) = engine::state_dir() {
+                        prefs::keep(&state, &steer);
+                    }
+                }
                 Command::Send {
                     text,
                     attachments,
@@ -340,7 +344,15 @@ async fn watch_elsewhere(
 ) {
     let mut last: Option<Elsewhere> = None;
     let mut relayed = Relayed::default();
+    let mut kept: Option<Steer> = None;
     loop {
+        if let Some(state) = engine::state_dir() {
+            let now = prefs::load(&state);
+            if kept.as_ref() != Some(&now) {
+                let _ = updates.send(Update::Steer(now.clone()));
+                kept = Some(now);
+            }
+        }
         tokio::time::sleep(LOOK_EVERY).await;
         if updates.is_closed() {
             return;
@@ -562,25 +574,9 @@ fn lock<T>(shared: &Shared<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn apply_steer(eng: &mut engine::Engine, steer: &Steer) {
-    eng.set_mode(match steer.mode {
-        Mode::Ask => engine::Mode::Ask,
-        Mode::Edit => engine::Mode::Edit,
-        Mode::Plan => engine::Mode::Plan,
-        Mode::Auto => engine::Mode::Auto,
-    });
-    eng.set_pin(match &steer.pick {
-        Pick::Auto => engine::Pin::Auto,
-        Pick::Provider(p) => p.parse().map_or(engine::Pin::Auto, engine::Pin::Provider),
-        Pick::Model { provider, model } => provider
-            .parse()
-            .map_or(engine::Pin::Auto, |p| engine::Pin::Model(p, model.clone())),
-    });
-    eng.set_effort(match steer.effort {
-        Effort::Default => engine::EffortSetting::Auto,
-        Effort::Low => engine::EffortSetting::Fixed(engine::Effort::Low),
-        Effort::Medium => engine::EffortSetting::Fixed(engine::Effort::Medium),
-        Effort::High => engine::EffortSetting::Fixed(engine::Effort::High),
-    });
+    eng.set_mode(prefs::engine_mode(steer.mode));
+    eng.set_pin(prefs::pin(&steer.pick));
+    eng.set_effort(prefs::effort(steer.effort));
     eng.set_orchestrate(steer.orchestrate);
 }
 

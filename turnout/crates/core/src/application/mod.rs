@@ -23,6 +23,8 @@ pub enum Command {
         folder: String,
         resume: Option<String>,
     },
+    /// Keep the mode, model, effort and helpers for the next session, here and in jev-code.
+    Keep(Steer),
     /// Run a turn.
     Send {
         text: String,
@@ -81,6 +83,8 @@ pub enum Update {
     Approval(Approval),
     /// The approval isn't needed any more (answered elsewhere, or the turn moved on).
     ApprovalGone(u64),
+    /// The kept mode, model, effort and helpers: at start, and when jev-code changes them.
+    Steer(Steer),
     /// The AI asks questions.
     Questions(Questions),
     /// The questions aren't needed any more.

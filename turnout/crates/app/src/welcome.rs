@@ -255,6 +255,7 @@ impl Workspace {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.session.mode = mode;
+                        this.keep_steer();
                         cx.notify();
                     })),
             );
@@ -366,7 +367,11 @@ impl Workspace {
                 .child(step(
                     "3",
                     "When the AI wants to do something",
-                    Some("Same choice as jev-code's mode".into()),
+                    Some(if self.session.mode == Mode::Plan {
+                        "jev-code is in plan mode; pick one to change it".into()
+                    } else {
+                        "Same choice as jev-code's mode".into()
+                    }),
                     div()
                         .flex()
                         .flex_col()

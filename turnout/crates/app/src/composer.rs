@@ -343,6 +343,7 @@ impl Workspace {
                     .child(mode.label())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.session.mode = mode;
+                        this.keep_steer();
                         cx.notify();
                     })),
             );
@@ -432,6 +433,7 @@ impl Workspace {
                 .render(t)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.session.pick = Pick::Auto;
+                    this.keep_steer();
                     this.menu = None;
                     cx.notify();
                 })),
@@ -490,6 +492,7 @@ impl Workspace {
                 .tooltip(crate::tooltip::text("Split big work across models"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.session.orchestrate = !this.session.orchestrate;
+                    this.keep_steer();
                     cx.notify();
                 })),
         )
@@ -505,6 +508,7 @@ impl Workspace {
                 .render(t)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.session.pick = Pick::Provider(p.clone());
+                    this.keep_steer();
                     this.menu = None;
                     cx.notify();
                 })),
@@ -526,6 +530,7 @@ impl Workspace {
                             provider: provider.clone(),
                             model: model.clone(),
                         };
+                        this.keep_steer();
                         this.menu = None;
                         cx.notify();
                     })),
@@ -549,6 +554,7 @@ impl Workspace {
                     .render(t)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.session.effort = e;
+                        this.keep_steer();
                         this.menu = None;
                         cx.notify();
                     })),

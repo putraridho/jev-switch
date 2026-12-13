@@ -46,6 +46,14 @@ pub use jev_turn::infrastructure::desktop_history::{
 /// DeepSeek turns can ask the person questions.
 pub use jev_backend::infrastructure::ask_mcp::serve_if_asked as serve_question_tool_if_asked;
 
+/// The choices jev-code keeps between sessions (mode, model pin, effort, orchestration), in
+/// the same files, so a choice made in the terminal or in the app is the other's default.
+pub mod prefs {
+    pub use jev_approval::application::mode_store::save as save_mode_with;
+    pub use jev_shared::infrastructure::system_host::SystemHost;
+    pub use jev_turn::infrastructure::preferences::{save_effort, save_flag, save_pin, Flag, Saved};
+}
+
 pub mod live {
     pub use jev_turn::infrastructure::inflight::{
         begin_in, doing, end, marker_alive, process_alive, routed, running_elsewhere, Marker, DESKTOP, TERMINAL,

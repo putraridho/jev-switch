@@ -330,6 +330,12 @@ impl Workspace {
                 self.reload_saved(cx);
             }
             Update::Providers(p) => self.providers = p,
+            Update::Steer(steer) => {
+                self.session.mode = steer.mode;
+                self.session.pick = steer.pick;
+                self.session.effort = steer.effort;
+                self.session.orchestrate = steer.orchestrate;
+            }
             Update::Plans(p) => self.plans = p,
             Update::Models(m) => self.models = m,
             Update::Undone(line) => self.notice = Some(line),
@@ -370,6 +376,11 @@ impl Workspace {
             effort: self.session.effort,
             orchestrate: self.session.orchestrate,
         }
+    }
+
+    /// Keep the mode, model, effort and helpers for the next session here and in jev-code.
+    pub(crate) fn keep_steer(&self) {
+        self.host.send(Command::Keep(self.steer()));
     }
 
     /// Sends the last turn's message again.
