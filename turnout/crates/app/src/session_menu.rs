@@ -1,5 +1,5 @@
 //! The session's own actions, behind the "…" beside its title: rename, pin, copy, save as
-//! Markdown and archive. Pin and archive are the same marks the terminal's `/sessions` sets.
+//! Markdown, compact and archive. Pin and archive are the same marks the terminal's `/sessions` sets.
 
 use gpui::prelude::*;
 use gpui::{deferred, div, px, Context, Div, Focusable, Window};
@@ -56,6 +56,36 @@ impl Workspace {
         el
     }
 
+    /// "Compact the chat", with how full the context is and what compacting does.
+    fn compact_row(&self, t: Type, cx: &mut Context<Self>) -> impl IntoElement {
+        let pct = self.session.context_percent();
+        let mut row = MenuRow::new("session-compact", "Compact the chat")
+            .lead(Icon::Layers.view(t.icon(), Palette::text2()))
+            .dim(self.session.turns.is_empty() || self.session.busy());
+        if let Some(p) = pct {
+            row = row.hint(format!("{p}% full"));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .child(row.render(t).on_click(cx.listener(|this, _, _, cx| {
+                this.menu = None;
+                this.compact(cx);
+                cx.notify();
+            })))
+            .children(pct.map(|p| div().px(t.len(8.0)).child(crate::ui::usage_bar(p, t))))
+            .child(
+                div()
+                    .px(t.len(8.0))
+                    .pt(t.len(4.0))
+                    .pb(t.len(6.0))
+                    .max_w(t.len(300.0))
+                    .text_size(t.small())
+                    .text_color(Palette::muted())
+                    .child("Sums up the chat so far and carries on in a fresh one with more room"),
+            )
+    }
+
     fn session_menu(&self, t: Type, cx: &mut Context<Self>) -> Div {
         let saved = self.session.key.is_some();
         let pinned = self.pinned();
@@ -99,6 +129,8 @@ impl Workspace {
                         }
                     })),
             )
+            .child(divider())
+            .child(self.compact_row(t, cx))
             .child(divider())
             .child(
                 MenuRow::new("session-copy", "Copy the last answer")

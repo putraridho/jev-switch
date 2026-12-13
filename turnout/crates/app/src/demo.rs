@@ -552,6 +552,7 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
         "menu-effort" => ws.menu = Some(Menu::Effort),
         "session-menu" => {
             ws.session.key = Some("a".into());
+            ws.session.context = Some((124_000, 200_000));
             ws.menu = Some(Menu::Session);
         }
         "command-menu" => ws.composer.update(cx, |a, cx| a.set_text("/", cx)),
