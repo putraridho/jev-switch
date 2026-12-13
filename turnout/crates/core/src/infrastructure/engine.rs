@@ -20,6 +20,7 @@ use crate::domain::asks::{Approval, ApprovalAnswer, Choice, Question, Questions,
 use crate::domain::elsewhere::{Elsewhere, Place, RunningThere};
 use crate::domain::session::{Effort, Mode, Pick};
 use crate::domain::transcript::{Edit, Route, Step, StepState, Switch, Turn, TurnEnd, TurnEvent};
+use crate::infrastructure::forms;
 use crate::infrastructure::history::place_of;
 
 /// Milliseconds since the epoch.
@@ -602,6 +603,50 @@ impl TurnoutUi {
     }
 }
 
+/// Put `questions` on the card for the engine's request `request` and wait for the answers.
+fn show_questions(
+    updates: &UnboundedSender<Update>,
+    waits: &Shared<Waits>,
+    request: &str,
+    questions: Vec<Question>,
+    from: Option<String>,
+    note: Option<String>,
+) -> oneshot::Receiver<Vec<engine::QuestionAnswer>> {
+    let (tx, rx) = oneshot::channel();
+    let id = {
+        let mut waits = lock(waits);
+        let id = waits.id_for(request);
+        waits.questions.insert(id, tx);
+        id
+    };
+    let _ = updates.send(Update::Questions(Questions {
+        id,
+        questions,
+        shown_ms: now_ms(),
+        from,
+        note,
+    }));
+    rx
+}
+
+/// Take the card for the engine's request `request` down: the CLI withdrew it.
+fn withdraw_questions(updates: &UnboundedSender<Update>, waits: &Shared<Waits>, request: &str) {
+    let id = {
+        let mut waits = lock(waits);
+        let id = waits.by_request.remove(request);
+        if let Some(id) = id {
+            waits.questions.remove(&id);
+        }
+        id
+    };
+    if let Some(id) = id {
+        let _ = updates.send(Update::QuestionsGone(id));
+    }
+}
+
+/// How many times a form whose answer does not fit is shown again before it is cancelled.
+const FORM_TRIES: usize = 3;
+
 impl engine::Ui for TurnoutUi {
     fn route(&mut self, line: &str) {
         self.turn(TurnEvent::Note(line.to_owned()));
@@ -723,13 +768,6 @@ impl engine::Ui for TurnoutUi {
     }
 
     fn ask_questions(&mut self, req: &engine::QuestionRequest) -> engine::QuestionReply {
-        let (tx, rx) = oneshot::channel();
-        let id = {
-            let mut waits = lock(&self.waits);
-            let id = waits.id_for(&req.id);
-            waits.questions.insert(id, tx);
-            id
-        };
         let questions = req
             .questions
             .iter()
@@ -747,11 +785,7 @@ impl engine::Ui for TurnoutUi {
                 multi: q.multi_select,
             })
             .collect();
-        let _ = self.updates.send(Update::Questions(Questions {
-            id,
-            questions,
-            shown_ms: now_ms(),
-        }));
+        let rx = show_questions(&self.updates, &self.waits, &req.id, questions, None, None);
         Box::pin(async move {
             rx.await
                 .unwrap_or_else(|_| vec![engine::QuestionAnswer::Declined])
@@ -759,17 +793,51 @@ impl engine::Ui for TurnoutUi {
     }
 
     fn questions_withdrawn(&mut self, req: &engine::QuestionRequest) {
-        let id = {
-            let mut waits = lock(&self.waits);
-            let id = waits.by_request.remove(&req.id);
-            if let Some(id) = id {
-                waits.questions.remove(&id);
-            }
-            id
+        withdraw_questions(&self.updates, &self.waits, &req.id);
+    }
+
+    /// An MCP server's form, on the same card as the AI's questions. An answer that does not
+    /// fit the form is asked again, saying what was wrong.
+    fn elicit(&mut self, req: &engine::ElicitationRequest) -> engine::ElicitationReply {
+        let Some(card) = forms::card(req) else {
+            return Box::pin(std::future::ready(engine::ElicitationAnswer::Cancel));
         };
-        if let Some(id) = id {
-            let _ = self.updates.send(Update::QuestionsGone(id));
-        }
+        let (updates, waits, req) = (self.updates.clone(), self.waits.clone(), req.clone());
+        let from = Some(req.server.clone());
+        let mut rx = show_questions(
+            &updates,
+            &waits,
+            &req.id,
+            card.questions.clone(),
+            from.clone(),
+            Some(card.note.clone()),
+        );
+        Box::pin(async move {
+            for tried in 1..=FORM_TRIES {
+                let Ok(answers) = rx.await else {
+                    return engine::ElicitationAnswer::Cancel;
+                };
+                match forms::answer(&req, &answers) {
+                    Ok(answer) => return answer,
+                    Err(_) if tried == FORM_TRIES => break,
+                    Err(problem) => {
+                        rx = show_questions(
+                            &updates,
+                            &waits,
+                            &req.id,
+                            card.questions.clone(),
+                            from.clone(),
+                            Some(problem),
+                        );
+                    }
+                }
+            }
+            engine::ElicitationAnswer::Cancel
+        })
+    }
+
+    fn elicitation_withdrawn(&mut self, req: &engine::ElicitationRequest) {
+        withdraw_questions(&self.updates, &self.waits, &req.id);
     }
 }
 

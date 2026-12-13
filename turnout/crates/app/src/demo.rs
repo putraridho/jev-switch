@@ -346,6 +346,34 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
                     },
                     ],
                     shown_ms: shown,
+                    ..Questions::default()
+                }),
+                cx,
+            );
+        }
+        "form" => {
+            ws.take(open(vec![working_turn()]), cx);
+            ws.take(
+                Update::Questions(Questions {
+                    id: 4,
+                    questions: vec![Question {
+                        header: "Environment".into(),
+                        text: "Environment: Where the build goes".into(),
+                        choices: vec![
+                            Choice {
+                                label: "staging".into(),
+                                description: "Default".into(),
+                            },
+                            Choice {
+                                label: "production".into(),
+                                description: String::new(),
+                            },
+                        ],
+                        multi: false,
+                    }],
+                    shown_ms: shown,
+                    from: Some("deploy".into()),
+                    note: Some("Pick where to deploy the parser fix.".into()),
                 }),
                 cx,
             );

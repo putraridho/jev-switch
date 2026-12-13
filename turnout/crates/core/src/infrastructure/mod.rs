@@ -2,5 +2,6 @@
 
 pub mod diff;
 pub mod engine;
+pub mod forms;
 pub mod history;
 pub mod team;

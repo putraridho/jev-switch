@@ -334,8 +334,7 @@ mod tests {
         s.submit("go", vec![], 0);
         s.questions = Some(super::super::asks::Questions {
             id: 1,
-            questions: vec![],
-            shown_ms: 0,
+            ..Default::default()
         });
         assert_eq!(s.status(), Status::NeedsYou);
         s.apply(TurnEvent::Ended(TurnEnd::Failed("boom".into())), 1);

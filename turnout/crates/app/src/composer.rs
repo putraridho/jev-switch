@@ -729,18 +729,16 @@ impl Workspace {
         let Some(q) = qs.questions.get(qi) else {
             return div();
         };
-        let who = self.asker();
+        let title = match &qs.from {
+            Some(server) => format!("{server} needs your answer"),
+            None => format!("{} has a question", self.asker()),
+        };
         let mut head = div()
             .flex()
             .items_center()
             .gap(t.len(10.0))
             .child(crate::ui::dot(Some(Palette::needs().into())))
-            .child(
-                div()
-                    .flex_1()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(format!("{who} has a question")),
-            );
+            .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(title));
         if total > 1 {
             let mut pager = div().flex().items_center().gap(t.len(3.0));
             for i in 0..total {
@@ -766,6 +764,19 @@ impl Workspace {
             .px(t.len(14.0))
             .pt(t.len(14.0))
             .child(head);
+        if let Some(note) = qs
+            .note
+            .as_ref()
+            .filter(|n| !n.trim().is_empty() && **n != q.text)
+        {
+            panel = panel.child(
+                div()
+                    .text_size(t.small())
+                    .text_color(Palette::text2())
+                    .child(note.clone()),
+            );
+        }
+        let typed_only = q.choices.is_empty();
         panel = panel.child(
             div()
                 .flex()
@@ -777,7 +788,13 @@ impl Workspace {
                     div()
                         .text_size(t.small())
                         .text_color(Palette::muted())
-                        .child(if q.multi { "Pick any" } else { "Pick one" }),
+                        .child(if typed_only {
+                            "Type it below"
+                        } else if q.multi {
+                            "Pick any"
+                        } else {
+                            "Pick one"
+                        }),
                 ),
         );
         let chosen = picks.labels.get(qi).cloned().unwrap_or_default();
@@ -845,6 +862,8 @@ impl Workspace {
                 .child(tick(typed, q.multi, t))
                 .child(div().min_w_0().truncate().child(if typed {
                     picks.other[qi].clone()
+                } else if typed_only {
+                    "Your answer, type it below…".to_string()
                 } else {
                     "Something else, type it below…".to_string()
                 }))

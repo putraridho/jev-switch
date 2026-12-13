@@ -60,15 +60,20 @@ pub struct Question {
     pub multi: bool,
 }
 
-/// The AI's questions, waiting for the person.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The AI's questions, or an MCP server's form, waiting for the person.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Questions {
     /// Turnout's id for the wait.
     pub id: u64,
-    /// One to four questions, asked together.
+    /// The questions, asked together and shown one at a time.
     pub questions: Vec<Question>,
     /// When the card appeared.
     pub shown_ms: u64,
+    /// Who asks when it is not the AI: the MCP server that sent a form.
+    pub from: Option<String>,
+    /// A line under the card's title: the server's own message, or what was wrong with the
+    /// last answer.
+    pub note: Option<String>,
 }
 
 /// The person's answer to one question.
@@ -168,7 +173,7 @@ mod tests {
         Questions {
             id: 1,
             questions: vec![q(false), q(true)],
-            shown_ms: 0,
+            ..Questions::default()
         }
     }
 
