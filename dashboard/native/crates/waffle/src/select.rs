@@ -48,6 +48,26 @@ impl Scope {
     }
 }
 
+impl SelKey {
+    /// Set on the item of a table cell, which then holds its row and column.
+    const CELL: u32 = 1 << 31;
+    /// Columns a table cell's item has room for.
+    const COLUMNS: u32 = 1 << 12;
+
+    /// The row of a table cell's key, `None` for any other piece.
+    fn row(self) -> Option<u32> {
+        (self.item & Self::CELL != 0).then_some((self.item & !Self::CELL) / Self::COLUMNS)
+    }
+}
+
+impl Scope {
+    /// The key of the cell at `row` and `column` of the table `block`.
+    pub fn cell(self, block: usize, row: usize, column: usize) -> SelKey {
+        let item = clamp(row).saturating_mul(SelKey::COLUMNS).saturating_add(clamp(column).min(SelKey::COLUMNS - 1));
+        SelKey { pane: self.pane, scope: self.order, block: clamp(block), item: item.min(!SelKey::CELL) | SelKey::CELL }
+    }
+}
+
 fn clamp(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -147,7 +167,9 @@ impl Selection {
             let Some(range) = self.range_in(*key, text.len()) else { continue };
             let Some(part) = text.get(range) else { continue };
             if let Some(last) = last {
-                out.push_str(if (last.scope, last.block) == (key.scope, key.block) { "\n" } else { "\n\n" });
+                let same_block = (last.scope, last.block) == (key.scope, key.block);
+                let same_row = last.row().is_some() && last.row() == key.row();
+                out.push_str(if same_block && same_row { "\t" } else if same_block { "\n" } else { "\n\n" });
             }
             out.push_str(part);
             last = Some(*key);
@@ -376,6 +398,19 @@ mod tests {
         assert_eq!(s.text().as_deref(), Some("para\n\nitem a\nitem b\n\nla"));
         assert_eq!(s.range_in(key(1, 0), 6), Some(0..6));
         assert_eq!(s.range_in(key(3, 0), 4), None);
+    }
+
+    #[test]
+    fn table_cells_read_across_by_tab_and_down_by_line() {
+        let scope = Scope { pane: 1, order: 0 };
+        let cells = [(scope.cell(0, 0, 0), "a"), (scope.cell(0, 0, 1), "b"), (scope.cell(0, 1, 0), "c"), (scope.cell(0, 1, 1), "d")];
+        let mut s = Selection::default();
+        for (key, text) in cells {
+            s.remember(key, &text.into());
+        }
+        s.select(scope.cell(0, 0, 0), 0..0);
+        s.extend((scope.cell(0, 1, 1), 1));
+        assert_eq!(s.text().as_deref(), Some("a\tb\nc\td"));
     }
 
     #[test]

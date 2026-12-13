@@ -11,14 +11,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, linear_color_stop, linear_gradient, prelude::*, relative, Div, ElementId, FontWeight, StyledText,
+    canvas, div, linear_color_stop, linear_gradient, prelude::*, relative, AnyElement, Div, ElementId, FontWeight, Hsla,
     Window,
 };
+use waffle::select::{Scope, SelKey, Selectable};
 use waffle::zoom::Borders;
 use waffle::px;
 use waffle::Waffle;
 
-use super::rich::{Paragraph, RichSizes};
+use super::rich::{highlight, Paragraph, RichSizes};
 use crate::domain::rich::{Align, Table};
 
 /// The header row's text size; body cells are a step under the reply's body (14 beside 16,
@@ -147,12 +148,29 @@ fn cell(align: Align, size: f32) -> Div {
 }
 
 /// The table drawn: cards when compact, else the grid.
-pub fn table(id: ElementId, model: &TableModel, sizes: RichSizes, window: &Window, t: &Waffle) -> Div {
+///
+/// With `keys` (the reply's scope and the block's index), every cell can be selected with the
+/// mouse; cells read in order, row by row.
+pub fn table(id: ElementId, keys: Option<(Scope, usize)>, model: &TableModel, sizes: RichSizes, window: &Window, t: &Waffle) -> Div {
     if sizes.compact {
-        cards(model, t)
+        cards(keys, model, t)
     } else {
-        grid(id, model, sizes.body - CELL_STEP, window, t)
+        grid(id, keys, model, sizes.body - CELL_STEP, window, t)
     }
+}
+
+/// One cell's text, selectable when it has a `key`.
+fn piece(p: &Paragraph, key: Option<SelKey>, color: Hsla, weight: FontWeight, tabular: bool, t: &Waffle) -> AnyElement {
+    let styled = p.styled(color, weight, tabular, t);
+    match key {
+        Some(key) if !p.rtl() => Selectable::new(key, p.text().clone(), styled, highlight(t)).into_any_element(),
+        _ => styled.into_any_element(),
+    }
+}
+
+/// The key of the cell at `row` and `column` of the table block, when its text can be selected.
+fn cell_key(keys: Option<(Scope, usize)>, row: usize, column: usize) -> Option<SelKey> {
+    keys.map(|(scope, block)| scope.cell(block, row, column))
 }
 
 /// The grid: a 1 px rule box, r 6; the header on the chip; rows ruled above. Each column
@@ -160,10 +178,10 @@ pub fn table(id: ElementId, model: &TableModel, sizes: RichSizes, window: &Windo
 /// `flex: 1` with `min-width: auto`, so a table that fits fills its column (the
 /// [`column_widths`] rule) and a wider one keeps its content's widths and scrolls under the
 /// fade.
-fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffle) -> Div {
+fn grid(id: ElementId, keys: Option<(Scope, usize)>, model: &TableModel, size: f32, window: &Window, t: &Waffle) -> Div {
     let natural = model.natural(size, window, t);
     let total: f32 = natural.iter().sum();
-    let row = |cells: &[Paragraph], head: bool| -> Div {
+    let row = |at: usize, cells: &[Paragraph], head: bool| -> Div {
         div()
             .flex()
             .w_full()
@@ -174,7 +192,7 @@ fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffl
                 let weight = if head { FontWeight::SEMIBOLD } else { cell_weight(column) };
                 let mut c = cell(align, if head { HEAD } else { size }).min_w(px(natural[column])).flex_basis(px(0.0));
                 c.style().flex_grow = Some(if column == 0 { FIRST_SHARE } else { 1.0 });
-                c.children(cells.get(column).map(|p| p.styled(t.ink, weight, !head, t)))
+                c.children(cells.get(column).map(|p| piece(p, cell_key(keys, at, column), t.ink, weight, !head, t)))
             }))
     };
     // The fade is decided where the box's width is known, as it paints: no frame drawn with
@@ -206,8 +224,8 @@ fn grid(id: ElementId, model: &TableModel, size: f32, window: &Window, t: &Waffl
                     .flex_col()
                     .w_full()
                     .min_w(px(total))
-                    .child(row(&model.head, true))
-                    .children(model.rows.iter().map(|cells| row(cells, false))),
+                    .child(row(0, &model.head, true))
+                    .children(model.rows.iter().enumerate().map(|(n, cells)| row(n + 1, cells, false))),
             ),
         )
         .child(edge)
@@ -220,9 +238,10 @@ fn scrolls(total: f32, inside: f32) -> bool {
 
 /// The cards: one per row, a 1 px rule box r 6, padded 8 × 12, 2 between lines, 8 between
 /// cards.
-fn cards(model: &TableModel, t: &Waffle) -> Div {
-    div().flex().flex_col().gap(px(8.0)).children(model.rows.iter().map(|cells| {
-        let title = cells.first().map(|p| p.styled(t.ink, FontWeight::SEMIBOLD, false, t));
+fn cards(keys: Option<(Scope, usize)>, model: &TableModel, t: &Waffle) -> Div {
+    div().flex().flex_col().gap(px(8.0)).children(model.rows.iter().enumerate().map(|(n, cells)| {
+        let at = n + 1;
+        let title = cells.first().map(|p| piece(p, cell_key(keys, at, 0), t.ink, FontWeight::SEMIBOLD, false, t));
         div()
             .flex()
             .flex_col()
@@ -235,14 +254,14 @@ fn cards(model: &TableModel, t: &Waffle) -> Div {
             .bg(t.paper)
             .child(div().text_size(px(CARD_TITLE)).line_height(relative(NORMAL_LINE)).children(title))
             .children((1..model.columns()).map(|column| {
-                let label = model.head.get(column).map(|p| p.styled(t.muted, FontWeight::NORMAL, false, t));
-                let value = cells.get(column).map(|p| p.styled(t.ink, FontWeight::NORMAL, true, t));
+                let label = model.head.get(column).map(|p| piece(p, cell_key(keys, 0, column), t.muted, FontWeight::NORMAL, false, t));
+                let value = cells.get(column).map(|p| piece(p, cell_key(keys, at, column), t.ink, FontWeight::NORMAL, true, t));
                 card_line(label, value)
             }))
     }))
 }
 
-fn card_line(label: Option<StyledText>, value: Option<StyledText>) -> Div {
+fn card_line(label: Option<AnyElement>, value: Option<AnyElement>) -> Div {
     div()
         .flex()
         .justify_between()

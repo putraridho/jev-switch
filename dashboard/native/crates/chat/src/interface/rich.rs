@@ -602,7 +602,7 @@ pub fn block(id: BlockId<'_>, model: &BlockModel, sizes: RichSizes, window: &Win
         BlockModel::List(items) => list(items, keys, sizes.gap, sizes, t).into_any_element(),
         BlockModel::Quote(paragraphs) => quote(paragraphs, keys, sizes, t).into_any_element(),
         BlockModel::Code(c) => code(id, c, sizes, t).into_any_element(),
-        BlockModel::Table(model) => table::table(id.element(), model, sizes, window, t).into_any_element(),
+        BlockModel::Table(model) => table::table(id.element(), keys, model, sizes, window, t).into_any_element(),
         BlockModel::Rule => rule(t).into_any_element(),
     }
 }
