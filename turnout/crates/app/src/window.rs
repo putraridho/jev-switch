@@ -15,7 +15,7 @@ use turnout_core::application::{
     Canned, Command, EnginePort, HistoryPort, PlanRow, Provider, Steer, Update,
 };
 use turnout_core::domain::asks::{click_counts, ApprovalAnswer, Picks};
-use turnout_core::domain::session::{Session, SessionRow, Submitted};
+use turnout_core::domain::session::{Session, SessionRow, Status, Submitted};
 use turnout_core::infrastructure::engine::now_ms;
 
 use crate::input::{FieldEvent, Height, TextArea};
@@ -865,12 +865,32 @@ impl Workspace {
             })
             .child(
                 div()
+                    .flex()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .when(in_settings, |d| d.text_center().pl(t.control()))
-                    .child(title),
+                    .items_center()
+                    .gap(t.len(10.0))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .when(in_settings, |d| d.flex_1().text_center().pl(t.control()))
+                            .child(title),
+                    )
+                    // With the sessions folded away, say that this one waits on the person.
+                    .when(
+                        narrow && !in_settings && self.session.status() == Status::NeedsYou,
+                        |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_size(t.small())
+                                    .text_color(Palette::needs())
+                                    .child("Needs you"),
+                            )
+                        },
+                    ),
             )
             .when_some(
                 self.session.elsewhere.place().filter(|_| !in_settings),

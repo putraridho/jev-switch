@@ -213,7 +213,7 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
     let shown = now_ms();
     match scene {
         "first-run" => ws.welcome = true,
-        "working" | "collapsed" | "narrow" | "large" | "small" | "menu-model" | "menu-effort" => {
+        "working" | "collapsed" | "large" | "small" | "menu-model" | "menu-effort" => {
             ws.take(open(vec![done_turn(), working_turn()]), cx);
             ws.session.pick = Pick::Provider("codex".into());
         }
@@ -301,7 +301,7 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             };
             ws.take(open(vec![turn]), cx);
         }
-        "approval" => {
+        "approval" | "narrow" => {
             ws.take(open(vec![working_turn()]), cx);
             ws.take(
                 Update::Approval(Approval {
