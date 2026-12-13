@@ -12,7 +12,10 @@ use std::time::Duration;
 const START_WAIT: Duration = Duration::from_secs(20);
 
 /// How long its first page has to show up after that.
-const PAGE_WAIT: Duration = Duration::from_secs(5);
+const PAGE_WAIT: Duration = Duration::from_secs(10);
+
+/// How long one ask of the DevTools port waits for its answer before it is asked again.
+const ANSWER_WAIT: Duration = Duration::from_secs(2);
 
 /// Names a Chromium-family browser goes by on `PATH`, best first.
 const NAMES: [&str; 7] = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable", "chrome"];
@@ -124,7 +127,7 @@ pub fn page_path_in(list: &str) -> Option<String> {
 /// is read by its `Content-Length`.
 fn http_get(port: u16, path: &str) -> io::Result<String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port))?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_read_timeout(Some(ANSWER_WAIT))?;
     write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")?;
     let mut reader = BufReader::new(stream);
     let mut length = 0usize;
@@ -142,6 +145,26 @@ fn http_get(port: u16, path: &str) -> io::Result<String> {
     let mut body = vec![0u8; length.min(1 << 20)];
     reader.read_exact(&mut body)?;
     String::from_utf8(body).map_err(io::Error::other)
+}
+
+/// The path of the first page the browser on `port` lists, asking again until `wait` is up.
+/// The page can show up a moment after the port does, and a browser still starting (Windows
+/// runners most of all) can take the connection and answer late, so a failed ask is not the end.
+fn first_page(port: u16, wait: Duration) -> io::Result<String> {
+    let asked = std::time::Instant::now();
+    loop {
+        let why = match http_get(port, "/json/list") {
+            Ok(list) => match page_path_in(&list) {
+                Some(page_path) => return Ok(page_path),
+                None => io::Error::other("the browser has no page"),
+            },
+            Err(why) => why,
+        };
+        if asked.elapsed() > wait {
+            return Err(why);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 static PROFILES: AtomicU64 = AtomicU64::new(0);
@@ -225,17 +248,7 @@ pub fn start(program: &Path) -> io::Result<Started> {
             }
         })?;
         let port = rx.recv_timeout(START_WAIT).map_err(|_| io::Error::other("the browser didn't start"))?;
-        // The first page can show up a moment after the port does.
-        let asked = std::time::Instant::now();
-        loop {
-            if let Some(page_path) = page_path_in(&http_get(port, "/json/list")?) {
-                return Ok((port, page_path));
-            }
-            if asked.elapsed() > PAGE_WAIT {
-                return Err(io::Error::other("the browser has no page"));
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        Ok((port, first_page(port, PAGE_WAIT)?))
     })();
     match found {
         Ok((port, page_path)) => Ok(Started { child, profile, port, page_path }),
@@ -251,6 +264,37 @@ pub fn start(program: &Path) -> io::Result<Started> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A DevTools port that takes the first ask and never answers it, then lists one page.
+    fn slow_then_listing() -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (silent, _) = listener.accept().unwrap();
+            let (mut answered, _) = listener.accept().unwrap();
+            let mut ask = [0u8; 1024];
+            let _ = answered.read(&mut ask);
+            let body = r#"[{"type":"page","webSocketDebuggerUrl":"ws://127.0.0.1:9/devtools/page/P1"}]"#;
+            let _ = write!(answered, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            drop(silent);
+        });
+        port
+    }
+
+    #[test]
+    fn a_late_answer_is_asked_again() {
+        assert_eq!(first_page(slow_then_listing(), Duration::from_secs(10)).unwrap(), "/devtools/page/P1");
+    }
+
+    #[test]
+    fn a_port_that_never_answers_fails_once_the_wait_is_up() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let started = std::time::Instant::now();
+        assert!(first_page(port, Duration::from_millis(100)).is_err());
+        assert!(started.elapsed() < Duration::from_secs(10));
+        drop(listener);
+    }
 
     #[test]
     fn the_port_comes_from_the_listening_line() {

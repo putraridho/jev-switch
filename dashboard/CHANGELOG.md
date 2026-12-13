@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The preview pane's browser starts on a slow machine.** When the browser took its DevTools connection but answered late, as it can on Windows while still starting, the preview pane gave up at once. It now asks again for up to 10 seconds.
+
 ## 1.0.7
 
 File attachments and Chat right-panel fixes.
