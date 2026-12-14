@@ -1,14 +1,9 @@
 //! Turnout details and review-changes bounded context (`domain`, `application`, `infrastructure`, `interface`).
 
-use gpui as _;
-use jev_usage_core as _;
-use turnout_kit as _;
+pub mod application;
+pub mod domain;
+pub mod infrastructure;
+pub mod interface;
 
-/// Application ports and use cases.
-pub mod application {}
-/// Pure usage meter, worker summary and unified diff domain models.
-pub mod domain {}
-/// Live `jev-usage-core` mapper and design fixtures.
-pub mod infrastructure {}
-/// GPUI details rail and review-changes diff views.
-pub mod interface {}
+pub use domain::{DetailsSidebar, ReviewChangesModel, UsageEntry};
+pub use interface::{render_details_pane, render_review_changes_center, render_review_changes_side};

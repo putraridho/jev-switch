@@ -1,13 +1,9 @@
 //! Turnout first-run and Settings bounded context (`domain`, `application`, `infrastructure`, `interface`).
 
-use gpui as _;
-use turnout_kit as _;
+pub mod application;
+pub mod domain;
+pub mod infrastructure;
+pub mod interface;
 
-/// Application changelog parser and settings ports.
-pub mod application {}
-/// Pure first-run setup and Settings domain models.
-pub mod domain {}
-/// Design fixtures and changelog adapter.
-pub mod infrastructure {}
-/// GPUI first-run window and Settings window views.
-pub mod interface {}
+pub use domain::{FirstRunModel, ReleaseEntry, SettingsSection, SettingsWindowModel};
+pub use interface::{render_first_run_window, render_settings_window};

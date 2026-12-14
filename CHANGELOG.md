@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Turnout brings `jev-code` into a native GPUI desktop window.** A new standalone GPUI workspace in `turnout/` (`turnout-kit`, `turnout-sessions`, `turnout-conversation`, `turnout-details`, `turnout-settings`, and `turnout`) builds on the shared `dashboard/crates/*` backends and implements the Turnout design system and all 23 canonical flows—including first-run setup, terminal session co-presence, multi-step turn progress, queued prompts, orchestrating workers, attachments and previews, command/model/session menus, command approvals, structured AI questions, mid-turn model failover cards, unified diff review, and `Appearance` / `What's new` settings—with `--check-text`, `--capture-all`, and `scripts/check.sh` gate coverage.
+
 ## 1.52.1
 
 Fewer false security upgrades, Antigravity third-party quota failover, and clearer pin cooldown messages.

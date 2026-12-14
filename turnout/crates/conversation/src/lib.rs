@@ -1,14 +1,13 @@
 //! Turnout conversation bounded context (`domain`, `application`, `infrastructure`, `interface`).
 
-use gpui as _;
-use jev_chat_core as _;
-use turnout_kit as _;
+pub mod application;
+pub mod domain;
+pub mod infrastructure;
+pub mod interface;
 
-/// Application ports and use cases.
-pub mod application {}
-/// Pure turn, step, log, composer, attachment, menu and state domain models.
-pub mod domain {}
-/// Live `jev-chat-core` mapper and design fixtures.
-pub mod infrastructure {}
-/// GPUI conversation, composer, attachment preview and menu views.
-pub mod interface {}
+pub use domain::{AttachmentPreviewModel, CenterColumnModel, CommandMenuModel, ComposerSpec};
+pub use interface::overlays::{
+    render_attachment_preview, render_attachment_types_sheet, render_command_menu, render_model_menus,
+    render_session_actions_menu,
+};
+pub use interface::render_center_column;

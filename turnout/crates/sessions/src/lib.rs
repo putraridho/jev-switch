@@ -1,14 +1,9 @@
 //! Turnout sessions bounded context (`domain`, `application`, `infrastructure`, `interface`).
 
-use gpui as _;
-use jev_chat_core as _;
-use turnout_kit as _;
+pub mod application;
+pub mod domain;
+pub mod infrastructure;
+pub mod interface;
 
-/// Application ports and use cases.
-pub mod application {}
-/// Pure session summary, group and folder domain types.
-pub mod domain {}
-/// Live `jev-chat-core` mapper and design fixtures.
-pub mod infrastructure {}
-/// GPUI sessions rail, narrow switcher and terminal presence views.
-pub mod interface {}
+pub use domain::{FolderInfo, NarrowSwitcher, SessionGroup, SessionSummary, SessionsSidebar};
+pub use interface::{render_narrow_switcher, render_sessions_pane, render_terminal_presence};

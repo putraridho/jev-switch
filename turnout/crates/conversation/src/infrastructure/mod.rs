@@ -1,0 +1,853 @@
+//! Live `jev-chat-core` transcript adapter and exact design fixtures for Turnout's conversation screens.
+
+use jev_chat_core::ipc::{ChatMode, ChatMessage, ChatPermissionPrompt, ChatQueuedMessage, ChatRole, ChatTurnStatus};
+use turnout_kit::{ButtonVariant, IconName, ProviderMark, Status};
+
+use crate::domain::{
+    ActionChipSpec, AttachKind, AttachmentPillSpec, AttachmentPreviewModel, AttemptRowSpec, ButtonSpec,
+    CenterColumnModel, ChoiceSpec, CommandMenuEntry, CommandMenuModel, ComposerAttachment, ComposerSpec,
+    ComposerTop, ConversationItem, DetailRowSpec, DetailSectionSpec, FailCardSpec, FileChipSpec, InlineSpan,
+    LogBlockSpec, LogLineSpec, LogStatus, MediaKind, PreviewThumbSpec, QueuedItemSpec, SentItem,
+    SessionBarSpec, StepBarSpec, StepListEntry, StepState, SwitchDetailsSpec, TermLineSpec, TermTone,
+    TurnActionsSpec, TurnBlock, TurnHeaderKind, WorkerRowSpec, WorkersPanelSpec,
+};
+
+fn parser_file_chips() -> Vec<FileChipSpec> {
+    vec![
+        FileChipSpec { path: "src/parser.rs".into(), add: 4, del: 1 },
+        FileChipSpec { path: "tests/empty.rs".into(), add: 17, del: 0 },
+    ]
+}
+
+fn recovery_buttons() -> Vec<ButtonSpec> {
+    vec![
+        ButtonSpec { label: "Fix the 2 tests".into(), variant: ButtonVariant::Primary },
+        ButtonSpec { label: "Keep old behaviour".into(), variant: ButtonVariant::Secondary },
+        ButtonSpec { label: "Undo my changes".into(), variant: ButtonVariant::Ghost },
+    ]
+}
+
+fn failed_step_log() -> LogBlockSpec {
+    LogBlockSpec {
+        title: "cargo test -p parser · 39 passed · 2 failed".into(),
+        failed: true,
+        lines: vec![
+            LogLineSpec { status: LogStatus::Fail, text: "parser::tests::empty_returns_empty_list".into() },
+            LogLineSpec { status: LogStatus::Fail, text: "parser::tests::roundtrip_empty".into() },
+            LogLineSpec { status: LogStatus::Note, text: "expected Ok([]), got Err(EmptyInput)".into() },
+        ],
+    }
+}
+
+fn running_step_log(last_more: &str) -> LogBlockSpec {
+    LogBlockSpec {
+        title: String::new(),
+        failed: false,
+        lines: vec![
+            LogLineSpec { status: LogStatus::Ok, text: "parser::tests::trims_whitespace".into() },
+            LogLineSpec { status: LogStatus::Ok, text: "parser::tests::empty_input".into() },
+            LogLineSpec { status: LogStatus::Ok, text: "parser::tests::spaces_only_input".into() },
+            LogLineSpec { status: LogStatus::More, text: last_more.into() },
+        ],
+    }
+}
+
+fn failed_step_prose() -> Vec<InlineSpan> {
+    vec![
+        InlineSpan::Text("The new empty-input tests pass, but 2 older tests now fail. They expected ".into()),
+        InlineSpan::Code("parse(\"\")".into()),
+        InlineSpan::Text(" to return an empty list, so my change broke them. I stopped here so nothing else runs on top of a broken build.".into()),
+    ]
+}
+
+fn running_prose() -> Vec<InlineSpan> {
+    vec![
+        InlineSpan::Text("Blank and spaces-only input now return ".into()),
+        InlineSpan::Code("ParseError::EmptyInput".into()),
+        InlineSpan::Text(" instead of panicking. I added two tests for it and I'm running the parser's tests now".into()),
+    ]
+}
+
+/// Screen `1.2 · Session open in the terminal too`.
+pub fn shared_terminal_center() -> CenterColumnModel {
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Empty input error".into(), started: "Started 4:31 PM".into(), menu_open: None },
+            ConversationItem::RoutingNote { mark: ProviderMark::Codex, text: "Routed to Codex because Claude is past 80% of its limit.".into() },
+            ConversationItem::UserMessage("Blank input should give a clear error, not a panic. Add tests for it.".into()),
+            ConversationItem::Turn(vec![
+                TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "1:12".into(), state: Some(Status::Working) }),
+                TurnBlock::StepBar(StepBarSpec { step: 5, total: 5, label: "Handle other kinds of spaces".into(), state: Status::Working, detail: String::new(), open: false, items: Vec::new() }),
+                TurnBlock::TerminalEvent {
+                    text: "You allowed".into(),
+                    command: "cargo test -p parser".into(),
+                    after: "in the terminal".into(),
+                    result: "14 passed".into(),
+                    time: "6:47 PM".into(),
+                },
+            ]),
+            ConversationItem::FromTerminal { time: "6:52 PM".into() },
+            ConversationItem::UserMessage("Also treat non-breaking spaces and tabs as empty.".into()),
+            ConversationItem::WorkingLine { text: "Codex is changing".into(), code: "src/parser.rs".into() },
+            ConversationItem::InfoNote {
+                icon: IconName::Layers,
+                title: "One session, two places".into(),
+                text: "Messages, approvals and questions show in both. Whichever you answer first counts.".into(),
+            },
+        ],
+        workers: None,
+        composer: ComposerSpec {
+            placeholder: "Message Codex. It also shows in the terminal.".into(),
+            running: true,
+            percent: 26,
+            ..ComposerSpec::default()
+        },
+        session_bar: None,
+    }
+}
+
+/// Screen `3.3 · AI working on its turn` (`steps_open = true`) and `1.3 · Both panels folded` (`steps_open = false`).
+pub fn working_center(steps_open: bool, routing_text: &str, placeholder: &str) -> CenterColumnModel {
+    let items = if steps_open {
+        vec![
+            StepListEntry::Summary { text: "45 steps done".into(), done: true },
+            StepListEntry::Row { n: 46, label: "Add tests for blank input".into(), state: StepState::Done, time: String::new() },
+            StepListEntry::Row { n: 47, label: "Run the tests".into(), state: StepState::Current, time: "0:42".into() },
+            StepListEntry::Row { n: 48, label: "Update the error docs".into(), state: StepState::Next, time: String::new() },
+            StepListEntry::Row { n: 49, label: "Check the lexer for the same bug".into(), state: StepState::Next, time: String::new() },
+            StepListEntry::Summary { text: "71 more steps".into(), done: false },
+        ]
+    } else {
+        Vec::new()
+    };
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Empty input error".into(), started: "Started 4:31 PM".into(), menu_open: None },
+            ConversationItem::RoutingNote { mark: ProviderMark::Codex, text: routing_text.into() },
+            ConversationItem::UserMessage("Blank input should give a clear error, not a panic. Add tests for it.".into()),
+            ConversationItem::Turn(vec![
+                TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "0:42".into(), state: Some(Status::Working) }),
+                TurnBlock::StepBar(StepBarSpec {
+                    step: 47,
+                    total: 120,
+                    label: "Running the tests".into(),
+                    state: Status::Working,
+                    detail: "cargo test -p parser".into(),
+                    open: steps_open,
+                    items,
+                }),
+                TurnBlock::Prose { spans: running_prose(), streaming: true },
+                TurnBlock::Log(running_step_log("running 38 more")),
+                TurnBlock::Files(parser_file_chips()),
+            ]),
+        ],
+        workers: None,
+        composer: ComposerSpec { placeholder: placeholder.into(), running: true, ..ComposerSpec::default() },
+        session_bar: None,
+    }
+}
+
+/// Screen `1.4 · Narrow window · 720`.
+pub fn narrow_center() -> CenterColumnModel {
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Empty input error".into(), started: String::new(), menu_open: None },
+            ConversationItem::RoutingNote { mark: ProviderMark::Codex, text: "Codex · Claude is past 80%".into() },
+            ConversationItem::UserMessage("Blank input should give a clear error, not a panic. Add tests for it.".into()),
+            ConversationItem::Turn(vec![
+                TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "01:12".into(), state: Some(Status::Needs) }),
+                TurnBlock::StepBar(StepBarSpec { step: 4, total: 5, label: "Run the tests".into(), state: Status::Needs, detail: String::new(), open: false, items: Vec::new() }),
+                TurnBlock::Prose {
+                    spans: vec![
+                        InlineSpan::Text("Blank and spaces-only input now returns ".into()),
+                        InlineSpan::Code("ParseError::EmptyInput".into()),
+                        InlineSpan::Text(". I'd like to run the parser's tests.".into()),
+                    ],
+                    streaming: false,
+                },
+                TurnBlock::Files(parser_file_chips()),
+            ]),
+        ],
+        workers: None,
+        composer: ComposerSpec {
+            placeholder: "Or tell Codex what to do instead…".into(),
+            top: ComposerTop::ApprovalCard {
+                who: "Codex".into(),
+                command: "cargo test -p parser".into(),
+                note: "Reads and builds only. Changes no files.".into(),
+                allow: "Allow once".into(),
+                always: "Always allow here".into(),
+                deny: "No…".into(),
+            },
+            ..ComposerSpec::default()
+        },
+        session_bar: None,
+    }
+}
+
+/// Base failed-step conversation shared by `2.1`, `2.2`, `2.3`, `5.3`, and `6.2`.
+pub fn failed_step_center(
+    routing_text: &str,
+    composer: ComposerSpec,
+    session_bar: bool,
+    session_menu_open: Option<bool>,
+    turn_actions: Option<TurnActionsSpec>,
+) -> CenterColumnModel {
+    let mut blocks = vec![
+        TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "1:58".into(), state: Some(Status::Failed) }),
+        TurnBlock::StepBar(StepBarSpec { step: 47, total: 120, label: "Run the tests".into(), state: Status::Failed, detail: String::new(), open: false, items: Vec::new() }),
+        TurnBlock::Prose { spans: failed_step_prose(), streaming: false },
+        TurnBlock::Log(failed_step_log()),
+        TurnBlock::ReplyActions { dimmed: false, buttons: recovery_buttons() },
+        TurnBlock::Files(parser_file_chips()),
+    ];
+    if let Some(actions) = turn_actions {
+        blocks.push(TurnBlock::TurnActions(actions));
+    }
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Empty input error".into(), started: "Started 4:31 PM".into(), menu_open: session_menu_open },
+            ConversationItem::RoutingNote { mark: ProviderMark::Codex, text: routing_text.into() },
+            ConversationItem::UserMessage("Blank input should give a clear error, not a panic. Add tests for it.".into()),
+            ConversationItem::Turn(blocks),
+        ],
+        workers: None,
+        composer,
+        session_bar: session_bar.then(|| SessionBarSpec { effort: "High".into(), orchestrate: true }),
+    }
+}
+
+/// Screen `2.1 · Command menu` center + floating command menu model.
+pub fn command_menu_fixture() -> (CenterColumnModel, CommandMenuModel) {
+    let center = failed_step_center(
+        "Codex is handling this. Claude is over your 80% limit.",
+        ComposerSpec { text: "/".into(), ..ComposerSpec::default() },
+        true,
+        None,
+        None,
+    );
+    let cmd = |label: &str, hint: &str, command: &str, active: bool| CommandMenuEntry::Command {
+        label: label.into(),
+        hint: hint.into(),
+        command: command.into(),
+        active,
+    };
+    let menu = CommandMenuModel {
+        width: 520.0,
+        height: 600.0,
+        title: "Commands".into(),
+        hint: "Type to filter".into(),
+        keys: "↑↓ Enter Esc".into(),
+        footer: "Scroll for more: skills, recipes, workers, MCP, spend".into(),
+        footer_label: "Also opens with".into(),
+        footer_keys: "⌘K".into(),
+        entries: vec![
+            CommandMenuEntry::Group("This chat".into()),
+            cmd("Compact the chat", "Summarize older turns to make room", "/compact", true),
+            cmd("How full the chat is", "", "/context", false),
+            cmd("Put files back to an earlier turn", "", "/rewind", false),
+            cmd("Copy the last answer", "", "/copy", false),
+            cmd("Save the chat as Markdown", "", "/export", false),
+            cmd("Rename this session", "", "/rename", false),
+            CommandMenuEntry::Group("Model".into()),
+            cmd("Pin a model", "", "/model", false),
+            cmd("How hard it thinks", "", "/effort", false),
+            cmd("Orchestrate", "", "/orchestrate", false),
+            cmd("Let Codex work for hours", "", "/persistent", false),
+            cmd("Show the model's reasoning", "", "/thinking", false),
+            cmd("Check each turn's changes", "", "/verify", false),
+            cmd("Why this model", "", "/why", false),
+            CommandMenuEntry::Group("Changes".into()),
+            cmd("Review what changed", "", "/diff", false),
+            cmd("Undo the last turn", "", "/undo", false),
+            cmd("Review for bugs", "", "/review", false),
+            cmd("Commit", "", "/commit", false),
+            cmd("Prepare a pull request", "", "/pr", false),
+            CommandMenuEntry::Group("Project".into()),
+            cmd("Write AGENTS.md", "", "/init", false),
+            cmd("Project instructions", "", "/memory", false),
+        ],
+    };
+    (center, menu)
+}
+
+/// Screen `2.3 · Attachments in the message box`.
+pub fn attachments_center() -> CenterColumnModel {
+    failed_step_center(
+        "Codex is handling this. Claude is over your 80% limit.",
+        ComposerSpec {
+            text: "This is what I get when I run it. The log has the full output, and the lexer might have the same bug.".into(),
+            top: ComposerTop::Attachments(vec![
+                ComposerAttachment { kind: AttachKind::Image, name: "Screenshot 4.38 PM".into(), meta: "Image · 214 KB".into(), progress: 100 },
+                ComposerAttachment { kind: AttachKind::Log, name: "test-run.log".into(), meta: "Sent as a path · 2.1 KB".into(), progress: 100 },
+                ComposerAttachment { kind: AttachKind::Mention, name: "src/lexer.rs".into(), meta: "File in this folder".into(), progress: 100 },
+            ]),
+            ..ComposerSpec::default()
+        },
+        false,
+        None,
+        None,
+    )
+}
+
+/// Screen `3.1 · Sent with attachments` (and underlying background of `3.2 · Attachment preview`).
+pub fn sent_attachments_center() -> CenterColumnModel {
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Turn(vec![
+                TurnBlock::Prose { spans: failed_step_prose(), streaming: false },
+                TurnBlock::Log(failed_step_log()),
+                TurnBlock::ReplyActions { dimmed: true, buttons: recovery_buttons() },
+                TurnBlock::Files(parser_file_chips()),
+            ]),
+            ConversationItem::SentMessage {
+                rows: vec![vec![
+                    SentItem::MediaTile { kind: MediaKind::Image, width: 176.0, height: 110.0, duration: String::new() },
+                    SentItem::Pill {
+                        kind: AttachKind::Log,
+                        name: "parser-test-run…output.log".into(),
+                        meta: "2.1 KB".into(),
+                        full: "parser-test-run-2026-12-13-full-output.log".into(),
+                        hovered: true,
+                    },
+                    SentItem::Pill { kind: AttachKind::Mention, name: "src/lexer.rs".into(), meta: String::new(), full: String::new(), hovered: false },
+                ]],
+                text: "This is what I get when I run it. The log has the full output, and the lexer might have the same bug.".into(),
+                meta: "4:38 PM".into(),
+            },
+            ConversationItem::Turn(vec![
+                TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "0:06".into(), state: Some(Status::Working) }),
+                TurnBlock::Prose {
+                    spans: vec![
+                        InlineSpan::Text("Your screenshot shows the same panic as line 42 of the log. Checking ".into()),
+                        InlineSpan::Code("src/lexer.rs".into()),
+                        InlineSpan::Text(" for it now".into()),
+                    ],
+                    streaming: true,
+                },
+            ]),
+        ],
+        workers: None,
+        composer: ComposerSpec {
+            placeholder: "Queue a message for when Codex finishes this turn…".into(),
+            running: true,
+            ..ComposerSpec::default()
+        },
+        session_bar: None,
+    }
+}
+
+/// Full-window lightbox model for screen `3.2 · Attachment preview`.
+pub fn attachment_preview_fixture() -> AttachmentPreviewModel {
+    let line = |text: &str, tone: TermTone, cursor: bool| TermLineSpec { text: text.into(), tone, cursor };
+    AttachmentPreviewModel {
+        width: 1438.0,
+        height: 854.0,
+        kind: AttachKind::Image,
+        name: "Screenshot 4.38 PM.png".into(),
+        meta: "214 KB · 1 of 3 · sent to Codex at 4:38 PM".into(),
+        has_prev: false,
+        has_next: true,
+        shot_width: 860.0,
+        shot_height: 400.0,
+        lines: vec![
+            line("~/proj/parser on main", TermTone::Dim, false),
+            line("$ cargo run -- ''", TermTone::Plain, false),
+            line(" Compiling parser v0.4.2 (~/proj/parser)", TermTone::Dim, false),
+            line(" Finished dev profile in 1.84s", TermTone::Dim, false),
+            line(" Running target/debug/parser ''", TermTone::Dim, false),
+            line("thread 'main' panicked at src/parser.rs:42:9:", TermTone::Failed, false),
+            line("index out of bounds: the len is 0 but the index is 0", TermTone::Failed, false),
+            line("note: run with RUST_BACKTRACE=1 to display a backtrace", TermTone::Faint, false),
+            line("$ ", TermTone::Plain, true),
+        ],
+        thumbs: vec![
+            PreviewThumbSpec { kind: AttachKind::Image, label: String::new(), selected: true },
+            PreviewThumbSpec { kind: AttachKind::Log, label: ".log".into(), selected: false },
+            PreviewThumbSpec { kind: AttachKind::Mention, label: "lexer.rs".into(), selected: false },
+        ],
+    }
+}
+
+/// Screen `3.4 · Messages queued while it works`.
+pub fn queued_center() -> CenterColumnModel {
+    let mut center = working_center(false, "Codex is handling this. Claude is over your 80% limit.", "");
+    center.composer = ComposerSpec {
+        text: "And check whether the lexer has the same problem".into(),
+        running: true,
+        top: ComposerTop::Queue {
+            who: "Codex".into(),
+            count: 2,
+            items: vec![
+                QueuedItemSpec { n: 1, text: "Make the error say which line was blank, not just \"empty input\"".into(), active: true },
+                QueuedItemSpec { n: 2, text: "Then update the example in the README".into(), active: false },
+            ],
+        },
+        ..ComposerSpec::default()
+    };
+    center
+}
+
+/// Screen `3.5 · Orchestrating helpers`.
+pub fn orchestrating_center() -> CenterColumnModel {
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Blank input, everywhere".into(), started: "Started 4:52 PM".into(), menu_open: None },
+            ConversationItem::RoutingNote { mark: ProviderMark::Claude, text: "Claude Opus is planning and checking. Cheaper models do the parts.".into() },
+            ConversationItem::UserMessage("Give blank input a clear error in the lexer, the parser and the CLI, with tests for each.".into()),
+            ConversationItem::Turn(vec![
+                TurnBlock::Header(TurnHeaderKind::Lead {
+                    name: "Claude Opus".into(),
+                    role: "plans and checks".into(),
+                    time: "3:12".into(),
+                    label: "Orchestrating".into(),
+                    note: "Split into parts because the request has separate pieces of work. Team score 0.78, the line is 0.60.".into(),
+                }),
+                TurnBlock::Prose {
+                    spans: vec![InlineSpan::Text(
+                        "The lexer part is in and its tests pass. I'm waiting on the parser and the CLI, then I'll read both changes and run all the tests before I report.".into(),
+                    )],
+                    streaming: false,
+                },
+            ]),
+        ],
+        workers: Some(WorkersPanelSpec {
+            label: "Workers".into(),
+            summary: "1 done · 2 running · 1 replaced".into(),
+            note: "Work merges on its own when the tests pass".into(),
+            rows: vec![
+                WorkerRowSpec { part: "Lexer".into(), model: "Codex".into(), provider: Some(ProviderMark::Codex), status: Status::Done, text: "Tests passed, merged into your files".into(), add: 18, del: 2, time: "1:40".into() },
+                WorkerRowSpec { part: "Parser".into(), model: "DeepSeek".into(), provider: None, status: Status::Working, text: "Running cargo test -p parser".into(), add: 0, del: 0, time: "2:05".into() },
+                WorkerRowSpec { part: "CLI".into(), model: "Grok".into(), provider: None, status: Status::Failed, text: "This Grok model isn't on your plan".into(), add: 0, del: 0, time: "0:08".into() },
+                WorkerRowSpec { part: "CLI".into(), model: "Antigravity".into(), provider: None, status: Status::Working, text: "Took over from Grok · editing src/main.rs".into(), add: 0, del: 0, time: "0:51".into() },
+            ],
+        }),
+        composer: ComposerSpec {
+            placeholder: "Queue a message for when the team finishes…".into(),
+            provider: ProviderMark::Auto,
+            model: "Auto".into(),
+            running: true,
+            ..ComposerSpec::default()
+        },
+        session_bar: Some(SessionBarSpec { effort: "High".into(), orchestrate: true }),
+    }
+}
+
+/// Screen `4.1 · Approve a command`.
+pub fn approve_command_center() -> CenterColumnModel {
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Empty input error".into(), started: "Started 4:31 PM".into(), menu_open: None },
+            ConversationItem::RoutingNote { mark: ProviderMark::Codex, text: "Routed to Codex because Claude is past 80% of its limit.".into() },
+            ConversationItem::UserMessage("Blank input should give a clear error, not a panic. Add tests for it.".into()),
+            ConversationItem::Turn(vec![
+                TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "1:12".into(), state: Some(Status::Needs) }),
+                TurnBlock::StepBar(StepBarSpec { step: 4, total: 5, label: "Run the tests".into(), state: Status::Needs, detail: String::new(), open: false, items: Vec::new() }),
+                TurnBlock::Prose {
+                    spans: vec![
+                        InlineSpan::Text("Blank and spaces-only input now return ".into()),
+                        InlineSpan::Code("ParseError::EmptyInput".into()),
+                        InlineSpan::Text(" instead of panicking. I added two tests for it. I'd like to run the parser's tests to check nothing else broke.".into()),
+                    ],
+                    streaming: false,
+                },
+                TurnBlock::Files(parser_file_chips()),
+            ]),
+        ],
+        workers: None,
+        composer: ComposerSpec {
+            placeholder: "Or tell Codex what to do instead…".into(),
+            approval: Some(("Codex".into(), "cargo test -p parser".into())),
+            top: ComposerTop::ApprovalDetail {
+                command: "cargo test -p parser".into(),
+                where_note: "in ~/proj/parser · reads and builds only, changes no files".into(),
+                why: "Why: to check the EmptyInput change didn't break the other parser tests.".into(),
+                always: "Always allow cargo test here".into(),
+                note: "Also waiting in the terminal · first answer counts".into(),
+            },
+            ..ComposerSpec::default()
+        },
+        session_bar: None,
+    }
+}
+
+/// Screen `4.2 · AI asks a question`.
+pub fn ai_question_center() -> CenterColumnModel {
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Empty input error".into(), started: "Started 4:31 PM".into(), menu_open: None },
+            ConversationItem::RoutingNote { mark: ProviderMark::Codex, text: "Routed to Codex because Claude is past 80% of its limit.".into() },
+            ConversationItem::UserMessage("Blank input should give a clear error, not a panic. Add tests for it.".into()),
+            ConversationItem::Turn(vec![
+                TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "1:12".into(), state: Some(Status::Needs) }),
+                TurnBlock::StepBar(StepBarSpec { step: 3, total: 5, label: "Add tests".into(), state: Status::Needs, detail: String::new(), open: false, items: Vec::new() }),
+                TurnBlock::Prose {
+                    spans: vec![
+                        InlineSpan::Text("Blank input now returns ".into()),
+                        InlineSpan::Code("ParseError::EmptyInput".into()),
+                        InlineSpan::Text(". Before I write the tests, I want to check what you count as empty, so the tests match what you mean.".into()),
+                    ],
+                    streaming: false,
+                },
+            ]),
+        ],
+        workers: None,
+        composer: ComposerSpec {
+            placeholder: "Or reply in your own words…".into(),
+            top: ComposerTop::QuestionCard {
+                who: "Codex".into(),
+                question: "Which inputs should count as empty?".into(),
+                hint: "Pick any".into(),
+                step: 1,
+                total: 2,
+                note: "Also asked in the terminal · first answer counts · never answered for you".into(),
+                choices: vec![
+                    ChoiceSpec { label: "Nothing at all".into(), checked: true, hint: String::new(), other: false },
+                    ChoiceSpec { label: "Only spaces and tabs".into(), checked: true, hint: "Recommended".into(), other: false },
+                    ChoiceSpec { label: "Only blank lines".into(), checked: false, hint: String::new(), other: false },
+                    ChoiceSpec { label: "Something else, type it…".into(), checked: false, hint: String::new(), other: true },
+                ],
+            },
+            ..ComposerSpec::default()
+        },
+        session_bar: None,
+    }
+}
+
+/// Screens `5.1 · Model switched mid-turn` (`details_open = false`) and `5.2 · Model switch, details open` (`details_open = true`).
+pub fn model_switched_center(details_open: bool) -> CenterColumnModel {
+    let mut blocks = vec![
+        TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "1:06".into(), state: Some(Status::Working) }),
+        TurnBlock::StepBar(StepBarSpec { step: 47, total: 120, label: "Run the tests".into(), state: Status::Working, detail: "running again".into(), open: false, items: Vec::new() }),
+        TurnBlock::Prose {
+            spans: vec![
+                InlineSpan::Text("Blank and spaces-only input now return ".into()),
+                InlineSpan::Code("ParseError::EmptyInput".into()),
+                InlineSpan::Text(" instead of panicking. I added two tests for it and started running the parser's tests.".into()),
+            ],
+            streaming: false,
+        },
+    ];
+    if !details_open {
+        blocks.push(TurnBlock::Log(running_step_log("stopped with 38 still to run")));
+    }
+    blocks.push(TurnBlock::SwitchNote {
+        text: "Codex hit a server error twice. DeepSeek took over at step 47 with everything Codex did so far.".into(),
+        open: details_open,
+    });
+    if details_open {
+        blocks.push(TurnBlock::SwitchDetails(SwitchDetailsSpec {
+            footer: "When a model fails, Turnout tries every other model, paid ones included.".into(),
+            action: "Change".into(),
+            sections: vec![
+                DetailSectionSpec {
+                    title: "What happened".into(),
+                    rows: vec![
+                        DetailRowSpec { time: "0:38".into(), name: "Codex".into(), text: "Server error".into(), code: "503 Service Unavailable".into(), action: String::new() },
+                        DetailRowSpec { time: "0:42".into(), name: "Codex".into(), text: "Server error".into(), code: "connection reset".into(), action: String::new() },
+                        DetailRowSpec { time: "0:42".into(), name: "DeepSeek".into(), text: "Took over. Codex sits out the rest of this turn after two errors.".into(), code: String::new(), action: String::new() },
+                    ],
+                },
+                DetailSectionSpec {
+                    title: "Why DeepSeek".into(),
+                    rows: vec![
+                        DetailRowSpec { time: String::new(), name: "Claude".into(), text: "past your 80% line, so it's last in line".into(), code: String::new(), action: String::new() },
+                        DetailRowSpec { time: String::new(), name: "Antigravity".into(), text: "login expired".into(), code: String::new(), action: "Log in".into() },
+                        DetailRowSpec { time: String::new(), name: "DeepSeek".into(), text: "next free model that can debug. Pay as you go, $18.40 left".into(), code: String::new(), action: String::new() },
+                    ],
+                },
+                DetailSectionSpec {
+                    title: "What DeepSeek picked up".into(),
+                    rows: vec![DetailRowSpec {
+                        time: String::new(),
+                        name: String::new(),
+                        text: "Codex's reply so far, the 2 files it changed, and the command it was running:".into(),
+                        code: "cargo test -p parser".into(),
+                        action: String::new(),
+                    }],
+                },
+            ],
+        }));
+    }
+    blocks.push(TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::DeepSeek, name: "DeepSeek".into(), time: "0:24".into(), state: None }));
+    blocks.push(TurnBlock::Prose {
+        spans: vec![InlineSpan::Text("Codex's test run didn't finish, so I'm running the parser's tests again from the start.".into())],
+        streaming: true,
+    });
+    if !details_open {
+        blocks.push(TurnBlock::Log(LogBlockSpec {
+            title: String::new(),
+            failed: false,
+            lines: vec![
+                LogLineSpec { status: LogStatus::Ok, text: "parser::tests::trims_whitespace".into() },
+                LogLineSpec { status: LogStatus::Ok, text: "parser::tests::empty_input".into() },
+                LogLineSpec { status: LogStatus::More, text: "running 39 more".into() },
+            ],
+        }));
+        blocks.push(TurnBlock::Files(parser_file_chips()));
+    }
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Empty input error".into(), started: "Started 4:31 PM".into(), menu_open: None },
+            ConversationItem::RoutingNote { mark: ProviderMark::DeepSeek, text: "Routed to DeepSeek because Codex's servers errored. It's pay as you go.".into() },
+            ConversationItem::UserMessage("Blank input should give a clear error, not a panic. Add tests for it.".into()),
+            ConversationItem::Turn(blocks),
+        ],
+        workers: None,
+        composer: ComposerSpec {
+            placeholder: "Queue a message for when DeepSeek finishes this turn…".into(),
+            provider: ProviderMark::Auto,
+            model: "DeepSeek".into(),
+            running: true,
+            ..ComposerSpec::default()
+        },
+        session_bar: None,
+    }
+}
+
+/// Screen `5.4 · No model could finish`.
+pub fn no_model_finished_center() -> CenterColumnModel {
+    CenterColumnModel {
+        items: vec![
+            ConversationItem::Heading { title: "Empty input error".into(), started: "Started 4:31 PM".into(), menu_open: None },
+            ConversationItem::RoutingNote { mark: ProviderMark::Codex, text: "Routed to Codex because Claude is past 80% of its limit.".into() },
+            ConversationItem::UserMessage("Blank input should give a clear error, not a panic. Add tests for it.".into()),
+            ConversationItem::Turn(vec![
+                TurnBlock::Header(TurnHeaderKind::Model { mark: ProviderMark::Codex, name: "Codex".into(), time: "0:42".into(), state: Some(Status::Failed) }),
+                TurnBlock::StepBar(StepBarSpec { step: 47, total: 120, label: "Run the tests".into(), state: Status::Failed, detail: String::new(), open: false, items: Vec::new() }),
+                TurnBlock::Prose {
+                    spans: vec![
+                        InlineSpan::Text("Blank and spaces-only input now return ".into()),
+                        InlineSpan::Code("ParseError::EmptyInput".into()),
+                        InlineSpan::Text(" instead of panicking. I added two tests for it and started running the parser's tests.".into()),
+                    ],
+                    streaming: false,
+                },
+                TurnBlock::Log(running_step_log("stopped with 38 still to run")),
+                TurnBlock::FailCard(FailCardSpec {
+                    title: "No model could finish this turn".into(),
+                    text: "Every AI that could take this turn failed. Your changes so far are saved, and the tests didn't finish.".into(),
+                    attempts: vec![
+                        AttemptRowSpec { name: "Codex".into(), reason: "server error, twice".into(), skipped: false },
+                        AttemptRowSpec { name: "DeepSeek".into(), reason: "network error".into(), skipped: false },
+                        AttemptRowSpec { name: "Claude".into(), reason: "hit its limit, resets in 2h".into(), skipped: false },
+                        AttemptRowSpec { name: "Antigravity".into(), reason: "skipped, login expired".into(), skipped: true },
+                    ],
+                    actions: vec![
+                        ButtonSpec { label: "Try again".into(), variant: ButtonVariant::Primary },
+                        ButtonSpec { label: "Check providers".into(), variant: ButtonVariant::Secondary },
+                        ButtonSpec { label: "Undo this turn".into(), variant: ButtonVariant::Ghost },
+                    ],
+                }),
+            ]),
+        ],
+        workers: None,
+        composer: ComposerSpec { placeholder: "Tell the AI what to do next…".into(), ..ComposerSpec::default() },
+        session_bar: None,
+    }
+}
+
+/// Screen `6.2 · Message and session actions` center column.
+pub fn actions_center() -> CenterColumnModel {
+    failed_step_center(
+        "Codex is handling this. Claude is over your 80% limit.",
+        ComposerSpec { placeholder: "Reply to Codex…".into(), ..ComposerSpec::default() },
+        true,
+        Some(true),
+        Some(TurnActionsSpec {
+            chips: vec![
+                ActionChipSpec { label: "Copy".into(), icon: IconName::Copy, active: false },
+                ActionChipSpec { label: "Put files back to before this turn".into(), icon: IconName::Rewind, active: true },
+            ],
+            time: "4:33 PM".into(),
+            tip: "Puts src/parser.rs and tests/empty.rs back to how they were before this turn. The chat stays. Turnout asks before it does it.".into(),
+            tip_left: 60.0,
+        }),
+    )
+}
+
+/// Helper row pills for `2.4 · Attachment types and overflow` composers.
+pub fn overflow_row_pills(scrolled: bool) -> Vec<AttachmentPillSpec> {
+    let pill = |kind: AttachKind, name: &str, max_width: Option<f32>, hovered: bool| AttachmentPillSpec {
+        kind,
+        name: name.into(),
+        meta: String::new(),
+        removable: true,
+        max_width,
+        full: String::new(),
+        hovered,
+    };
+    if !scrolled {
+        vec![
+            pill(AttachKind::Image, "Screenshot 4.38 PM", None, false),
+            pill(AttachKind::Log, "test-run.log", None, false),
+            pill(AttachKind::Mention, "src/lexer.rs", None, false),
+            pill(AttachKind::Folder, "fixtures/", None, false),
+            pill(AttachKind::Video, "bug-repro.mov", None, false),
+            pill(AttachKind::Log, "bench-after-run2.txt", None, false),
+        ]
+    } else {
+        vec![
+            pill(AttachKind::Video, "bug-repro.mov", None, false),
+            pill(AttachKind::Log, "bench-before-lexer-rewrite-2026-12-13-run3.txt", Some(180.0), true),
+            pill(AttachKind::Log, "bench-after-run1.txt", None, false),
+            pill(AttachKind::Doc, "perf-notes.pdf", None, false),
+            pill(AttachKind::Code, "bench/main.rs", None, false),
+            pill(AttachKind::Paste, "Pasted text", None, false),
+        ]
+    }
+}
+
+/// Maps a live `jev-chat-core` transcript (`messages`), composer mode, busy flag, pending approval
+/// and queued messages into Turnout's `CenterColumnModel`.
+pub fn center_from_live_chat(
+    title: &str,
+    messages: &[ChatMessage],
+    mode: ChatMode,
+    busy: bool,
+    draft_text: &str,
+    pending_permission: Option<&ChatPermissionPrompt>,
+    queued: &[ChatQueuedMessage],
+) -> CenterColumnModel {
+    let mut items = Vec::with_capacity(messages.len() + 2);
+    items.push(ConversationItem::Heading {
+        title: if title.is_empty() { "New session".into() } else { title.into() },
+        started: String::new(),
+        menu_open: Some(false),
+    });
+    for msg in messages {
+        match msg.role {
+            ChatRole::User => items.push(ConversationItem::UserMessage(msg.content.clone())),
+            ChatRole::System => items.push(ConversationItem::RoutingNote {
+                mark: ProviderMark::Auto,
+                text: msg.content.clone(),
+            }),
+            ChatRole::Assistant => {
+                let mark = match msg.provider.map(|p| format!("{p:?}")) {
+                    Some(s) if s.contains("Claude") => ProviderMark::Claude,
+                    Some(s) if s.contains("Codex") => ProviderMark::Codex,
+                    Some(s) if s.contains("Deepseek") || s.contains("DeepSeek") => ProviderMark::DeepSeek,
+                    Some(s) if s.contains("Gemini") || s.contains("Antigravity") => ProviderMark::Antigravity,
+                    Some(s) if s.contains("Grok") => ProviderMark::Grok,
+                    _ => ProviderMark::Auto,
+                };
+                let state = match msg.status {
+                    ChatTurnStatus::Answered => Status::Done,
+                    ChatTurnStatus::Failed | ChatTurnStatus::NoRoute => Status::Failed,
+                    ChatTurnStatus::Cancelled => Status::Idle,
+                };
+                let duration = msg
+                    .took_ms
+                    .map(|ms| format!("{}:{:02}", (ms / 1000) / 60, (ms / 1000) % 60))
+                    .unwrap_or_default();
+                let mut blocks = vec![TurnBlock::Header(TurnHeaderKind::Model {
+                    mark,
+                    name: msg.model.clone().unwrap_or_else(|| "Assistant".into()),
+                    time: duration,
+                    state: Some(state),
+                })];
+                if !msg.tool_calls.is_empty() {
+                    let total = u32::try_from(msg.tool_calls.len()).unwrap_or(1);
+                    let last_label = msg.tool_calls.last().map_or_else(String::new, |t| t.summary.clone());
+                    blocks.push(TurnBlock::StepBar(StepBarSpec {
+                        step: total,
+                        total,
+                        label: last_label,
+                        state,
+                        detail: String::new(),
+                        open: false,
+                        items: Vec::new(),
+                    }));
+                }
+                if !msg.content.is_empty() {
+                    blocks.push(TurnBlock::Prose {
+                        spans: vec![InlineSpan::Text(msg.content.clone())],
+                        streaming: false,
+                    });
+                }
+                if !msg.changed_files.is_empty() {
+                    let chips = msg
+                        .changed_files
+                        .iter()
+                        .map(|path| FileChipSpec { path: path.clone(), add: 0, del: 0 })
+                        .collect();
+                    blocks.push(TurnBlock::Files(chips));
+                }
+                items.push(ConversationItem::Turn(blocks));
+            }
+        }
+    }
+    let mode_str = match mode {
+        ChatMode::Ask => "Ask",
+        ChatMode::Edit => "Edit",
+        ChatMode::Plan => "Plan",
+        ChatMode::Auto => "Auto",
+    };
+    let (approval, top) = if let Some(perm) = pending_permission {
+        (
+            Some(("Agent".into(), perm.summary.clone())),
+            ComposerTop::ApprovalDetail {
+                command: perm.summary.clone(),
+                where_note: perm.blocked_path.clone().unwrap_or_default(),
+                why: format!("Tool: {}", perm.tool),
+                always: perm.always_label.clone().unwrap_or_default(),
+                note: "First answer counts".into(),
+            },
+        )
+    } else if !queued.is_empty() {
+        let q_items = queued
+            .iter()
+            .enumerate()
+            .map(|(i, q)| QueuedItemSpec { n: u32::try_from(i + 1).unwrap_or(1), text: q.prompt.clone(), active: i == 0 })
+            .collect();
+        (
+            None,
+            ComposerTop::Queue {
+                who: "Agent".into(),
+                count: u32::try_from(queued.len()).unwrap_or(0),
+                items: q_items,
+            },
+        )
+    } else {
+        (None, ComposerTop::None)
+    };
+    CenterColumnModel {
+        items,
+        workers: None,
+        composer: ComposerSpec {
+            placeholder: if busy { "Add to the queue…".into() } else { "Ask anything…".into() },
+            text: draft_text.into(),
+            provider: ProviderMark::Auto,
+            model: "Auto".into(),
+            mode: mode_str.into(),
+            running: busy,
+            queued: u32::try_from(queued.len()).unwrap_or(0),
+            approval,
+            percent: 0,
+            top,
+        },
+        session_bar: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_menu_fixture_contains_twenty_commands_across_four_groups() {
+        let (_, menu) = command_menu_fixture();
+        let groups = menu.entries.iter().filter(|e| matches!(e, CommandMenuEntry::Group(_))).count();
+        let cmds = menu.entries.iter().filter(|e| matches!(e, CommandMenuEntry::Command { .. })).count();
+        assert_eq!(groups, 4);
+        assert_eq!(cmds, 20);
+    }
+
+    #[test]
+    fn live_chat_mapper_builds_heading_and_composer_mode() {
+        let model = center_from_live_chat("Parser fix", &[], ChatMode::Plan, false, "hello", None, &[]);
+        assert_eq!(model.composer.mode, "Plan");
+        assert_eq!(model.composer.text, "hello");
+        assert_eq!(model.items.len(), 1);
+    }
+}
