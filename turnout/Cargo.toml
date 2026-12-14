@@ -1,0 +1,45 @@
+# Turnout: jev-code desktop in GPUI. Its own workspace because GPUI 0.3 uses toolchain 1.100.1.
+# Shares jev-usage-core, jev-usage-io, jev-chat-core and jev-chat-io with Flashboard by path.
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "font-kit", "runtime_shaders"] }
+turnout-kit = { path = "crates/kit" }
+turnout-sessions = { path = "crates/sessions" }
+turnout-conversation = { path = "crates/conversation" }
+turnout-details = { path = "crates/details" }
+turnout-settings = { path = "crates/settings" }
+jev-usage-core = { path = "../dashboard/crates/usage-core" }
+jev-usage-io = { path = "../dashboard/crates/usage-io" }
+jev-chat-core = { path = "../dashboard/crates/chat-core" }
+jev-chat-io = { path = "../dashboard/crates/chat-io" }
+png = "=0.18.1"
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "macros", "signal", "time"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false
+
+[profile.dist]
+inherits = "release"
+strip = "debuginfo"
+lto = "fat"
+codegen-units = 1

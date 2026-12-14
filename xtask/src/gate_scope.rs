@@ -57,6 +57,8 @@ const NATIVE_PREFIXES: &[&str] = &[
     "dashboard/scripts/measure-idle.sh",
 ];
 
+const TURNOUT_PREFIXES: &[&str] = &["turnout/", "dashboard/crates/"];
+
 /// The fixtures are read by the Flashboard crates' tests, which no crate folder owns.
 const FIXTURES_PREFIX: &str = "dashboard/fixtures/";
 
@@ -174,12 +176,14 @@ fn scope(files: &[String], ws: &Workspace) -> Assignments {
     }
     let pty = !engine.is_empty() || files.iter().any(|f| starts_with_any(f, PTY_PREFIXES));
     let native = files.iter().any(|f| starts_with_any(f, NATIVE_PREFIXES));
+    let turnout = files.iter().any(|f| starts_with_any(f, TURNOUT_PREFIXES));
     vec![
         ("full", "0".to_string()),
         ("engine", engine.join(" ")),
         ("flashboard", flashboard.join(" ")),
         ("pty", if pty { "1" } else { "0" }.to_string()),
         ("native", if native { "1" } else { "0" }.to_string()),
+        ("turnout", if turnout { "1" } else { "0" }.to_string()),
     ]
 }
 
@@ -304,9 +308,17 @@ mod tests {
     #[test]
     fn the_native_app_runs_only_its_own_step() {
         let got = run(&["dashboard/native/crates/agents/src/interface/chat.rs"]);
-        let keys = ["native", "engine", "flashboard", "pty"].map(|k| get(&got, k));
-        assert_eq!(keys, ["1", "", "", "0"]);
+        let keys = ["native", "turnout", "engine", "flashboard", "pty"].map(|k| get(&got, k));
+        assert_eq!(keys, ["1", "0", "", "", "0"]);
         assert_eq!(get(&run(&["docs/guide.md"]), "native"), "0");
+    }
+
+    #[test]
+    fn turnout_runs_only_its_own_step() {
+        let got = run(&["turnout/crates/kit/src/lib.rs"]);
+        let keys = ["turnout", "native", "engine", "flashboard", "pty"].map(|k| get(&got, k));
+        assert_eq!(keys, ["1", "0", "", "", "0"]);
+        assert_eq!(get(&run(&["docs/guide.md"]), "turnout"), "0");
     }
 
     #[test]

@@ -27,7 +27,7 @@ fi
 # CI runs every step, but a pull request's run (JEV_CHECK_SCOPE=ci) skips the areas the branch
 # did not touch. A local run tests what this branch changed since origin/main
 # (cargo xtask gate-scope); JEV_CHECK_ALL=1 runs every step locally too.
-full=1 engine='' flashboard='' pty=1 native=1
+full=1 engine='' flashboard='' pty=1 native=1 turnout=1
 if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if [ -z "${CI:-}" ]; then
         eval "$(cargo xtask gate-scope)"
@@ -36,14 +36,17 @@ if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/nu
     fi
 fi
 # JEV_CHECK_STEPS runs only the named steps, so CI can spread the gate over parallel jobs:
-# engine-clippy, engine-tests, flashboard, native (or one half: native-clippy, native-tests), pty,
-# scripts (default: all of them).
+# engine-clippy, engine-tests, flashboard, native (or one half: native-clippy, native-tests),
+# turnout (or turnout-clippy, turnout-tests), pty, scripts (default: all of them).
 want() { case " ${JEV_CHECK_STEPS:-all} " in *" all "* | *" $1 "*) return 0 ;; esac; return 1; }
 want flashboard || flashboard=''
 want pty || pty=0
 want_native() { want native || want "native-$1"; }
 want_native clippy || want_native tests || native=0
 [ "$full" = 1 ] && { want_native clippy || want_native tests; } && native=1
+want_turnout() { want turnout || want "turnout-$1"; }
+want_turnout clippy || want_turnout tests || turnout=0
+[ "$full" = 1 ] && { want_turnout clippy || want_turnout tests; } && turnout=1
 if [ "$full" = 1 ]; then
     echo '==> Scope: every step'
 else
@@ -52,6 +55,7 @@ else
     echo "    flashboard crates: ${flashboard:-none}"
     echo "    terminal UX: $([ "$pty" = 1 ] && echo yes || echo no)"
     echo "    flashboard native: $([ "$native" = 1 ] && echo yes || echo no)"
+    echo "    turnout (GPUI): $([ "$turnout" = 1 ] && echo yes || echo no)"
 fi
 pkg_args() { for name in "$@"; do printf -- '-p %s ' "$name"; done; }
 
@@ -126,6 +130,19 @@ else
         cd dashboard/native
         if want_native clippy; then cargo clippy --all-targets --locked -- -D warnings; fi
         if want_native tests; then cargo test --locked; fi
+    )
+fi
+
+echo '==> Turnout (GPUI): clippy and tests'
+if [ "$turnout" != 1 ]; then
+    echo 'Unchanged or checked elsewhere, skipped.'
+elif [ "$(uname -s)" = Linux ] && ! pkg-config --exists xkbcommon-x11 wayland-client 2>/dev/null; then
+    echo 'Skipping Turnout: the xkbcommon-x11 and wayland development files are not installed.'
+else
+    (
+        cd turnout
+        if want_turnout clippy; then cargo clippy --all-targets --locked -- -D warnings; fi
+        if want_turnout tests; then cargo test --locked; fi
     )
 fi
 
