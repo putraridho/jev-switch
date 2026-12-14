@@ -1,6 +1,8 @@
 //! Shared GPUI primitives matching `Turnout.tsx` (`TurnoutIcon`, `TurnoutKbd`, `TurnoutButton`, `TitleBar`, `Menu`, etc.).
 
-use gpui::{div, prelude::*, px, svg, AnyElement, Div, FontWeight, Hsla, SharedString};
+use std::time::Duration;
+
+use gpui::{div, prelude::*, px, svg, Animation, AnimationExt, AnyElement, Div, FontWeight, Hsla, SharedString};
 
 use crate::domain::icons::{dot_icon_dots, split_keys, turnout_icon_dots, IconName, KeyGlyph};
 use crate::domain::tokens::{ButtonVariant, ProviderMark, Status};
@@ -111,6 +113,8 @@ pub fn kbd(keys: &str, on_dark: bool, p: &Palette) -> Div {
 /// Draws a `28 × 28 px` icon button (`IconButton`).
 pub fn icon_button(icon: IconName, active: bool, color: Option<Hsla>, p: &Palette) -> Div {
     let ink = color.unwrap_or(if active { p.text } else { p.text2 });
+    let hover_bg = p.hover;
+    let text_color = p.text;
     div()
         .size(px(28.0))
         .rounded(px(8.0))
@@ -119,6 +123,7 @@ pub fn icon_button(icon: IconName, active: bool, color: Option<Hsla>, p: &Palett
         .justify_center()
         .flex_none()
         .bg(if active { p.raised } else { gpui::transparent_black() })
+        .hover(move |s| s.bg(hover_bg).text_color(text_color))
         .child(turnout_icon(icon, 13.0, ink))
 }
 
@@ -137,6 +142,16 @@ pub fn button(
         ButtonVariant::Ghost => (gpui::transparent_black(), p.text2, gpui::transparent_black(), FontWeight::MEDIUM, false),
         ButtonVariant::Danger => (gpui::transparent_black(), p.failed, Palette::rgba_hex(0xE56E52, 0.40), FontWeight::MEDIUM, false),
     };
+    let hover_bg = match variant {
+        ButtonVariant::Primary => p.text.opacity(0.88),
+        ButtonVariant::Attention => p.needs.opacity(0.88),
+        ButtonVariant::Danger => Palette::rgba_hex(0xE56E52, 0.14),
+        ButtonVariant::Secondary | ButtonVariant::Ghost => p.hover,
+    };
+    let hover_fg = match variant {
+        ButtonVariant::Ghost => p.text,
+        _ => fg,
+    };
     let mut el = div()
         .h(px(28.0))
         .px(px(12.0))
@@ -150,7 +165,8 @@ pub fn button(
         .border_color(border)
         .text_size(px(13.0))
         .font_weight(weight)
-        .text_color(fg);
+        .text_color(fg)
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg));
     if let Some(ic) = icon {
         el = el.child(turnout_icon(ic, 13.0, fg));
     }
@@ -195,6 +211,7 @@ pub fn file_chip(path: impl Into<SharedString>, add: u32, del: u32, icon: IconNa
         .h(px(28.0))
         .px(px(10.0))
         .rounded(px(8.0))
+        .bg(p.surface)
         .border_1()
         .border_color(p.line)
         .flex()
@@ -208,22 +225,26 @@ pub fn file_chip(path: impl Into<SharedString>, add: u32, del: u32, icon: IconNa
     if truncate {
         label = label.truncate();
     }
-    chip.child(turnout_icon(icon, 12.0, p.muted))
-        .child(label.child(path.into()))
-        .child(diff_counts(add, del, p))
+    let mut chip = chip
+        .child(turnout_icon(icon, 12.0, p.muted))
+        .child(label.child(path.into()));
+    if add > 0 || del > 0 {
+        chip = chip.child(diff_counts(add, del, p));
+    }
+    chip
 }
 
 /// Draws the context fullness ring and percentage (`UsageRing`).
 pub fn usage_ring(percent: u8, p: &Palette) -> Div {
     let clamped = percent.min(100);
-    let tone = if clamped >= 80 { p.needs } else { p.text2 };
+    let tone = if clamped == 0 { p.text2 } else { p.usage_tone(clamped) };
     let arc_path = ring_arc_path(clamped);
     div()
         .flex()
         .items_center()
         .gap(px(6.0))
         .text_size(px(12.0))
-        .text_color(p.text2)
+        .text_color(if clamped >= 75 { tone } else { p.text2 })
         .flex_none()
         .child(
             div()
@@ -238,6 +259,8 @@ pub fn usage_ring(percent: u8, p: &Palette) -> Div {
 
 /// Draws the model picker trigger in the composer (`ModelTrigger`).
 pub fn model_trigger(mark: ProviderMark, label: impl Into<SharedString>, p: &Palette) -> Div {
+    let hover_bg = p.hover;
+    let hover_fg = p.text;
     div()
         .h(px(28.0))
         .px(px(8.0))
@@ -248,9 +271,45 @@ pub fn model_trigger(mark: ProviderMark, label: impl Into<SharedString>, p: &Pal
         .text_size(px(12.0))
         .text_color(p.text2)
         .flex_none()
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .child(brand_mark(mark, 12.0, p.text2))
         .child(label.into())
         .child(turnout_icon(IconName::ChevronDown, 12.0, p.muted))
+}
+
+/// Smooth `150 ms` cubic ease-out animation curve for hover highlights and floating menus.
+pub fn smooth_transition() -> Animation {
+    Animation::new(Duration::from_millis(150)).with_easing(|t| {
+        let inv = 1.0 - t.clamp(0.0, 1.0);
+        1.0 - inv * inv * inv
+    })
+}
+
+/// Crisp `200 ms` ease-out entrance curve (`cubic-bezier(0.2, 0, 0, 1)` approximation) for new turns and cards.
+pub fn enter_animation() -> Animation {
+    Animation::new(Duration::from_millis(200)).with_easing(|t| {
+        let inv = 1.0 - t.clamp(0.0, 1.0);
+        1.0 - inv * inv * inv * inv
+    })
+}
+
+/// Calm `2.0 s` breathing pulse animation for live working indicators.
+pub fn pulse_animation() -> Animation {
+    Animation::new(Duration::from_millis(2000)).repeat()
+}
+
+/// Draws a `6 px` status dot that gently breathes while [`Status::Working`].
+pub fn pulsing_status_dot(id: impl Into<SharedString>, status: Status, p: &Palette) -> AnyElement {
+    let dot = status_dot(status, p);
+    if status == Status::Working {
+        dot.with_animation(id.into(), pulse_animation(), |el, t| {
+            let breath = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
+            el.opacity(0.40 + 0.60 * breath)
+        })
+        .into_any_element()
+    } else {
+        dot.into_any_element()
+    }
 }
 
 /// Draws a monospace tooltip chip (`TurnoutTooltip`).
@@ -533,11 +592,13 @@ pub struct MenuRowSpec {
 /// Draws a `28 px` `MenuItem` row from `spec`.
 pub fn menu_item(spec: &MenuRowSpec, p: &Palette) -> Div {
     let fg = if spec.danger { p.failed } else { p.text };
+    let hover_bg = p.hover;
     let mut row = div()
         .h(px(28.0))
         .px(px(8.0))
         .rounded(px(6.0))
         .bg(if spec.active { p.hover } else { gpui::transparent_black() })
+        .hover(move |s| s.bg(hover_bg))
         .flex()
         .items_center()
         .gap(px(8.0))
@@ -562,4 +623,49 @@ pub fn menu_item(spec: &MenuRowSpec, p: &Palette) -> Div {
         row = row.child(turnout_icon(IconName::ChevronRight, 13.0, p.muted));
     }
     row
+}
+
+/// Paints a sleek floating vertical scrollbar thumb for any scrollable container tracked by `handle`.
+/// Draws nothing when the content fits inside the viewport.
+pub fn vertical_scrollbar(handle: &gpui::ScrollHandle, p: &Palette) -> AnyElement {
+    let scroll = handle.clone();
+    let thumb_color = p.text.opacity(0.28);
+    let track_color = p.text.opacity(0.06);
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let max_y = f32::from(scroll.max_offset().y);
+            if max_y <= 1.0 {
+                return;
+            }
+            let view_h = f32::from(bounds.size.height);
+            if view_h <= 16.0 {
+                return;
+            }
+            let pad = 4.0_f32;
+            let track_h = (view_h - pad * 2.0).max(1.0);
+            let content_h = view_h + max_y;
+            let thumb_h = (track_h * (view_h / content_h)).clamp(24.0, track_h);
+            let scrolled = (-f32::from(scroll.offset().y)).clamp(0.0, max_y);
+            let ratio = scrolled / max_y;
+            let thumb_y = pad + ratio * (track_h - thumb_h);
+            let track_x = bounds.origin.x + bounds.size.width - px(6.0);
+            let track_bounds = gpui::Bounds::new(
+                gpui::point(track_x, bounds.origin.y + px(pad)),
+                gpui::size(px(4.0), px(track_h)),
+            );
+            window.paint_quad(gpui::fill(track_bounds, track_color).corner_radii(px(2.0)));
+            let thumb_bounds = gpui::Bounds::new(
+                gpui::point(track_x, bounds.origin.y + px(thumb_y)),
+                gpui::size(px(4.0), px(thumb_h)),
+            );
+            window.paint_quad(gpui::fill(thumb_bounds, thumb_color).corner_radii(px(2.0)));
+        },
+    )
+    .absolute()
+    .top_0()
+    .bottom_0()
+    .right_0()
+    .w(px(10.0))
+    .into_any_element()
 }

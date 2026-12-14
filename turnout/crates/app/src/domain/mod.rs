@@ -1,5 +1,7 @@
 //! Pure Turnout application shell domain: canonical screen slugs, window dimensions and `frames.txt` parsing.
 
+pub mod cursor;
+
 /// Default Turnout window dimensions (`1440 × 900` logical px).
 pub const DEFAULT_SIZE: (f32, f32) = (1440.0, 900.0);
 

@@ -1,5 +1,7 @@
 //! Live `jev-chat-io` / `jev-usage-io` / `git` wiring, `--check-text` font raster check and RGBA PNG writer.
 
+pub mod clipboard;
+
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -324,6 +326,7 @@ impl LiveHandle {
                         note,
                         status,
                         selected: true,
+                        in_folder: true,
                     },
                 );
             }
@@ -362,6 +365,22 @@ impl LiveHandle {
             .collect()
     }
 
+    /// Stages pasted or clipboard image bytes on disk and returns the resulting attachment.
+    pub fn stage_bytes(&self, name: &str, bytes: &[u8]) -> Option<ChatAttachment> {
+        match self.chat.attach_bytes(name, bytes).ok()? {
+            ChatAttachResult::Ready { attachment } => Some(attachment),
+            ChatAttachResult::Refused { .. } => None,
+        }
+    }
+
+    /// Stages long pasted text on disk as a `"Pasted text"` attachment.
+    pub fn stage_text(&self, text: &str) -> Option<ChatAttachment> {
+        match self.chat.attach_text(text).ok()? {
+            ChatAttachResult::Ready { attachment } => Some(attachment),
+            ChatAttachResult::Refused { .. } => None,
+        }
+    }
+
     /// Sends or queues `prompt` with `attachment_paths`.
     pub fn send_prompt(&self, prompt: String, attachment_paths: Vec<String>) {
         let chat = self.chat.clone();
@@ -375,9 +394,9 @@ impl LiveHandle {
         let _ = self.chat.cancel_turn();
     }
 
-    /// Removes a queued prompt by id.
-    pub fn unqueue(&self, id: u64) {
-        let _ = self.chat.unqueue(id);
+    /// Removes a queued prompt by id; returns `true` when it was still queued and removed.
+    pub fn unqueue(&self, id: u64) -> bool {
+        self.chat.unqueue(id).is_ok()
     }
 
     /// Answers a pending tool permission prompt.
@@ -560,10 +579,14 @@ fn parse_unified_git_diff(workspace: &Path, raw: &str) -> WorkspaceDiff {
             cur_add = 0;
             cur_del = 0;
             let picked = rest
-                .split_whitespace()
-                .nth(1)
-                .unwrap_or_default()
-                .trim_start_matches("b/")
+                .rsplit_once(" b/")
+                .map(|(_, b)| b.trim_matches('"'))
+                .unwrap_or_else(|| {
+                    rest.split_whitespace()
+                        .nth(1)
+                        .unwrap_or_default()
+                        .trim_start_matches("b/")
+                })
                 .to_owned();
             cur_path = (!picked.is_empty()).then_some(picked);
             continue;
@@ -647,6 +670,59 @@ fn parse_unified_git_diff(workspace: &Path, raw: &str) -> WorkspaceDiff {
         &mut side_files,
     );
 
+    let untracked = Command::new("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(["ls-files", "--others", "--exclude-standard"])
+        .output();
+    if let Ok(uout) = untracked {
+        if uout.status.success() {
+            let listing = String::from_utf8_lossy(&uout.stdout);
+            for rel in listing.lines().map(str::trim).filter(|s| !s.is_empty()).take(40) {
+                if files.iter().any(|f| f.path == rel) {
+                    continue;
+                }
+                let full = workspace.join(rel);
+                let Ok(bytes) = std::fs::read(&full) else {
+                    continue;
+                };
+                let is_binary = bytes.iter().take(1024).any(|&b| b == 0);
+                let mut items = Vec::new();
+                let mut add_count = 0_u32;
+                if is_binary {
+                    items.push(DiffItem::More("New binary file".into()));
+                } else {
+                    let text = String::from_utf8_lossy(&bytes);
+                    for (i, ln) in text.lines().enumerate() {
+                        add_count += 1;
+                        if i < 120 {
+                            items.push(DiffItem::Line {
+                                kind: DiffLineKind::Add,
+                                old_no: String::new(),
+                                new_no: (i + 1).to_string(),
+                                text: ln.to_owned(),
+                                marked: false,
+                            });
+                        } else if i == 120 {
+                            items.push(DiffItem::More("More lines in new file…".into()));
+                        }
+                    }
+                }
+                total_add += add_count;
+                flush(
+                    Some(rel.to_owned()),
+                    true,
+                    false,
+                    add_count,
+                    0,
+                    items,
+                    &mut files,
+                    &mut side_files,
+                );
+            }
+        }
+    }
+
     if files.is_empty() {
         return empty_workspace_diff(workspace);
     }
@@ -687,4 +763,137 @@ fn parse_hunk_numbers(header: &str) -> (u32, u32) {
         }
     }
     (old_start, new_start)
+}
+
+/// Persisted UI preferences stored in `~/.local/state/jev-router/turnout-prefs.conf`.
+#[derive(Clone, Debug)]
+pub struct TurnoutPrefs {
+    /// Theme mode (`dark`, `light`, `system`).
+    pub theme: turnout_kit::ThemeMode,
+    /// Conversation & composer text size.
+    pub text_size: turnout_kit::TextSize,
+    /// Spacing density.
+    pub spacing: turnout_kit::Spacing,
+    /// Selected effort level (`Default`, `Auto`, `Low`, `Medium`, `High`).
+    pub effort: &'static str,
+    /// Codex long-running toggle.
+    pub work_for_hours: bool,
+    /// Saved width of the left `Sessions` rail.
+    pub left_width: f32,
+    /// Saved width of the right `Details` / `Files` rail.
+    pub right_width: f32,
+}
+
+impl Default for TurnoutPrefs {
+    fn default() -> Self {
+        Self {
+            theme: turnout_kit::ThemeMode::Dark,
+            text_size: turnout_kit::TextSize::Default,
+            spacing: turnout_kit::Spacing::Comfortable,
+            effort: "High",
+            work_for_hours: false,
+            left_width: 256.0,
+            right_width: 296.0,
+        }
+    }
+}
+
+fn prefs_path() -> Option<PathBuf> {
+    if let Ok(xdg) = std::env::var("XDG_STATE_HOME") {
+        if !xdg.trim().is_empty() {
+            return Some(PathBuf::from(xdg).join("jev-router").join("turnout-prefs.conf"));
+        }
+    }
+    let home = std::env::var("HOME").ok()?;
+    Some(PathBuf::from(home).join(".local").join("state").join("jev-router").join("turnout-prefs.conf"))
+}
+
+/// Loads persisted Turnout UI preferences, falling back to defaults if missing or invalid.
+pub fn load_prefs() -> TurnoutPrefs {
+    let mut prefs = TurnoutPrefs::default();
+    let Some(path) = prefs_path() else {
+        return prefs;
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return prefs;
+    };
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        match k.trim() {
+            "theme" => {
+                if let Some(m) = turnout_kit::ThemeMode::parse(v.trim()) {
+                    prefs.theme = m;
+                }
+            }
+            "text_size" => {
+                prefs.text_size = match v.trim() {
+                    "Small" => turnout_kit::TextSize::Small,
+                    "Large" => turnout_kit::TextSize::Large,
+                    "Larger" | "XL" => turnout_kit::TextSize::Larger,
+                    _ => turnout_kit::TextSize::Default,
+                };
+            }
+            "spacing" => {
+                prefs.spacing = match v.trim() {
+                    "Compact" => turnout_kit::Spacing::Compact,
+                    _ => turnout_kit::Spacing::Comfortable,
+                };
+            }
+            "effort" => {
+                prefs.effort = match v.trim() {
+                    "Default" => "Default",
+                    "Auto" => "Auto",
+                    "Low" => "Low",
+                    "Medium" => "Medium",
+                    _ => "High",
+                };
+            }
+            "work_for_hours" => prefs.work_for_hours = v.trim() == "true",
+            "left_width" => {
+                if let Ok(w) = v.trim().parse::<f32>() {
+                    prefs.left_width = w.clamp(180.0, 440.0);
+                }
+            }
+            "right_width" => {
+                if let Ok(w) = v.trim().parse::<f32>() {
+                    prefs.right_width = w.clamp(220.0, 520.0);
+                }
+            }
+            _ => {}
+        }
+    }
+    prefs
+}
+
+/// Saves Turnout UI preferences atomically.
+pub fn save_prefs(prefs: &TurnoutPrefs) {
+    let Some(path) = prefs_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let theme_str = match prefs.theme {
+        turnout_kit::ThemeMode::Light => "light",
+        turnout_kit::ThemeMode::Dark => "dark",
+        turnout_kit::ThemeMode::System => "system",
+    };
+    let spacing_str = match prefs.spacing {
+        turnout_kit::Spacing::Compact => "Compact",
+        turnout_kit::Spacing::Comfortable => "Comfortable",
+    };
+    let body = format!(
+        "theme={theme_str}\ntext_size={}\nspacing={spacing_str}\neffort={}\nwork_for_hours={}\nleft_width={:.1}\nright_width={:.1}\n",
+        prefs.text_size.name(),
+        prefs.effort,
+        prefs.work_for_hours,
+        prefs.left_width,
+        prefs.right_width,
+    );
+    let tmp = path.with_extension(format!("conf.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }

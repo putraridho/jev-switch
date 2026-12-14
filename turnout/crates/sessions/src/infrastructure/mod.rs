@@ -13,6 +13,7 @@ fn row(id: &str, title: &str, time: &str, note: &str, status: Status, selected: 
         note: note.into(),
         status,
         selected,
+        in_folder: true,
     }
 }
 
@@ -110,9 +111,20 @@ pub fn sidebar_from_live_history(
             note,
             status,
             selected: false,
+            in_folder: true,
         });
     }
-    for entry in history.iter().filter(|e| !e.archived).take(12) {
+    let folder_name = std::path::Path::new(folder_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(folder_path);
+    for entry in history.iter().filter(|e| !e.archived).take(60) {
+        let in_folder = entry.project == folder_path
+            || entry.project == folder_name
+            || std::path::Path::new(&entry.project)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == folder_name);
         rows.push(SessionSummary {
             id: entry.path.clone(),
             title: if entry.title.is_empty() { "Untitled session".into() } else { entry.title.clone() },
@@ -120,6 +132,7 @@ pub fn sidebar_from_live_history(
             note: String::new(),
             status: if entry.current { Status::Done } else { Status::Idle },
             selected: entry.current,
+            in_folder,
         });
     }
     let meta = if active_count > 0 {

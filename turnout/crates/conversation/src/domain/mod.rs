@@ -256,6 +256,8 @@ pub enum TurnBlock {
         /// Appends the streaming block cursor when true.
         streaming: bool,
     },
+    /// Calm animated thinking line while the model reasons before streaming prose.
+    Thinking(String),
     /// Monospace terminal/test log card.
     Log(LogBlockSpec),
     /// Co-presence terminal event row (`TurnoutTerminalEvent`).
@@ -782,6 +784,171 @@ pub struct AttachmentPreviewModel {
     pub thumbs: Vec<PreviewThumbSpec>,
 }
 
+/// Maximum number of attachments carried by one message (matches `jev-chat-io`).
+pub const MAX_ATTACHMENTS: usize = 10;
+
+/// Line count at or above which pasted text becomes a `"Pasted text"` attachment chip.
+pub const LONG_PASTE_LINES: usize = 30;
+
+/// Byte count at or above which pasted text becomes a `"Pasted text"` attachment chip.
+pub const LONG_PASTE_BYTES: usize = 2_500;
+
+/// Whether `text` pasted into the composer is long enough to become a `"Pasted text"` chip
+/// rather than inline draft text.
+pub fn is_long_paste(text: &str) -> bool {
+    !text.trim().is_empty() && (text.len() >= LONG_PASTE_BYTES || text.lines().count() >= LONG_PASTE_LINES)
+}
+
+/// Parses a clipboard `text/uri-list` or newline-separated `file://` URI list into filesystem
+/// path strings. Returns `Some` only when there is at least one URI and every non-empty,
+/// non-comment line is a valid `file://` URI.
+pub fn parse_file_uri_list(text: &str) -> Option<Vec<String>> {
+    let mut paths = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let rest = trimmed.strip_prefix("file://")?;
+        let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+        if !rest.starts_with('/') {
+            return None;
+        }
+        let decoded = percent_decode(rest)?;
+        let path = match decoded.as_bytes() {
+            [b'/', drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => decoded[1..].to_owned(),
+            _ => decoded,
+        };
+        paths.push(path);
+    }
+    (!paths.is_empty()).then_some(paths)
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(s.len());
+    let mut iter = s.bytes();
+    while let Some(b) = iter.next() {
+        if b == b'%' {
+            let hi = char::from(iter.next()?).to_digit(16)?;
+            let lo = char::from(iter.next()?).to_digit(16)?;
+            bytes.push(u8::try_from(hi * 16 + lo).ok()?);
+        } else {
+            bytes.push(b);
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// Parses newline-separated absolute filesystem paths (plain, single/double-quoted, or shell
+/// backslash-escaped, such as Finder's `Copy as Pathname` or terminal-dragged paths). Returns
+/// `Some` only when there is at least one path and every non-empty line looks like an absolute
+/// path.
+pub fn parse_pasted_paths(text: &str) -> Option<Vec<String>> {
+    let mut paths = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let unquoted = if (trimmed.starts_with('\'') && trimmed.ends_with('\'') && trimmed.len() >= 2)
+            || (trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2)
+        {
+            trimmed[1..trimmed.len() - 1].to_owned()
+        } else {
+            unescape_shell_path(trimmed)
+        };
+        if !looks_like_absolute_path(&unquoted) {
+            return None;
+        }
+        paths.push(unquoted);
+    }
+    (!paths.is_empty()).then_some(paths)
+}
+
+fn unescape_shell_path(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.next() {
+                if matches!(next, ' ' | '\'' | '"' | '(' | ')' | '[' | ']' | '&' | ';' | '#' | '$' | '\\') {
+                    out.push(next);
+                } else {
+                    out.push(ch);
+                    out.push(next);
+                }
+            } else {
+                out.push(ch);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn looks_like_absolute_path(s: &str) -> bool {
+    if s.starts_with('/') && s.len() > 1 {
+        return true;
+    }
+    matches!(
+        s.as_bytes(),
+        [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()
+    )
+}
+
+/// Formats a file size in decimal units (`840 B`, `18 KB`, `1.2 MB`, `3.4 GB`).
+pub fn format_attachment_size(bytes: u64) -> String {
+    if bytes < 1_000 {
+        return format!("{bytes} B");
+    }
+    let (unit, scale) = if bytes < 999_500 {
+        ("KB", 1_000.0)
+    } else if bytes < 999_500_000 {
+        ("MB", 1_000_000.0)
+    } else {
+        ("GB", 1_000_000_000.0)
+    };
+    let value = (bytes as f64) / scale;
+    if value < 10.0 && unit != "KB" {
+        let rounded = (value * 10.0).round() / 10.0;
+        if (rounded - rounded.round()).abs() < f64::EPSILON {
+            format!("{} {unit}", rounded.round() as u64)
+        } else {
+            format!("{rounded:.1} {unit}")
+        }
+    } else {
+        format!("{} {unit}", value.round() as u64)
+    }
+}
+
+/// Classifies an attachment filename and metadata into its display [`AttachKind`].
+pub fn attach_kind_for_name(name: &str, is_image: bool, is_pasted: bool, is_folder: bool) -> AttachKind {
+    if is_folder {
+        return AttachKind::Folder;
+    }
+    if is_pasted {
+        return AttachKind::Paste;
+    }
+    if is_image {
+        return AttachKind::Image;
+    }
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "tiff" | "tif" => AttachKind::Image,
+        "mp4" | "mov" | "webm" | "mkv" | "avi" | "m4v" => AttachKind::Video,
+        "pdf" | "doc" | "docx" | "rtf" | "odt" | "pages" | "md" | "markdown" => AttachKind::Doc,
+        "log" | "txt" | "out" | "err" => AttachKind::Log,
+        "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "java" | "kt" | "c" | "cc" | "cpp" | "h" | "hpp" | "rb"
+        | "php" | "swift" | "sh" | "zsh" | "bash" | "toml" | "yaml" | "yml" | "json" | "xml" | "html" | "css"
+        | "scss" | "sql" | "nix" | "lua" | "zig" | "ex" | "exs" | "hs" | "ml" | "cs" | "dart" => AttachKind::Code,
+        _ => AttachKind::File,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -801,5 +968,56 @@ mod tests {
         assert_eq!(c.mode, "Ask");
         assert_eq!(c.percent, 62);
         assert!(!c.running);
+    }
+
+    #[test]
+    fn parse_file_uri_list_decodes_spaces_and_rejects_plain_text() {
+        let parsed = parse_file_uri_list("# comment\nfile:///tmp/my%20file.png\nfile://localhost/tmp/a.rs\n")
+            .expect("valid file URI list");
+        assert_eq!(parsed, vec!["/tmp/my file.png", "/tmp/a.rs"]);
+        assert_eq!(parse_file_uri_list("file:///C:/Users/me/shot.png"), Some(vec!["C:/Users/me/shot.png".into()]));
+        assert_eq!(parse_file_uri_list("hello world"), None);
+        assert_eq!(parse_file_uri_list("file:///tmp/a.rs\nnot a uri"), None);
+        assert_eq!(parse_file_uri_list("file:///tmp/bad%ZZ.rs"), None);
+    }
+
+    #[test]
+    fn parse_pasted_paths_handles_plain_quoted_and_escaped_paths() {
+        assert_eq!(
+            parse_pasted_paths("/Users/me/Desktop/Screenshot 2026-12-15 at 00.00.54.png"),
+            Some(vec!["/Users/me/Desktop/Screenshot 2026-12-15 at 00.00.54.png".into()])
+        );
+        assert_eq!(
+            parse_pasted_paths("'/Users/me/Desktop/my shot.png'"),
+            Some(vec!["/Users/me/Desktop/my shot.png".into()])
+        );
+        assert_eq!(
+            parse_pasted_paths(r"/Users/me/Desktop/Screenshot\ 2026-12-15\ at\ 00.00.54.png"),
+            Some(vec!["/Users/me/Desktop/Screenshot 2026-12-15 at 00.00.54.png".into()])
+        );
+        assert_eq!(parse_pasted_paths("relative/path.rs"), None);
+        assert_eq!(parse_pasted_paths("hello world"), None);
+    }
+
+    #[test]
+    fn is_long_paste_checks_lines_and_bytes() {
+        assert!(!is_long_paste("short text"));
+        assert!(!is_long_paste("   \n".repeat(40).as_str()));
+        assert!(is_long_paste(&"line\n".repeat(LONG_PASTE_LINES)));
+        assert!(is_long_paste(&"x".repeat(LONG_PASTE_BYTES)));
+    }
+
+    #[test]
+    fn attach_kind_and_size_match_file_types() {
+        assert_eq!(attach_kind_for_name("src", false, false, true), AttachKind::Folder);
+        assert_eq!(attach_kind_for_name("Pasted text", false, true, false), AttachKind::Paste);
+        assert_eq!(attach_kind_for_name("shot.png", true, false, false), AttachKind::Image);
+        assert_eq!(attach_kind_for_name("spec.pdf", false, false, false), AttachKind::Doc);
+        assert_eq!(attach_kind_for_name("main.rs", false, false, false), AttachKind::Code);
+        assert_eq!(attach_kind_for_name("build.log", false, false, false), AttachKind::Log);
+        assert_eq!(attach_kind_for_name("demo.mp4", false, false, false), AttachKind::Video);
+        assert_eq!(format_attachment_size(840), "840 B");
+        assert_eq!(format_attachment_size(18_400), "18 KB");
+        assert_eq!(format_attachment_size(1_200_000), "1.2 MB");
     }
 }

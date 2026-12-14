@@ -70,9 +70,11 @@ impl TurnoutShell {
 
     /// Constructs an interactive `TurnoutShell` wired to live `jev-chat-io`, `jev-usage-io` and git.
     pub fn new_live(mode: ThemeMode, handle: LiveHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let prefs = crate::infrastructure::load_prefs();
+        let saved_mode = if mode == ThemeMode::Dark { prefs.theme } else { mode };
         let state = LiveUiState::new(handle, window, cx);
         Self {
-            mode,
+            mode: saved_mode,
             screen: None,
             left_open: true,
             right_open: true,

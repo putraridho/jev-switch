@@ -1,7 +1,12 @@
 //! GPUI rendering of conversation items, turns, step bars, logs, failover details and fail cards.
 
-use gpui::{div, prelude::*, px, AnyElement, Div, FontWeight, SharedString};
-use turnout_kit::interface::parts::{brand_mark, button, code_span, file_chip, icon_button, status_dot, turnout_icon};
+use std::collections::HashMap;
+
+use gpui::{div, prelude::*, px, AnimationExt, AnyElement, App, Div, FontWeight, MouseButton, SharedString, Window};
+use turnout_kit::interface::parts::{
+    brand_mark, button, code_span, enter_animation, file_chip, icon_button, pulse_animation, pulsing_status_dot,
+    status_dot, turnout_icon,
+};
 use turnout_kit::{IconName, Palette, Status, MONO, SERIF};
 
 use crate::domain::{
@@ -9,7 +14,7 @@ use crate::domain::{
     StepListEntry, StepState, SwitchDetailsSpec, TurnActionsSpec, TurnBlock, TurnHeaderKind,
 };
 use crate::interface::composer::{render_attachment_pill, render_media_tile, render_more_chip};
-use crate::interface::markdown::render_markdown_blocks;
+use crate::interface::markdown::{render_markdown_blocks, render_markdown_blocks_sized};
 
 /// Renders the scrolling/flex conversation area (`Conversation`: `flex_1`, `gap(20)`, `padding: 32 24 16`).
 pub fn render_conversation(items: &[ConversationItem], p: &Palette) -> Div {
@@ -27,6 +32,206 @@ pub fn render_conversation(items: &[ConversationItem], p: &Palette) -> Div {
         col = col.child(render_conversation_item(item, p));
     }
     col
+}
+
+/// Renders an unbounded live conversation flow (for use inside an `overflow_y_scroll` viewport) with
+/// interactive expand/collapse toggles on every `StepBar`, scaled prose, copy feedback, and clickable file chips.
+#[allow(clippy::too_many_arguments)]
+pub fn render_conversation_interactive<F, C, O>(
+    items: &[ConversationItem],
+    step_overrides: &HashMap<usize, bool>,
+    body_px: f32,
+    copied_key: Option<&str>,
+    on_toggle_step: F,
+    on_copy: C,
+    on_open_file: O,
+    p: &Palette,
+) -> Div
+where
+    F: Fn(usize, bool, &mut Window, &mut App) + Clone + 'static,
+    C: Fn(SharedString, String, &mut Window, &mut App) + Clone + 'static,
+    O: Fn(String, &mut Window, &mut App) + Clone + 'static,
+{
+    let mut col = div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(20.0))
+        .pt(px(32.0))
+        .px(px(24.0))
+        .pb(px(36.0));
+    let mut step_bar_idx = 0_usize;
+    let mut turn_idx = 0_usize;
+    let mut user_idx = 0_usize;
+    for item in items {
+        match item {
+            ConversationItem::Turn(blocks) => {
+                let mut turn = div().w_full().min_w_0().flex().flex_col().gap(px(12.0));
+                let mut is_streaming = false;
+                let mut plain_parts: Vec<String> = Vec::new();
+                for block in blocks {
+                    match block {
+                        TurnBlock::StepBar(bar) => {
+                            let idx = step_bar_idx;
+                            step_bar_idx += 1;
+                            let mut toggled = bar.clone();
+                            toggled.open = step_overrides.get(&idx).copied().unwrap_or(bar.open);
+                            let cb = on_toggle_step.clone();
+                            turn = turn.child(render_step_bar_interactive(&toggled, idx, Some(cb), p));
+                        }
+                        TurnBlock::Markdown { blocks: md, streaming } => {
+                            is_streaming |= *streaming;
+                            plain_parts.push(markdown_plain_text(md));
+                            turn = turn.child(render_markdown_blocks_sized(
+                                md,
+                                *streaming,
+                                body_px,
+                                copied_key,
+                                on_copy.clone(),
+                                p,
+                            ));
+                        }
+                        TurnBlock::Prose { spans, streaming } => {
+                            is_streaming |= *streaming;
+                            let joined: String = spans
+                                .iter()
+                                .map(|s| match s {
+                                    InlineSpan::Text(t) | InlineSpan::Code(t) => t.as_str(),
+                                })
+                                .collect();
+                            plain_parts.push(joined);
+                            turn = turn.child(render_turn_block(block, p));
+                        }
+                        TurnBlock::Thinking(text) => {
+                            is_streaming = true;
+                            turn = turn.child(render_thinking_line(text, body_px, p));
+                        }
+                        TurnBlock::Files(files) => {
+                            let hover_bg = p.hover;
+                            let mut row = div().flex().flex_wrap().gap(px(8.0));
+                            for (file_idx, f) in files.iter().enumerate() {
+                                let chip_id = SharedString::from(format!("turn-file-{turn_idx}-{file_idx}"));
+                                let path_for_cb = f.path.clone();
+                                let cb = on_open_file.clone();
+                                row = row.child(
+                                    file_chip(f.path.clone(), f.add, f.del, IconName::File, false, p)
+                                        .id(chip_id)
+                                        .cursor_pointer()
+                                        .hover(move |s| s.bg(hover_bg))
+                                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                            cx.stop_propagation();
+                                            cb(path_for_cb.clone(), window, cx);
+                                        }),
+                                );
+                            }
+                            turn = turn.child(row);
+                        }
+                        _ => turn = turn.child(render_turn_block(block, p)),
+                    }
+                }
+                let copy_text = plain_parts.join("\n\n");
+                if !is_streaming && !copy_text.trim().is_empty() {
+                    let hover_bg = p.text.opacity(0.08);
+                    let id = SharedString::from(format!("turn-copy-{turn_idx}"));
+                    let is_copied = copied_key == Some(id.as_ref());
+                    let cb = on_copy.clone();
+                    let key_for_cb = id.clone();
+                    turn = turn.child(
+                        div().flex().items_center().gap(px(6.0)).pt(px(2.0)).child(
+                            div()
+                                .id(id)
+                                .px(px(7.0))
+                                .py(px(3.0))
+                                .rounded(px(6.0))
+                                .hover(move |s| s.bg(hover_bg))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .text_size(px(11.5))
+                                .text_color(if is_copied { p.text } else { p.muted })
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    cb(key_for_cb.clone(), copy_text.clone(), window, cx);
+                                })
+                                .child(turnout_icon(
+                                    if is_copied { IconName::Done } else { IconName::Copy },
+                                    11.0,
+                                    if is_copied { p.text } else { p.muted },
+                                ))
+                                .child(if is_copied { "Copied" } else { "Copy" }),
+                        ),
+                    );
+                }
+                let anim_id = SharedString::from(format!("stable-turn-{turn_idx}"));
+                turn_idx += 1;
+                col = col.child(
+                    turn.with_animation(anim_id, enter_animation(), |el, t| {
+                        el.opacity(t).relative().top(px(3.0 * (1.0 - t)))
+                    }),
+                );
+            }
+            ConversationItem::UserMessage(_) | ConversationItem::SentMessage { .. } => {
+                let anim_id = SharedString::from(format!("stable-user-{user_idx}"));
+                user_idx += 1;
+                col = col.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(render_conversation_item(item, p))
+                        .with_animation(anim_id, enter_animation(), |el, t| {
+                            el.opacity(t).relative().top(px(3.0 * (1.0 - t)))
+                        }),
+                );
+            }
+            other => col = col.child(render_conversation_item(other, p)),
+        }
+    }
+    col
+}
+
+fn render_thinking_line(text: &str, body_px: f32, p: &Palette) -> AnyElement {
+    div()
+        .w_full()
+        .min_w_0()
+        .text_size(px(body_px))
+        .line_height(px((body_px * 1.6).round()))
+        .italic()
+        .text_color(p.text2)
+        .child(SharedString::from(text.to_owned()))
+        .with_animation("turn-thinking-breath", pulse_animation(), |el, t| {
+            let breath = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
+            el.opacity(0.38 + 0.62 * breath)
+        })
+        .into_any_element()
+}
+
+fn markdown_plain_text(blocks: &[crate::domain::markdown::MarkdownBlock]) -> String {
+    use crate::domain::markdown::MarkdownBlock;
+    let mut out = Vec::new();
+    for b in blocks {
+        match b {
+            MarkdownBlock::Heading { spans, .. }
+            | MarkdownBlock::Paragraph(spans)
+            | MarkdownBlock::Quote(spans) => {
+                let line: String = spans.iter().map(|s| s.text.as_str()).collect();
+                out.push(line);
+            }
+            MarkdownBlock::ListItem { marker, spans, .. } => {
+                let prefix = marker.as_deref().unwrap_or("-");
+                let line: String = spans.iter().map(|s| s.text.as_str()).collect();
+                out.push(format!("{prefix} {line}"));
+            }
+            MarkdownBlock::CodeBlock { lang, code } => {
+                out.push(format!("```{lang}\n{code}\n```"));
+            }
+            MarkdownBlock::Rule => out.push("---".to_owned()),
+        }
+    }
+    out.join("\n\n")
 }
 
 fn render_conversation_item(item: &ConversationItem, p: &Palette) -> AnyElement {
@@ -54,13 +259,15 @@ fn render_conversation_item(item: &ConversationItem, p: &Palette) -> AnyElement 
             }
         }
         ConversationItem::RoutingNote { mark, text } => div()
+            .w_full()
+            .min_w_0()
             .flex()
             .items_center()
             .gap(px(6.0))
             .text_size(px(12.0))
             .text_color(p.muted)
             .child(brand_mark(*mark, 12.0, p.muted))
-            .child(SharedString::from(text.clone()))
+            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text.clone())))
             .into_any_element(),
         ConversationItem::FromTerminal { time } => div()
             .self_end()
@@ -100,7 +307,9 @@ fn render_conversation_item(item: &ConversationItem, p: &Palette) -> AnyElement 
                 }
                 wrap = wrap.child(r);
             }
-            wrap = wrap.child(user_bubble(text, p));
+            if !text.is_empty() {
+                wrap = wrap.child(user_bubble(text, p));
+            }
             if !meta.is_empty() {
                 wrap = wrap.child(div().text_size(px(12.0)).text_color(p.faint).child(SharedString::from(meta.clone())));
             }
@@ -128,6 +337,8 @@ fn render_conversation_item(item: &ConversationItem, p: &Palette) -> AnyElement 
             row.into_any_element()
         }
         ConversationItem::InfoNote { icon, title, text } => div()
+            .w_full()
+            .min_w_0()
             .flex()
             .items_start()
             .gap(px(12.0))
@@ -150,7 +361,7 @@ fn render_conversation_item(item: &ConversationItem, p: &Palette) -> AnyElement 
                     .child(turnout_icon(*icon, 12.0, p.muted))
                     .child(SharedString::from(title.clone())),
             )
-            .child(div().flex_1().child(SharedString::from(text.clone())))
+            .child(div().flex_1().min_w_0().child(SharedString::from(text.clone())))
             .into_any_element(),
     }
 }
@@ -177,6 +388,7 @@ fn render_turn_block(block: &TurnBlock, p: &Palette) -> AnyElement {
         TurnBlock::StepBar(bar) => render_step_bar(bar, p).into_any_element(),
         TurnBlock::Prose { spans, streaming } => render_assistant_prose(spans, *streaming, p).into_any_element(),
         TurnBlock::Markdown { blocks, streaming } => render_markdown_blocks(blocks, *streaming, p).into_any_element(),
+        TurnBlock::Thinking(text) => render_thinking_line(text, 13.0, p),
         TurnBlock::Log(log) => render_log_block(log, p).into_any_element(),
         TurnBlock::TerminalEvent { text, command, after, result, time } => {
             let mut row = div()
@@ -241,7 +453,7 @@ fn render_turn_block(block: &TurnBlock, p: &Palette) -> AnyElement {
                 row = row.border_b_1();
             }
             row.child(turnout_icon(IconName::Failed, 12.0, p.failed))
-                .child(div().flex_1().child(SharedString::from(text.clone())))
+                .child(div().flex_1().min_w_0().child(SharedString::from(text.clone())))
                 .child(
                     div()
                         .flex()
@@ -298,7 +510,7 @@ fn render_turn_header(header: &TurnHeaderKind, p: &Palette) -> AnyElement {
                             .gap(px(6.0))
                             .text_size(px(12.0))
                             .text_color(color)
-                            .child(status_dot(*st, p))
+                            .child(pulsing_status_dot(format!("turn-dot-{name}"), *st, p))
                             .child(label),
                     );
                 }
@@ -380,20 +592,29 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
     };
     let mut title_line = div()
         .flex_1()
+        .min_w_0()
         .flex()
-        .items_baseline()
-        .flex_wrap()
+        .items_center()
+        .gap(px(4.0))
         .text_size(px(13.0))
         .text_color(p.text)
-        .child(div().text_color(p.muted).child(format!("Step {step_shown} of {} · ", bar.total)))
-        .child(SharedString::from(bar.label.clone()));
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .text_color(p.muted)
+                .child(format!("Step {step_shown} of {} ·", bar.total)),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(bar.label.clone())));
     if let Some(t) = tail {
-        title_line = title_line.child(div().text_color(cur_color).child(t));
+        title_line = title_line.child(div().flex_none().whitespace_nowrap().text_color(cur_color).child(t));
     }
     if !bar.detail.is_empty() {
         title_line = title_line.child(
             div()
-                .ml(px(8.0))
+                .ml(px(6.0))
+                .max_w(px(220.0))
+                .truncate()
                 .font_family(MONO)
                 .text_size(px(12.0))
                 .text_color(p.muted)
@@ -401,6 +622,8 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
         );
     }
     let header_row = div()
+        .w_full()
+        .min_w_0()
         .flex()
         .items_center()
         .gap(px(8.0))
@@ -421,6 +644,8 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
                 )),
         );
     let mut card = div()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap(px(10.0))
@@ -433,10 +658,21 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
         .child(track)
         .child(header_row);
     if bar.open && !bar.items.is_empty() {
-        let mut list = div().flex().flex_col().gap(px(2.0)).pt(px(8.0)).border_t_1().border_color(p.line);
+        let mut list = div()
+            .id(SharedString::from(format!("step-list-{step_shown}-{}", bar.total)))
+            .max_h(px(220.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .pt(px(8.0))
+            .border_t_1()
+            .border_color(p.line);
         for item in &bar.items {
             list = list.child(match item {
                 StepListEntry::Summary { text, done } => div()
+                    .w_full()
+                    .min_w_0()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
@@ -446,12 +682,13 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
                     .child(
                         div()
                             .w(px(16.0))
+                            .flex_none()
                             .flex()
                             .justify_center()
                             .children(done.then(|| turnout_icon(IconName::Done, 12.0, p.muted))),
                     )
-                    .child(div().flex_1().child(SharedString::from(text.clone())))
-                    .child(div().text_size(px(12.0)).text_color(p.text2).child("Show")),
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text.clone())))
+                    .child(div().flex_none().text_size(px(12.0)).text_color(p.text2).child("Show")),
                 StepListEntry::Row { n, label, state, time } => {
                     let ink = match state {
                         StepState::Done => p.text2,
@@ -474,17 +711,19 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
                     };
                     let num_color = if *state == StepState::Current { p.muted } else { p.faint };
                     let mut r = div()
+                        .w_full()
+                        .min_w_0()
                         .flex()
                         .items_center()
                         .gap(px(8.0))
                         .py(px(4.0))
-                        .text_size(px(13.0))
+                        .text_size(px(12.5))
                         .text_color(ink)
-                        .child(div().w(px(16.0)).flex().justify_center().child(mark))
-                        .child(div().w(px(28.0)).font_family(MONO).text_size(px(12.0)).text_color(num_color).child(format!("{n}")))
-                        .child(div().flex_1().child(SharedString::from(label.clone())));
+                        .child(div().w(px(16.0)).flex_none().flex().justify_center().child(mark))
+                        .child(div().w(px(24.0)).flex_none().font_family(MONO).text_size(px(11.5)).text_color(num_color).child(format!("{n}")))
+                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(label.clone())));
                     if !time.is_empty() {
-                        r = r.child(div().font_family(MONO).text_size(px(12.0)).text_color(p.muted).child(SharedString::from(time.clone())));
+                        r = r.child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(p.muted).child(SharedString::from(time.clone())));
                     }
                     r
                 }
@@ -493,6 +732,185 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
         card = card.child(list);
     }
     card
+}
+
+fn render_step_bar_interactive<F>(bar: &StepBarSpec, idx: usize, on_toggle: Option<F>, p: &Palette) -> AnyElement
+where
+    F: Fn(usize, bool, &mut Window, &mut App) + 'static,
+{
+    let done = if bar.state == Status::Done { bar.total } else { bar.step.saturating_sub(1) };
+    let cur = u32::from(bar.state != Status::Done);
+    let rem = bar.total.saturating_sub(done + cur);
+    let sum = (done + cur + rem).max(1) as f32;
+    let done_f = done as f32;
+    let cur_f = cur as f32;
+    let rem_f = rem as f32;
+    let cur_color = match bar.state {
+        Status::Working => p.text2,
+        Status::Needs => p.needs,
+        Status::Failed => p.failed,
+        Status::Done | Status::Idle => p.text,
+    };
+    let mut track = div().flex().gap(px(2.0)).h(px(3.0)).w_full();
+    if done_f > 0.0 {
+        track = track.child(div().h(px(3.0)).rounded(px(2.0)).bg(p.text).w(gpui::relative(done_f / sum)));
+    }
+    if cur_f > 0.0 {
+        track = track.child(div().h(px(3.0)).rounded(px(2.0)).bg(cur_color).w(gpui::relative(cur_f / sum)));
+    }
+    if rem_f > 0.0 && bar.state != Status::Done {
+        track = track.child(div().h(px(3.0)).rounded(px(2.0)).bg(p.window_border).flex_1());
+    }
+    let step_shown = if bar.state == Status::Done { bar.total } else { bar.step };
+    let tail = match bar.state {
+        Status::Failed => Some(" · failed"),
+        Status::Needs => Some(" · needs you"),
+        _ => None,
+    };
+    let mut title_line = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .text_size(px(13.0))
+        .text_color(p.text)
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .text_color(p.muted)
+                .child(format!("Step {step_shown} of {} ·", bar.total)),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(bar.label.clone())));
+    if let Some(t) = tail {
+        title_line = title_line.child(div().flex_none().whitespace_nowrap().text_color(cur_color).child(t));
+    }
+    let hover_bg = p.text.opacity(0.06);
+    let header_btn = div()
+        .id(SharedString::from(format!("step-bar-toggle-{idx}")))
+        .w_full()
+        .min_w_0()
+        .py(px(2.0))
+        .px(px(4.0))
+        .mx(px(-4.0))
+        .rounded(px(6.0))
+        .hover(move |s| s.bg(hover_bg))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .when_some(on_toggle, |el, cb| {
+            let next_open = !bar.open;
+            el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                cb(idx, next_open, window, cx);
+            })
+        })
+        .child(title_line)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .text_size(px(12.0))
+                .text_color(p.text2)
+                .flex_none()
+                .child(if bar.open { "Hide steps" } else { "All steps" })
+                .child(turnout_icon(
+                    if bar.open { IconName::ChevronUp } else { IconName::ChevronDown },
+                    12.0,
+                    p.text2,
+                )),
+        );
+    let mut card = div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .py(px(12.0))
+        .px(px(16.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.surface)
+        .child(track)
+        .child(header_btn);
+    if bar.open && !bar.items.is_empty() {
+        let mut list = div()
+            .id(SharedString::from(format!("step-bar-list-{idx}")))
+            .max_h(px(220.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .pt(px(8.0))
+            .border_t_1()
+            .border_color(p.line);
+        for item in &bar.items {
+            list = list.child(match item {
+                StepListEntry::Summary { text, done } => div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .py(px(4.0))
+                    .text_size(px(12.5))
+                    .text_color(p.muted)
+                    .child(
+                        div()
+                            .w(px(16.0))
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .children(done.then(|| turnout_icon(IconName::Done, 12.0, p.muted))),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text.clone()))),
+                StepListEntry::Row { n, label, state, time } => {
+                    let ink = match state {
+                        StepState::Done => p.text2,
+                        StepState::Current => p.text,
+                        StepState::Failed => p.failed,
+                        StepState::Needs => p.needs,
+                        StepState::Next => p.muted,
+                    };
+                    let mark: AnyElement = match state {
+                        StepState::Done => turnout_icon(IconName::Done, 12.0, p.muted).into_any_element(),
+                        StepState::Next => div()
+                            .size(px(6.0))
+                            .rounded(px(3.0))
+                            .border_1()
+                            .border_color(p.faint)
+                            .into_any_element(),
+                        StepState::Current => status_dot(Status::Working, p).into_any_element(),
+                        StepState::Failed => status_dot(Status::Failed, p).into_any_element(),
+                        StepState::Needs => status_dot(Status::Needs, p).into_any_element(),
+                    };
+                    let num_color = if *state == StepState::Current { p.muted } else { p.faint };
+                    let mut r = div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .py(px(4.0))
+                        .text_size(px(12.5))
+                        .text_color(ink)
+                        .child(div().w(px(16.0)).flex_none().flex().justify_center().child(mark))
+                        .child(div().w(px(24.0)).flex_none().font_family(MONO).text_size(px(11.5)).text_color(num_color).child(format!("{n}")))
+                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(label.clone())));
+                    if !time.is_empty() {
+                        r = r.child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(p.muted).child(SharedString::from(time.clone())));
+                    }
+                    r
+                }
+            });
+        }
+        card = card.child(list);
+    }
+    card.into_any_element()
 }
 
 /// Renders assistant prose (`AssistantText`) with inline monospace `TurnoutCode` chips and optional streaming cursor.
@@ -556,7 +974,7 @@ fn render_log_block(log: &LogBlockSpec, p: &Palette) -> Div {
                 .text_size(px(12.0))
                 .text_color(p.text)
                 .child(lead)
-                .child(div().flex_1().font_family(MONO).child(SharedString::from(log.title.clone())))
+                .child(div().flex_1().min_w_0().font_family(MONO).child(SharedString::from(log.title.clone())))
                 .child(
                     div()
                         .flex()
@@ -642,7 +1060,7 @@ fn render_switch_details(details: &SwitchDetailsSpec, p: &Palette) -> Div {
                         .child(SharedString::from(row.name.clone())),
                 );
             }
-            let mut desc = div().flex_1().flex().items_baseline().flex_wrap().text_color(p.text2).child(SharedString::from(row.text.clone()));
+            let mut desc = div().flex_1().min_w_0().flex().items_baseline().flex_wrap().text_color(p.text2).child(SharedString::from(row.text.clone()));
             if !row.code.is_empty() {
                 desc = desc.child(
                     div()
@@ -671,7 +1089,7 @@ fn render_switch_details(details: &SwitchDetailsSpec, p: &Palette) -> Div {
             .border_color(p.line)
             .text_size(px(12.0))
             .text_color(p.muted)
-            .child(div().flex_1().child(SharedString::from(details.footer.clone())));
+            .child(div().flex_1().min_w_0().child(SharedString::from(details.footer.clone())));
         if !details.action.is_empty() {
             foot = foot.child(div().text_color(p.text2).child(SharedString::from(details.action.clone())));
         }
@@ -715,6 +1133,7 @@ fn render_fail_card(card: &FailCardSpec, p: &Palette) -> Div {
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .text_color(if a.skipped { p.muted } else { p.text2 })
                         .child(SharedString::from(a.reason.clone())),
                 ),

@@ -2,6 +2,15 @@
 
 use turnout_kit::ProviderMark;
 
+/// One labeled usage window bar (`5h`, `7d`, `30d`, or a provider-named bucket).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageWindowBar {
+    /// Short window label (`5h`, `7d`, `30d`, etc.).
+    pub window: String,
+    /// Used percentage (`0..=100`).
+    pub percent: u8,
+}
+
 /// One row inside the open `Usage` / `Models and usage` section of `DetailsPane`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UsageEntry {
@@ -29,6 +38,21 @@ pub enum UsageEntry {
         /// Optional monetary balance (`$18.40`).
         value: String,
         /// Optional setup link (`Set up`).
+        action: String,
+    },
+    /// Live branded provider with explicit per-window (`5h`, `7d`, etc.) meters, balance, or setup action.
+    Provider {
+        /// Provider brand mark.
+        provider: ProviderMark,
+        /// Provider display name.
+        label: String,
+        /// Optional plan or status note (`Max 5x`, `free`, `stale`).
+        note: String,
+        /// Ordered window bars (`5h`, `7d`, etc.).
+        windows: Vec<UsageWindowBar>,
+        /// Optional monetary balance (`$18.40`, `$-0.26`).
+        value: String,
+        /// Optional setup action (`Set up`).
         action: String,
     },
 }

@@ -102,6 +102,17 @@ impl Palette {
         hsla(status.dot_color(&self.raw))
     }
 
+    /// Semantic colour for a usage percentage (`< 75%` neutral ink, `75–94%` amber/orange, `>= 95%` coral red).
+    pub fn usage_tone(&self, percent: u8) -> Hsla {
+        if percent >= 95 {
+            self.failed
+        } else if percent >= 75 {
+            self.needs
+        } else {
+            self.text
+        }
+    }
+
     /// Translucent tint of `rgb` (`0xRRGGBB`) with `alpha` (`0.0..=1.0`).
     pub fn rgba_hex(rgb: u32, alpha: f32) -> Hsla {
         let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;

@@ -17,6 +17,8 @@ pub struct SessionSummary {
     pub status: Status,
     /// Currently open session.
     pub selected: bool,
+    /// Whether this session belongs to the active working folder.
+    pub in_folder: bool,
 }
 
 /// Group of session rows (`None` for the top active/today group, `Some("Yesterday")` for dated groups).

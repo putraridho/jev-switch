@@ -1,5 +1,7 @@
 //! Live `jev-chat-core` transcript adapter and exact design fixtures for Turnout's conversation screens.
 
+use std::path::Path;
+
 use jev_chat_core::ipc::{
     ChatAttachment, ChatAttachmentKind, ChatMessage, ChatMode, ChatPermissionPrompt, ChatPin, ChatQueuedMessage,
     ChatRole, ChatSessionState, ChatTurnStatus,
@@ -9,12 +11,13 @@ use turnout_kit::{ButtonVariant, IconName, ProviderMark, Status};
 
 use crate::domain::markdown::parse_markdown;
 use crate::domain::{
-    ActionChipSpec, AttachKind, AttachmentPillSpec, AttachmentPreviewModel, AttemptRowSpec, ButtonSpec,
-    CenterColumnModel, ChoiceSpec, CommandMenuEntry, CommandMenuModel, ComposerAttachment, ComposerSpec,
-    ComposerTop, ConversationItem, DetailRowSpec, DetailSectionSpec, FailCardSpec, FileChipSpec, InlineSpan,
-    LogBlockSpec, LogLineSpec, LogStatus, MediaKind, PreviewThumbSpec, QueuedItemSpec, SentItem,
-    SessionBarSpec, StepBarSpec, StepListEntry, StepState, SwitchDetailsSpec, TermLineSpec, TermTone,
-    TurnActionsSpec, TurnBlock, TurnHeaderKind, WorkerRowSpec, WorkersPanelSpec,
+    attach_kind_for_name, format_attachment_size, ActionChipSpec, AttachKind, AttachmentPillSpec,
+    AttachmentPreviewModel, AttemptRowSpec, ButtonSpec, CenterColumnModel, ChoiceSpec, CommandMenuEntry,
+    CommandMenuModel, ComposerAttachment, ComposerSpec, ComposerTop, ConversationItem, DetailRowSpec,
+    DetailSectionSpec, FailCardSpec, FileChipSpec, InlineSpan, LogBlockSpec, LogLineSpec, LogStatus, MediaKind,
+    PreviewThumbSpec, QueuedItemSpec, SentItem, SessionBarSpec, StepBarSpec, StepListEntry, StepState,
+    SwitchDetailsSpec, TermLineSpec, TermTone, TurnActionsSpec, TurnBlock, TurnHeaderKind, WorkerRowSpec,
+    WorkersPanelSpec,
 };
 
 fn parser_file_chips() -> Vec<FileChipSpec> {
@@ -722,7 +725,31 @@ pub fn center_from_live_chat(
     });
     for msg in messages {
         match msg.role {
-            ChatRole::User => items.push(ConversationItem::UserMessage(msg.content.clone())),
+            ChatRole::User => {
+                if msg.attachments.is_empty() {
+                    items.push(ConversationItem::UserMessage(msg.content.clone()));
+                } else {
+                    let row = msg
+                        .attachments
+                        .iter()
+                        .map(|a| {
+                            let (kind, meta) = describe_attachment(a);
+                            SentItem::Pill {
+                                kind,
+                                name: a.name.clone(),
+                                meta,
+                                full: a.name.clone(),
+                                hovered: false,
+                            }
+                        })
+                        .collect();
+                    items.push(ConversationItem::SentMessage {
+                        rows: vec![row],
+                        text: msg.content.clone(),
+                        meta: String::new(),
+                    });
+                }
+            }
             ChatRole::System => items.push(ConversationItem::RoutingNote {
                 mark: ProviderMark::Auto,
                 text: msg.content.clone(),
@@ -753,7 +780,24 @@ pub fn center_from_live_chat(
                 })];
                 if !msg.tool_calls.is_empty() {
                     let total = u32::try_from(msg.tool_calls.len()).unwrap_or(1);
-                    let last_label = msg.tool_calls.last().map_or_else(String::new, |t| t.summary.clone());
+                    let last_label = msg
+                        .tool_calls
+                        .last()
+                        .map_or_else(String::new, |t| t.summary.lines().next().unwrap_or_default().trim().to_owned());
+                    let step_items = msg
+                        .tool_calls
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, t)| StepListEntry::Row {
+                            n: u32::try_from(idx + 1).unwrap_or(1),
+                            label: t.summary.lines().next().unwrap_or_default().trim().to_owned(),
+                            state: match t.ok {
+                                Some(false) => StepState::Failed,
+                                _ => StepState::Done,
+                            },
+                            time: String::new(),
+                        })
+                        .collect();
                     blocks.push(TurnBlock::StepBar(StepBarSpec {
                         step: total,
                         total,
@@ -761,7 +805,7 @@ pub fn center_from_live_chat(
                         state,
                         detail: String::new(),
                         open: false,
-                        items: Vec::new(),
+                        items: step_items,
                     }));
                 }
                 if !msg.content.is_empty() {
@@ -864,6 +908,7 @@ pub fn center_from_session_state(
     staged: &[ChatAttachment],
     session_menu_open: bool,
     steps_open: bool,
+    elapsed_secs: Option<u64>,
 ) -> CenterColumnModel {
     let title = state
         .title
@@ -930,19 +975,27 @@ pub fn center_from_session_state(
         });
     }
 
-    if let Some(route) = &state.active_route {
-        if !route.reason.is_empty() {
+    if state.busy {
+        if let Some(route) = &state.active_route {
+            if !route.reason.is_empty() {
+                model.items.push(ConversationItem::RoutingNote {
+                    mark: mark_of_provider_key(route.provider),
+                    text: route.reason.clone(),
+                });
+            }
+        }
+        let mut seen_notes: Vec<&str> = Vec::new();
+        for note in &state.notes {
+            let trimmed = note.trim();
+            if trimmed.is_empty() || trimmed.contains("auto-allowed") || seen_notes.contains(&trimmed) {
+                continue;
+            }
+            seen_notes.push(trimmed);
             model.items.push(ConversationItem::RoutingNote {
-                mark: mark_of_provider_key(route.provider),
-                text: route.reason.clone(),
+                mark: ProviderMark::Auto,
+                text: trimmed.to_owned(),
             });
         }
-    }
-    for note in &state.notes {
-        model.items.push(ConversationItem::RoutingNote {
-            mark: ProviderMark::Auto,
-            text: note.clone(),
-        });
     }
 
     if state.busy {
@@ -962,10 +1015,13 @@ pub fn center_from_session_state(
         } else {
             Status::Working
         };
+        let elapsed = elapsed_secs
+            .map(|s| format!("{}:{:02}", s / 60, s % 60))
+            .unwrap_or_default();
         let mut live_blocks = vec![TurnBlock::Header(TurnHeaderKind::Model {
             mark,
             name: who,
-            time: String::new(),
+            time: elapsed,
             state: Some(turn_state),
         })];
         if !state.streaming_tools.is_empty() {
@@ -973,27 +1029,23 @@ pub fn center_from_session_state(
             let last_label = state
                 .streaming_tools
                 .last()
-                .map_or_else(String::new, |t| t.summary.clone());
-            let step_items = if steps_open {
-                state
-                    .streaming_tools
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, t)| StepListEntry::Row {
-                        n: u32::try_from(idx + 1).unwrap_or(1),
-                        label: t.summary.clone(),
-                        state: match t.ok {
-                            Some(true) => StepState::Done,
-                            Some(false) => StepState::Failed,
-                            None if idx + 1 == state.streaming_tools.len() => StepState::Current,
-                            None => StepState::Done,
-                        },
-                        time: String::new(),
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+                .map_or_else(String::new, |t| t.summary.lines().next().unwrap_or_default().trim().to_owned());
+            let step_items = state
+                .streaming_tools
+                .iter()
+                .enumerate()
+                .map(|(idx, t)| StepListEntry::Row {
+                    n: u32::try_from(idx + 1).unwrap_or(1),
+                    label: t.summary.lines().next().unwrap_or_default().trim().to_owned(),
+                    state: match t.ok {
+                        Some(true) => StepState::Done,
+                        Some(false) => StepState::Failed,
+                        None if idx + 1 == state.streaming_tools.len() => StepState::Current,
+                        None => StepState::Done,
+                    },
+                    time: String::new(),
+                })
+                .collect();
             live_blocks.push(TurnBlock::StepBar(StepBarSpec {
                 step: total,
                 total,
@@ -1009,11 +1061,17 @@ pub fn center_from_session_state(
                 blocks: parse_markdown(&state.streaming_text),
                 streaming: true,
             });
+        } else if !state.streaming_thinking.is_empty() {
+            let latest = state
+                .streaming_thinking
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .map(|l| l.trim())
+                .unwrap_or("Thinking…");
+            live_blocks.push(TurnBlock::Thinking(latest.to_owned()));
         } else if state.streaming_tools.is_empty() {
-            live_blocks.push(TurnBlock::Markdown {
-                blocks: parse_markdown("Thinking…"),
-                streaming: true,
-            });
+            live_blocks.push(TurnBlock::Thinking("Thinking…".to_owned()));
         }
         model.items.push(ConversationItem::Turn(live_blocks));
     }
@@ -1029,37 +1087,16 @@ pub fn center_from_session_state(
     model.composer.provider = pin_mark;
     model.composer.model = pin_label;
 
-    let total_tokens: u64 = state
+    let latest_tokens: u64 = state
         .messages
         .iter()
-        .filter_map(|m| m.usage.as_ref())
-        .map(|u| u.input_tokens.saturating_add(u.output_tokens))
-        .sum();
-    model.composer.percent = u8::try_from((total_tokens / 2_000).min(100)).unwrap_or(0);
+        .rev()
+        .find_map(|m| m.usage.as_ref())
+        .map_or(0, |u| u.input_tokens.saturating_add(u.output_tokens));
+    model.composer.percent = u8::try_from((latest_tokens / 2_000).min(100)).unwrap_or(0);
 
     if matches!(model.composer.top, ComposerTop::None) && !staged.is_empty() {
-        let chips = staged
-            .iter()
-            .map(|a| {
-                let kind = match a.kind {
-                    ChatAttachmentKind::Image => AttachKind::Image,
-                    ChatAttachmentKind::Text => AttachKind::Paste,
-                    ChatAttachmentKind::File => AttachKind::Code,
-                };
-                let meta = if let Some(lines) = a.lines {
-                    format!("{lines} lines")
-                } else {
-                    format!("{} KB", (a.bytes / 1024).max(1))
-                };
-                ComposerAttachment {
-                    kind,
-                    name: a.name.clone(),
-                    meta,
-                    progress: 100,
-                }
-            })
-            .collect();
-        model.composer.top = ComposerTop::Attachments(chips);
+        model.composer.top = ComposerTop::Attachments(composer_attachments_from_staged(staged));
     }
 
     model.session_bar = state.orchestrate.then(|| SessionBarSpec {
@@ -1067,6 +1104,42 @@ pub fn center_from_session_state(
         orchestrate: true,
     });
     model
+}
+
+fn describe_attachment(a: &ChatAttachment) -> (AttachKind, String) {
+    let is_folder = a.kind == ChatAttachmentKind::File && a.bytes == 0 && Path::new(&a.path).is_dir();
+    let kind = attach_kind_for_name(
+        &a.name,
+        a.kind == ChatAttachmentKind::Image,
+        a.kind == ChatAttachmentKind::Text,
+        is_folder,
+    );
+    let meta = if let Some(lines) = a.lines {
+        format!("{lines} lines")
+    } else if is_folder {
+        "Folder".into()
+    } else if a.bytes > 0 {
+        format_attachment_size(a.bytes)
+    } else {
+        String::new()
+    };
+    (kind, meta)
+}
+
+/// Converts staged [`ChatAttachment`] items into Turnout composer chips.
+pub fn composer_attachments_from_staged(staged: &[ChatAttachment]) -> Vec<ComposerAttachment> {
+    staged
+        .iter()
+        .map(|a| {
+            let (kind, meta) = describe_attachment(a);
+            ComposerAttachment {
+                kind,
+                name: a.name.clone(),
+                meta,
+                progress: 100,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1088,5 +1161,102 @@ mod tests {
         assert_eq!(model.composer.mode, "Plan");
         assert_eq!(model.composer.text, "hello");
         assert_eq!(model.items.len(), 1);
+    }
+
+    #[test]
+    fn live_chat_mapper_renders_sent_user_attachments() {
+        let msg = ChatMessage {
+            id: 1,
+            role: ChatRole::User,
+            content: "Check this screenshot".into(),
+            provider: None,
+            model: None,
+            route_reason: None,
+            tool_calls: Vec::new(),
+            thinking: None,
+            changed_files: Vec::new(),
+            status: ChatTurnStatus::Answered,
+            usage: None,
+            attachments: vec![
+                ChatAttachment {
+                    name: "shot.png".into(),
+                    path: "/tmp/shot.png".into(),
+                    kind: ChatAttachmentKind::Image,
+                    bytes: 12_400,
+                    lines: None,
+                },
+                ChatAttachment {
+                    name: "Pasted text".into(),
+                    path: "/tmp/pasted-text-1.txt".into(),
+                    kind: ChatAttachmentKind::Text,
+                    bytes: 3_000,
+                    lines: Some(42),
+                },
+            ],
+            took_ms: None,
+            at_ms: None,
+        };
+        let model = center_from_live_chat("Fix", &[msg], ChatMode::Ask, false, "", None, &[]);
+        match &model.items[1] {
+            ConversationItem::SentMessage { rows, text, .. } => {
+                assert_eq!(text, "Check this screenshot");
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].len(), 2);
+                assert!(matches!(&rows[0][0], SentItem::Pill { kind: AttachKind::Image, name, meta, .. } if name == "shot.png" && meta == "12 KB"));
+                assert!(matches!(&rows[0][1], SentItem::Pill { kind: AttachKind::Paste, name, meta, .. } if name == "Pasted text" && meta == "42 lines"));
+            }
+            other => panic!("expected SentMessage, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn in_flight_steps_default_open_and_finished_steps_default_closed() {
+        let tool = jev_chat_core::ipc::ChatToolCall {
+            summary: "Read src/lib.rs".into(),
+            ok: Some(true),
+            output_preview: None,
+            edit: None,
+        };
+        let finished_msg = ChatMessage {
+            id: 1,
+            role: ChatRole::Assistant,
+            content: "Done.".into(),
+            provider: Some(ProviderKey::Claude),
+            model: Some("Claude".into()),
+            route_reason: None,
+            tool_calls: vec![tool],
+            thinking: None,
+            changed_files: Vec::new(),
+            status: ChatTurnStatus::Answered,
+            usage: None,
+            attachments: Vec::new(),
+            took_ms: Some(1_000),
+            at_ms: None,
+        };
+        let mut state = ChatSessionState::fresh("/tmp".into(), Vec::new(), jev_chat_core::choices::ChatChoices::default());
+        state.title = Some("Test".into());
+        state.busy = true;
+        state.messages = vec![finished_msg];
+        state.streaming_tools = vec![jev_chat_core::ipc::ChatToolCall {
+            summary: "cargo test".into(),
+            ok: None,
+            output_preview: None,
+            edit: None,
+        }];
+        let model = center_from_session_state(&state, "Test", "", &[], false, true, Some(2));
+        let bars: Vec<&StepBarSpec> = model
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                ConversationItem::Turn(blocks) => blocks.iter().find_map(|b| match b {
+                    TurnBlock::StepBar(bar) => Some(bar),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bars.len(), 2);
+        assert!(!bars[0].open, "completed turn steps should default closed");
+        assert!(bars[1].open, "in-flight turn steps should default open");
     }
 }

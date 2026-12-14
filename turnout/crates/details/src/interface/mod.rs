@@ -7,13 +7,18 @@ use turnout_kit::interface::parts::{
 use turnout_kit::{ButtonVariant, IconName, Palette, MONO, SANS, SERIF};
 
 use crate::domain::{
-    DetailsSidebar, DiffFile, DiffItem, DiffLineKind, FileStatus, ReviewChangesModel, UsageEntry,
+    DetailsSidebar, DiffFile, DiffItem, DiffLineKind, FileStatus, ReviewChangesModel, UsageEntry, UsageWindowBar,
 };
 
 /// Renders the `296 px` right `DetailsPane` rail.
 pub fn render_details_pane(model: &DetailsSidebar, p: &Palette) -> Div {
+    render_details_pane_sized(model, 296.0, p)
+}
+
+/// Renders the right `DetailsPane` rail at an explicit logical `width`.
+pub fn render_details_pane_sized(model: &DetailsSidebar, width: f32, p: &Palette) -> Div {
     let mut pane = div()
-        .w(px(296.0))
+        .w(px(width))
         .h_full()
         .flex()
         .flex_col()
@@ -30,7 +35,7 @@ pub fn render_details_pane(model: &DetailsSidebar, p: &Palette) -> Div {
             match entry {
                 UsageEntry::Meter { provider, label, note, percent, sub_note } => {
                     let pct = (*percent).min(100);
-                    let tone = if pct >= 80 { p.needs } else { p.text };
+                    let tone = p.usage_tone(pct);
                     body = body.child(
                         div()
                             .flex()
@@ -80,10 +85,17 @@ pub fn render_details_pane(model: &DetailsSidebar, p: &Palette) -> Div {
                         top = top.child(div().text_size(px(12.0)).text_color(p.muted).child(SharedString::from(note.clone())));
                     }
                     if let Some(pct) = percent {
-                        top = top.child(div().font_family(MONO).text_size(px(12.0)).text_color(p.text).child(format!("{}%", (*pct).min(100))));
+                        let clamped = (*pct).min(100);
+                        let tone = p.usage_tone(clamped);
+                        top = top.child(div().font_family(MONO).text_size(px(12.0)).text_color(tone).child(format!("{clamped}%")));
                     }
                     if !value.is_empty() {
-                        top = top.child(div().font_family(MONO).text_size(px(12.0)).text_color(p.text).child(SharedString::from(value.clone())));
+                        let bal_tone = if value.starts_with("$-") || value.starts_with("-$") || value == "$0.00" {
+                            p.failed
+                        } else {
+                            p.text
+                        };
+                        top = top.child(div().font_family(MONO).text_size(px(12.0)).text_color(bal_tone).child(SharedString::from(value.clone())));
                     }
                     if !action.is_empty() {
                         top = top.child(div().text_size(px(12.0)).text_color(p.text2).child(SharedString::from(action.clone())));
@@ -97,15 +109,19 @@ pub fn render_details_pane(model: &DetailsSidebar, p: &Palette) -> Div {
                         .child(top);
                     if let Some(pct) = percent {
                         let clamped = (*pct).min(100);
+                        let tone = p.usage_tone(clamped);
                         item = item.child(
                             div()
                                 .h(px(3.0))
                                 .rounded(px(2.0))
                                 .bg(p.line)
-                                .child(div().h(px(3.0)).rounded(px(2.0)).w(gpui::relative(f32::from(clamped) / 100.0)).bg(p.text)),
+                                .child(div().h(px(3.0)).rounded(px(2.0)).w(gpui::relative(f32::from(clamped) / 100.0)).bg(tone)),
                         );
                     }
                     body = body.child(item);
+                }
+                UsageEntry::Provider { provider, label, note, windows, value, action } => {
+                    body = body.child(render_provider_usage(*provider, label, note, windows, value, action, p));
                 }
             }
         }
@@ -118,6 +134,155 @@ pub fn render_details_pane(model: &DetailsSidebar, p: &Palette) -> Div {
         pane = pane.child(section_header("Files", false, meta, p));
     }
     pane
+}
+
+/// Renders one branded live provider usage card with `80%` threshold ticks and separate `5h` / `7d`
+/// (or named) window bars.
+pub fn render_provider_usage(
+    provider: turnout_kit::ProviderMark,
+    label: &str,
+    note: &str,
+    windows: &[UsageWindowBar],
+    value: &str,
+    action: &str,
+    p: &Palette,
+) -> Div {
+    let off = !action.is_empty();
+    let single_window = if windows.len() == 1 { windows.first() } else { None };
+    let mut name_row = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_baseline()
+        .gap(px(5.0))
+        .child(div().text_size(px(12.5)).truncate().child(SharedString::from(label.to_owned())));
+    if !note.is_empty() {
+        name_row = name_row.child(
+            div()
+                .text_size(px(12.0))
+                .text_color(p.muted)
+                .truncate()
+                .child(SharedString::from(note.to_owned())),
+        );
+    }
+
+    let mut head = div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(brand_mark(provider, 14.0, if off { p.muted } else { p.text }))
+        .child(name_row);
+
+    if let Some(win) = single_window {
+        let pct = win.percent.min(100);
+        let tone = p.usage_tone(pct);
+        head = head.child(
+            div()
+                .font_family(MONO)
+                .text_size(px(12.5))
+                .text_color(tone)
+                .child(format!("{pct}%")),
+        );
+    }
+    if !value.is_empty() {
+        let bal_tone = if value.starts_with("$-") || value.starts_with("-$") || value == "$0.00" {
+            p.failed
+        } else {
+            p.text
+        };
+        head = head.child(
+            div()
+                .font_family(MONO)
+                .text_size(px(12.5))
+                .text_color(bal_tone)
+                .child(SharedString::from(value.to_owned())),
+        );
+    }
+    if !action.is_empty() {
+        head = head.child(
+            div()
+                .text_size(px(12.5))
+                .text_color(p.text2)
+                .underline()
+                .child(SharedString::from(action.to_owned())),
+        );
+    }
+
+    let mut card = div()
+        .flex()
+        .flex_col()
+        .gap(px(5.0))
+        .text_size(px(12.5))
+        .text_color(if off { p.muted } else { p.text })
+        .child(head);
+
+    let bar_with_tick = |pct: u8, tone: gpui::Hsla| {
+        div()
+            .relative()
+            .flex_1()
+            .h(px(3.0))
+            .rounded(px(2.0))
+            .bg(p.hover)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .rounded(px(2.0))
+                    .w(gpui::relative(f32::from(pct) / 100.0))
+                    .bg(tone),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(-3.0))
+                    .left(gpui::relative(0.80))
+                    .w(px(1.0))
+                    .h(px(9.0))
+                    .bg(if pct >= 80 { p.muted } else { p.faint }),
+            )
+    };
+
+    if let Some(win) = single_window {
+        let pct = win.percent.min(100);
+        let tone = p.usage_tone(pct);
+        card = card.child(div().flex().w_full().py(px(2.0)).child(bar_with_tick(pct, tone)));
+    } else {
+        for win in windows {
+            let pct = win.percent.min(100);
+            let tone = p.usage_tone(pct);
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .py(px(1.0))
+                    .child(
+                        div()
+                            .min_w(px(24.0))
+                            .max_w(px(64.0))
+                            .truncate()
+                            .font_family(MONO)
+                            .text_size(px(11.0))
+                            .text_color(p.muted)
+                            .child(SharedString::from(win.window.clone())),
+                    )
+                    .child(bar_with_tick(pct, tone))
+                    .child(
+                        div()
+                            .w(px(34.0))
+                            .flex()
+                            .justify_end()
+                            .font_family(MONO)
+                            .text_size(px(11.5))
+                            .text_color(tone)
+                            .child(format!("{pct}%")),
+                    ),
+            );
+        }
+    }
+    card
 }
 
 /// Renders the center diff review column of screen `6.1 · Review changes`.
