@@ -1,5 +1,7 @@
 //! Pure Turnout conversation, turn, step, log, composer, attachment, preview and menu domain models.
 
+pub mod markdown;
+
 use turnout_kit::{ButtonVariant, IconName, ProviderMark, Status};
 
 /// State of a single step row inside an expanded `StepBar`.
@@ -244,6 +246,13 @@ pub enum TurnBlock {
     Prose {
         /// Ordered text and code fragments.
         spans: Vec<InlineSpan>,
+        /// Appends the streaming block cursor when true.
+        streaming: bool,
+    },
+    /// Rich Markdown blocks for live assistant replies.
+    Markdown {
+        /// Parsed Markdown blocks.
+        blocks: Vec<markdown::MarkdownBlock>,
         /// Appends the streaming block cursor when true.
         streaming: bool,
     },

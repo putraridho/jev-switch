@@ -1,7 +1,9 @@
 //! GPUI `TurnoutShell` view, window launcher and frame-capture runner.
 
+pub mod live;
+
 use gpui::{
-    div, prelude::*, px, size, AnyElement, App, Bounds, Context, Div, Render, Window, WindowBounds,
+    div, point, prelude::*, px, size, AnyElement, App, Bounds, Context, Div, Render, Window, WindowBounds,
     WindowOptions,
 };
 use turnout_conversation::infrastructure::{
@@ -36,29 +38,48 @@ use turnout_settings::{render_first_run_window, render_settings_window};
 
 use crate::application::{LaunchOptions, LiveServices};
 use crate::domain::ScreenSlug;
+use crate::infrastructure::LiveHandle;
+use crate::interface::live::LiveUiState;
 
 /// Root GPUI view of Turnout.
 pub struct TurnoutShell {
-    mode: ThemeMode,
-    screen: Option<ScreenSlug>,
-    left_open: bool,
-    right_open: bool,
+    pub(crate) mode: ThemeMode,
+    pub(crate) screen: Option<ScreenSlug>,
+    pub(crate) left_open: bool,
+    pub(crate) right_open: bool,
+    pub(crate) live: Option<LiveUiState>,
     live_sessions: Option<SessionsSidebar>,
     live_center: Option<CenterColumnModel>,
     live_details: Option<DetailsSidebar>,
 }
 
 impl TurnoutShell {
-    /// Constructs a `TurnoutShell` for a design screen or live services.
+    /// Constructs a `TurnoutShell` for a design screen or static read-only services.
     pub fn new(mode: ThemeMode, screen: Option<ScreenSlug>, live: Option<&LiveServices>) -> Self {
         Self {
             mode,
             screen,
             left_open: true,
             right_open: true,
+            live: None,
             live_sessions: live.map(|s| s.sessions.load_sidebar()),
             live_center: live.map(|s| s.conversation.load_center()),
             live_details: live.map(|s| s.details.load_details()),
+        }
+    }
+
+    /// Constructs an interactive `TurnoutShell` wired to live `jev-chat-io`, `jev-usage-io` and git.
+    pub fn new_live(mode: ThemeMode, handle: LiveHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let state = LiveUiState::new(handle, window, cx);
+        Self {
+            mode,
+            screen: None,
+            left_open: true,
+            right_open: true,
+            live: Some(state),
+            live_sessions: None,
+            live_center: None,
+            live_details: None,
         }
     }
 
@@ -70,23 +91,27 @@ impl TurnoutShell {
 }
 
 impl Render for TurnoutShell {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
         let p = Palette::for_mode(self.mode);
-        match self.screen {
-            Some(slug) => render_design_screen(slug, w, h, &p),
-            None => render_live_shell(
-                w,
-                h,
-                self.left_open,
-                self.right_open,
-                self.live_sessions.as_ref(),
-                self.live_center.as_ref(),
-                self.live_details.as_ref(),
-                &p,
-            ),
+        if let Some(slug) = self.screen {
+            return render_design_screen(slug, w, h, &p).into_any_element();
         }
+        if self.live.is_some() {
+            return self.render_interactive(w, h, &p, window, cx);
+        }
+        render_live_shell(
+            w,
+            h,
+            self.left_open,
+            self.right_open,
+            self.live_sessions.as_ref(),
+            self.live_center.as_ref(),
+            self.live_details.as_ref(),
+            &p,
+        )
+        .into_any_element()
     }
 }
 
@@ -479,7 +504,20 @@ pub fn render_design_screen(slug: ScreenSlug, width: f32, height: f32, p: &Palet
 
 /// Launches the Turnout GPUI application according to `opts`.
 pub fn launch(opts: LaunchOptions) {
-    let live = (opts.screen.is_none() && opts.capture_all.is_none()).then(crate::infrastructure::build_live_services);
+    let is_capture = opts.capture.is_some() || opts.capture_all.is_some();
+    let live_handle = if opts.screen.is_none() && !is_capture {
+        match LiveHandle::start() {
+            Ok(h) => Some(h),
+            Err(why) => {
+                eprintln!("turnout: live service fallback ({why})");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let fallback_live = (opts.screen.is_none() && !is_capture && live_handle.is_none())
+        .then(crate::infrastructure::build_live_services);
     let (init_w, init_h) = opts.initial_size();
     let app = gpui_platform::application().with_assets(TurnoutAssets);
     app.run(move |cx: &mut App| {
@@ -488,11 +526,14 @@ pub fn launch(opts: LaunchOptions) {
             std::process::exit(1);
         }
         cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
+        live::bind_keys(cx);
+        cx.activate(true);
         let bounds = Bounds::centered(None, size(px(init_w), px(init_h)), cx);
         let capture_single = opts.capture.clone();
         let capture_batch = opts.capture_all.clone();
         let mode = opts.mode;
         let screen = opts.screen;
+        let live_h = live_handle.clone();
         let open_task = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -503,13 +544,19 @@ pub fn launch(opts: LaunchOptions) {
                     Some(gpui::TitlebarOptions {
                         title: Some("Turnout".into()),
                         appears_transparent: true,
-                        ..Default::default()
+                        traffic_light_position: Some(point(px(16.0), px(15.0))),
                     })
                 },
                 window_min_size: Some(size(px(360.0), px(400.0))),
                 ..Default::default()
             },
-            move |_window, cx| cx.new(|_| TurnoutShell::new(mode, screen, live.as_ref())),
+            move |window, cx| {
+                if let Some(h) = live_h.clone() {
+                    cx.new(|cx| TurnoutShell::new_live(mode, h, window, cx))
+                } else {
+                    cx.new(|_| TurnoutShell::new(mode, screen, fallback_live.as_ref()))
+                }
+            },
         );
         if capture_single.is_some() || capture_batch.is_some() {
             schedule_captures(open_task, capture_single, capture_batch, cx);

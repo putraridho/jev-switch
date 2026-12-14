@@ -1,8 +1,13 @@
 //! Live `jev-chat-core` transcript adapter and exact design fixtures for Turnout's conversation screens.
 
-use jev_chat_core::ipc::{ChatMode, ChatMessage, ChatPermissionPrompt, ChatQueuedMessage, ChatRole, ChatTurnStatus};
+use jev_chat_core::ipc::{
+    ChatAttachment, ChatAttachmentKind, ChatMessage, ChatMode, ChatPermissionPrompt, ChatPin, ChatQueuedMessage,
+    ChatRole, ChatSessionState, ChatTurnStatus,
+};
+use jev_usage_core::ipc::ProviderKey;
 use turnout_kit::{ButtonVariant, IconName, ProviderMark, Status};
 
+use crate::domain::markdown::parse_markdown;
 use crate::domain::{
     ActionChipSpec, AttachKind, AttachmentPillSpec, AttachmentPreviewModel, AttemptRowSpec, ButtonSpec,
     CenterColumnModel, ChoiceSpec, CommandMenuEntry, CommandMenuModel, ComposerAttachment, ComposerSpec,
@@ -828,6 +833,240 @@ pub fn center_from_live_chat(
         },
         session_bar: None,
     }
+}
+
+fn mark_of_provider_key(key: ProviderKey) -> ProviderMark {
+    match key {
+        ProviderKey::Claude => ProviderMark::Claude,
+        ProviderKey::Codex => ProviderMark::Codex,
+        ProviderKey::Antigravity => ProviderMark::Antigravity,
+        ProviderKey::DeepSeek => ProviderMark::DeepSeek,
+        ProviderKey::Grok => ProviderMark::Grok,
+    }
+}
+
+fn label_of_provider_key(key: ProviderKey) -> &'static str {
+    match key {
+        ProviderKey::Claude => "Claude",
+        ProviderKey::Codex => "Codex",
+        ProviderKey::Antigravity => "Antigravity",
+        ProviderKey::DeepSeek => "DeepSeek",
+        ProviderKey::Grok => "Grok",
+    }
+}
+
+/// Maps a full live `ChatSessionState` (including in-flight streaming prose, tools, routing, pin,
+/// orchestrate switch, pending approvals, queue, and staged composer attachments) into `CenterColumnModel`.
+pub fn center_from_session_state(
+    state: &ChatSessionState,
+    fallback_title: &str,
+    draft_text: &str,
+    staged: &[ChatAttachment],
+    session_menu_open: bool,
+    steps_open: bool,
+) -> CenterColumnModel {
+    let title = state
+        .title
+        .as_deref()
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| {
+            state
+                .messages
+                .iter()
+                .find(|m| m.role == ChatRole::User)
+                .map(|m| m.content.lines().next().unwrap_or_default().trim())
+                .filter(|t| !t.is_empty())
+        })
+        .unwrap_or(fallback_title);
+
+    let mut model = center_from_live_chat(
+        title,
+        &state.messages,
+        state.mode,
+        state.busy,
+        draft_text,
+        state.pending_permission.as_ref(),
+        &state.queued,
+    );
+    if let Some(ConversationItem::Heading { menu_open, .. }) = model.items.first_mut() {
+        *menu_open = Some(session_menu_open);
+    }
+
+    for item in &mut model.items {
+        if let ConversationItem::Turn(blocks) = item {
+            for block in blocks {
+                if let TurnBlock::Prose { spans, streaming } = block {
+                    if let [InlineSpan::Text(t)] = spans.as_slice() {
+                        *block = TurnBlock::Markdown {
+                            blocks: parse_markdown(t),
+                            streaming: *streaming,
+                        };
+                    } else {
+                        let joined: String = spans
+                            .iter()
+                            .map(|s| match s {
+                                InlineSpan::Text(t) => t.clone(),
+                                InlineSpan::Code(c) => format!("`{c}`"),
+                            })
+                            .collect();
+                        *block = TurnBlock::Markdown {
+                            blocks: parse_markdown(&joined),
+                            streaming: *streaming,
+                        };
+                    }
+                }
+            }
+        }
+    }
+
+    if state.messages.is_empty() && !state.busy {
+        model.items.push(ConversationItem::InfoNote {
+            icon: IconName::Auto,
+            title: "Ready in this folder".into(),
+            text: format!(
+                "Working in {}. Type a message below, press / or ⌘K for commands, or pick a saved session on the left.",
+                state.workspace
+            ),
+        });
+    }
+
+    if let Some(route) = &state.active_route {
+        if !route.reason.is_empty() {
+            model.items.push(ConversationItem::RoutingNote {
+                mark: mark_of_provider_key(route.provider),
+                text: route.reason.clone(),
+            });
+        }
+    }
+    for note in &state.notes {
+        model.items.push(ConversationItem::RoutingNote {
+            mark: ProviderMark::Auto,
+            text: note.clone(),
+        });
+    }
+
+    if state.busy {
+        let (mark, who) = match &state.active_route {
+            Some(r) => (
+                mark_of_provider_key(r.provider),
+                if r.model.is_empty() {
+                    label_of_provider_key(r.provider).to_owned()
+                } else {
+                    r.model.clone()
+                },
+            ),
+            None => (ProviderMark::Auto, "Routing…".to_owned()),
+        };
+        let turn_state = if state.pending_permission.is_some() {
+            Status::Needs
+        } else {
+            Status::Working
+        };
+        let mut live_blocks = vec![TurnBlock::Header(TurnHeaderKind::Model {
+            mark,
+            name: who,
+            time: String::new(),
+            state: Some(turn_state),
+        })];
+        if !state.streaming_tools.is_empty() {
+            let total = u32::try_from(state.streaming_tools.len()).unwrap_or(1);
+            let last_label = state
+                .streaming_tools
+                .last()
+                .map_or_else(String::new, |t| t.summary.clone());
+            let step_items = if steps_open {
+                state
+                    .streaming_tools
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, t)| StepListEntry::Row {
+                        n: u32::try_from(idx + 1).unwrap_or(1),
+                        label: t.summary.clone(),
+                        state: match t.ok {
+                            Some(true) => StepState::Done,
+                            Some(false) => StepState::Failed,
+                            None if idx + 1 == state.streaming_tools.len() => StepState::Current,
+                            None => StepState::Done,
+                        },
+                        time: String::new(),
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            live_blocks.push(TurnBlock::StepBar(StepBarSpec {
+                step: total,
+                total,
+                label: last_label,
+                state: turn_state,
+                detail: String::new(),
+                open: steps_open,
+                items: step_items,
+            }));
+        }
+        if !state.streaming_text.is_empty() {
+            live_blocks.push(TurnBlock::Markdown {
+                blocks: parse_markdown(&state.streaming_text),
+                streaming: true,
+            });
+        } else if state.streaming_tools.is_empty() {
+            live_blocks.push(TurnBlock::Markdown {
+                blocks: parse_markdown("Thinking…"),
+                streaming: true,
+            });
+        }
+        model.items.push(ConversationItem::Turn(live_blocks));
+    }
+
+    let (pin_mark, pin_label) = match &state.pin {
+        ChatPin::Auto => (ProviderMark::Auto, "Auto".to_owned()),
+        ChatPin::Provider { provider } => (
+            mark_of_provider_key(*provider),
+            label_of_provider_key(*provider).to_owned(),
+        ),
+        ChatPin::Model { provider, model: m } => (mark_of_provider_key(*provider), m.clone()),
+    };
+    model.composer.provider = pin_mark;
+    model.composer.model = pin_label;
+
+    let total_tokens: u64 = state
+        .messages
+        .iter()
+        .filter_map(|m| m.usage.as_ref())
+        .map(|u| u.input_tokens.saturating_add(u.output_tokens))
+        .sum();
+    model.composer.percent = u8::try_from((total_tokens / 2_000).min(100)).unwrap_or(0);
+
+    if matches!(model.composer.top, ComposerTop::None) && !staged.is_empty() {
+        let chips = staged
+            .iter()
+            .map(|a| {
+                let kind = match a.kind {
+                    ChatAttachmentKind::Image => AttachKind::Image,
+                    ChatAttachmentKind::Text => AttachKind::Paste,
+                    ChatAttachmentKind::File => AttachKind::Code,
+                };
+                let meta = if let Some(lines) = a.lines {
+                    format!("{lines} lines")
+                } else {
+                    format!("{} KB", (a.bytes / 1024).max(1))
+                };
+                ComposerAttachment {
+                    kind,
+                    name: a.name.clone(),
+                    meta,
+                    progress: 100,
+                }
+            })
+            .collect();
+        model.composer.top = ComposerTop::Attachments(chips);
+    }
+
+    model.session_bar = state.orchestrate.then(|| SessionBarSpec {
+        effort: "High".into(),
+        orchestrate: true,
+    });
+    model
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ use crate::domain::{
     StepListEntry, StepState, SwitchDetailsSpec, TurnActionsSpec, TurnBlock, TurnHeaderKind,
 };
 use crate::interface::composer::{render_attachment_pill, render_media_tile, render_more_chip};
+use crate::interface::markdown::render_markdown_blocks;
 
 /// Renders the scrolling/flex conversation area (`Conversation`: `flex_1`, `gap(20)`, `padding: 32 24 16`).
 pub fn render_conversation(items: &[ConversationItem], p: &Palette) -> Div {
@@ -106,7 +107,7 @@ fn render_conversation_item(item: &ConversationItem, p: &Palette) -> AnyElement 
             wrap.into_any_element()
         }
         ConversationItem::Turn(blocks) => {
-            let mut turn = div().flex().flex_col().gap(px(12.0));
+            let mut turn = div().w_full().min_w_0().flex().flex_col().gap(px(12.0));
             for block in blocks {
                 turn = turn.child(render_turn_block(block, p));
             }
@@ -175,6 +176,7 @@ fn render_turn_block(block: &TurnBlock, p: &Palette) -> AnyElement {
         TurnBlock::Header(header) => render_turn_header(header, p),
         TurnBlock::StepBar(bar) => render_step_bar(bar, p).into_any_element(),
         TurnBlock::Prose { spans, streaming } => render_assistant_prose(spans, *streaming, p).into_any_element(),
+        TurnBlock::Markdown { blocks, streaming } => render_markdown_blocks(blocks, *streaming, p).into_any_element(),
         TurnBlock::Log(log) => render_log_block(log, p).into_any_element(),
         TurnBlock::TerminalEvent { text, command, after, result, time } => {
             let mut row = div()

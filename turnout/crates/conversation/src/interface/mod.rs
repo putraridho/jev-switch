@@ -1,6 +1,7 @@
 //! GPUI interface layer for Turnout's center column, composer, menus, attachment preview and spec sheet.
 
 pub mod composer;
+pub mod markdown;
 pub mod overlays;
 pub mod turns;
 

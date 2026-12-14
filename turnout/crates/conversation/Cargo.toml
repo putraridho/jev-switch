@@ -13,6 +13,7 @@ doctest = false
 gpui.workspace = true
 turnout-kit.workspace = true
 jev-chat-core.workspace = true
+jev-usage-core.workspace = true
 
 [lints]
 workspace = true
