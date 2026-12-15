@@ -26,12 +26,17 @@ const fn spec(
     context_tokens: u64,
     very_hard_only: bool,
 ) -> ModelSpec {
-    ModelSpec { provider, id, tier, billing, context_tokens, very_hard_only, routed: true }
+    ModelSpec { provider, id, tier, billing, context_tokens, very_hard_only, routed: true, only_when_listed: false }
 }
 
 /// A model a newer one of its line replaces (see [`ModelSpec::routed`]).
 const fn superseded(spec: ModelSpec) -> ModelSpec {
     ModelSpec { routed: false, ..spec }
+}
+
+/// A model that only exists when the provider's own model list advertises it.
+const fn listed_only(spec: ModelSpec) -> ModelSpec {
+    ModelSpec { only_when_listed: true, ..spec }
 }
 
 use Billing::{Credits, PerToken, Subscription};
@@ -75,6 +80,8 @@ static MODELS: &[ModelSpec] = &[
     superseded(spec(Codex, "gpt-5.6-sol", Top, Subscription, 272 * K, false)),
     superseded(spec(Codex, "gpt-5.6-terra", Everyday, Subscription, 272 * K, false)),
     superseded(spec(Codex, "gpt-5.6-luna", Light, Subscription, 272 * K, false)),
+    listed_only(spec(Codex, "jitera", Everyday, Subscription, M, false)),
+    listed_only(spec(Codex, "jitera-small", Light, Subscription, M, false)),
     spec(Gemini, "gemini-4-carbon-high", Top, Subscription, M, true),
     spec(Gemini, "gemini-4-carbon-medium", Top, Subscription, M, true),
     spec(Gemini, "gemini-4-carbon-low", Top, Subscription, M, true),

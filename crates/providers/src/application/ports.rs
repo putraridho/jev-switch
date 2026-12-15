@@ -65,6 +65,11 @@ pub trait ProviderHost: ReadinessHost {
     fn plan_is_current(&self, plan: &PlanUsage, now_s: u64) -> bool;
     /// Codex's own latest reading, from its session files.
     fn latest_codex_plan(&self) -> Option<PlanUsage>;
+    /// Codex's latest quota reading, asked from `codex app-server` when rollout files have no
+    /// current reading; `None` on any failure.
+    fn fetch_codex_plan(&self) -> BoxFuture<Option<PlanUsage>> {
+        Box::pin(std::future::ready(None))
+    }
     /// Antigravity's latest quota reading for Gemini, asked from `agy` itself; `None` when
     /// Gemini does not run through `agy`, or on any failure.
     fn fetch_gemini_plan(&self) -> BoxFuture<Option<PlanUsage>> {
@@ -72,6 +77,11 @@ pub trait ProviderHost: ReadinessHost {
     }
     /// DeepSeek's remaining balance and whether the account can still pay; `None` on any failure.
     fn fetch_credit(&self, key: String) -> BoxFuture<Option<Credit>>;
+    /// A short label for `PLANS` when `provider` is routed through a custom controller (such as
+    /// `"jitera"` for Jitera AI Controller) instead of its native subscription.
+    fn plan_label(&self, _provider: ProviderId) -> Option<String> {
+        None
+    }
     /// A setting (`JEV_ALLOW_CREDITS`, `DEEPSEEK_API_KEY`): the environment first, then the key file.
     fn env(&self, name: &str) -> Option<String>;
     /// Unix time in milliseconds.

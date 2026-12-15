@@ -50,11 +50,12 @@ impl Usable {
         self.windows.get(&(spec.provider, spec.id.to_string())).copied().unwrap_or(spec.context_tokens)
     }
 
-    /// Every catalog model of the given providers, for callers that know only
-    /// which providers are logged in.
+    /// Every default catalog model of the given providers, for callers that know only
+    /// which providers are logged in. Models marked `only_when_listed` are left out until
+    /// a provider's own model list advertises them.
     pub fn all_of(providers: impl IntoIterator<Item = ProviderId>) -> Self {
         let providers: Vec<_> = providers.into_iter().collect();
-        Self::new(models().iter().filter(|m| providers.contains(&m.provider)).map(|m| (m.provider, m.id)))
+        Self::new(models().iter().filter(|m| providers.contains(&m.provider) && !m.only_when_listed).map(|m| (m.provider, m.id)))
     }
 
     pub fn contains(&self, spec: &ModelSpec) -> bool {

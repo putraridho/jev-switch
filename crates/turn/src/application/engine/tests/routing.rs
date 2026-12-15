@@ -304,7 +304,11 @@ async fn a_pin_that_fails_routes_automatically_and_one_unusable_from_the_start_i
 
 /// The models routing off may pick at `tier` from `providers`, best first.
 fn ladder_of(tier: catalog::Tier, providers: &[ProviderId]) -> Vec<&'static str> {
-    catalog::tier_ladder(tier).into_iter().filter(|s| providers.contains(&s.provider) && s.billing == catalog::Billing::Subscription).map(|s| s.id).collect()
+    catalog::tier_ladder(tier)
+        .into_iter()
+        .filter(|s| providers.contains(&s.provider) && s.billing == catalog::Billing::Subscription && !s.only_when_listed)
+        .map(|s| s.id)
+        .collect()
 }
 
 #[tokio::test]

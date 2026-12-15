@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.52.2
+
+Conditional Jitera Codex models, Jitera plan labels under PLANS, and Codex app-server quota fallback.
+
+- **Codex and Claude work with Jitera AI Controller models and show under `PLANS`.** Added `jitera` and `jitera-small` as conditional Codex models enabled only when Codex's `models_cache.json` advertises them; when Claude or Codex is routed through Jitera AI Controller (`jitera*` models or `controller.jitera.com`), `jev-code` shows it under `PLANS` as `jitera` instead of hiding it or showing an unrelated login meter, and falls back to `codex app-server` `account/rateLimits/read` for native Codex logins when rollout files omit rate-limit data.
+
 ## 1.52.1
 
 Fewer false security upgrades, Antigravity third-party quota failover, and clearer pin cooldown messages.

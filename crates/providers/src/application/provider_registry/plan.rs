@@ -7,17 +7,23 @@ use crate::domain::credit::{Credit, CreditReading};
 
 use super::Runtime;
 
-/// The least time between two Gemini quota questions: each one starts `agy`.
-const GEMINI_PLAN_EVERY_MS: u64 = 5 * 60 * 1000;
+/// Whether a model slug names a Jitera AI Controller route (`jitera`, `jitera-small`, ...).
+fn is_jitera_model_id(id: &str) -> bool {
+    let lower = id.trim().to_ascii_lowercase();
+    lower == "jitera" || lower.starts_with("jitera-")
+}
 
-/// What the background Gemini quota fetch has found, and when it was last started.
+/// The least time between two background quota questions for a provider.
+const PLAN_FETCH_EVERY_MS: u64 = 5 * 60 * 1000;
+
+/// What a background quota fetch has found, and when it was last started.
 #[derive(Debug, Default)]
-pub(super) struct GeminiPlanSlot {
+pub(super) struct PlanSlot {
     pub(super) reading: std::sync::Arc<std::sync::Mutex<Option<PlanUsage>>>,
     asked_ms: Option<u64>,
 }
 
-impl GeminiPlanSlot {
+impl PlanSlot {
     fn reading(&self) -> Option<PlanUsage> {
         self.reading.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
@@ -33,14 +39,46 @@ fn store_credit(slot: &std::sync::Mutex<Option<CreditReading>>, credit: Credit, 
 }
 
 impl Runtime {
-    /// Codex reports its limits only in its session files, not in the turn's output.
+    /// Codex reports its limits in its session files, or via `codex app-server` when a custom
+    /// `model_provider` leaves rollout rate limits empty. Skipped when Codex is pointed at a
+    /// non-native controller (`plan_label` is set), because `app-server` would only report the
+    /// unused ChatGPT login's quota.
     pub(super) fn refresh_codex_plan(&mut self) {
-        if !self.refresh_accounts {
+        if !self.refresh_accounts || self.plan_label(ProviderId::Codex).is_some() {
             return;
         }
-        if let Some(plan) = self.host.latest_codex_plan() {
+        if let Some(plan) = self.codex_plan.reading() {
             self.note_plan(ProviderId::Codex, plan);
         }
+        let now_s = self.host.now_ms() / 1000;
+        if let Some(plan) = self.host.latest_codex_plan().filter(|p| self.host.plan_is_current(p, now_s)) {
+            self.note_plan(ProviderId::Codex, plan);
+            return;
+        }
+        if !self.avail.iter().any(|a| a.provider == ProviderId::Codex && a.state == crate::domain::availability::State::Ready) {
+            return;
+        }
+        let now = self.host.now_ms();
+        if self.codex_plan.asked_ms.is_some_and(|asked| now.saturating_sub(asked) < PLAN_FETCH_EVERY_MS) {
+            return;
+        }
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        self.codex_plan.asked_ms = Some(now);
+        let slot = self.codex_plan.reading.clone();
+        let host = self.host.clone();
+        let plan_path = self.plan_path.clone();
+        handle.spawn(async move {
+            if let Some(plan) = host.fetch_codex_plan().await {
+                *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(plan.clone());
+                if let Some(path) = plan_path {
+                    let mut saved = host.load_plans(&path);
+                    if saved.get(&ProviderId::Codex) != Some(&plan) {
+                        saved.insert(ProviderId::Codex, plan);
+                        host.save_plans(&path, &saved);
+                    }
+                }
+            }
+        });
     }
 
     /// Ask for Gemini's quota off the prompt's path, at most every few minutes. On by
@@ -54,7 +92,7 @@ impl Runtime {
             return;
         }
         let now = self.host.now_ms();
-        if self.gemini_plan.asked_ms.is_some_and(|asked| now.saturating_sub(asked) < GEMINI_PLAN_EVERY_MS) {
+        if self.gemini_plan.asked_ms.is_some_and(|asked| now.saturating_sub(asked) < PLAN_FETCH_EVERY_MS) {
             return;
         }
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
@@ -144,6 +182,21 @@ impl Runtime {
         self.credit_reading(p).map(|r| r.credit.text)
     }
 
+    /// A short label for `PLANS` when `p` uses Jitera models (instead of a native subscription
+    /// meter): `"jitera"` when Codex's advertised model list includes a `jitera` model or the
+    /// host reports a Jitera configuration for Claude/Codex.
+    pub fn plan_label(&self, p: ProviderId) -> Option<String> {
+        if p == ProviderId::Codex
+            && self.avail.iter().any(|a| {
+                a.provider == ProviderId::Codex
+                    && a.models.as_ref().is_some_and(|ms| ms.iter().any(|m| is_jitera_model_id(m)))
+            })
+        {
+            return Some("jitera".to_string());
+        }
+        self.host.plan_label(p)
+    }
+
     pub fn note_plan(&mut self, p: ProviderId, plan: PlanUsage) {
         if self.plan.get(&p) == Some(&plan) {
             return;
@@ -172,7 +225,11 @@ impl Runtime {
     /// window has not reset since.
     pub fn plan_usage(&self, p: ProviderId) -> Option<PlanUsage> {
         let now_s = self.host.now_ms() / 1000;
-        let fresh = if p == ProviderId::Gemini { self.gemini_plan.reading() } else { None };
+        let fresh = match p {
+            ProviderId::Gemini => self.gemini_plan.reading(),
+            ProviderId::Codex => self.codex_plan.reading(),
+            _ => None,
+        };
         fresh.or_else(|| self.plan.get(&p).cloned()).filter(|u| self.host.plan_is_current(u, now_s))
     }
 }

@@ -51,7 +51,7 @@ pub fn usable_from(
     now_ms: u64,
 ) -> Usable {
     let catalog_ids = |p: ProviderId| {
-        catalog::models().iter().filter(|m| m.provider == p).map(|m| m.id.to_string()).collect::<Vec<_>>()
+        catalog::models().iter().filter(|m| m.provider == p && !m.only_when_listed).map(|m| m.id.to_string()).collect::<Vec<_>>()
     };
     Usable::new(
         availability::usable::usable_models(avail, &catalog_ids)
@@ -107,5 +107,28 @@ mod tests {
         assert!(allowances_for(None, &[claude("Ultra")]).credits);
         assert!(!allowances_for(None, &[claude("pro")]).credits);
         assert!(allowances_for(Some("1"), &[claude("pro")]).credits, "the env opt-in still works on Pro");
+    }
+
+    #[test]
+    fn listed_only_models_require_the_provider_to_advertise_them() {
+        let jitera = catalog::find(ProviderId::Codex, "jitera").unwrap();
+        let jitera_small = catalog::find(ProviderId::Codex, "jitera-small").unwrap();
+        let sol = catalog::find(ProviderId::Codex, "gpt-6.1-sol").unwrap();
+        let none = Cooldowns::default();
+        let empty = HashSet::new();
+
+        let unlisted = usable_from(&[availability(ProviderId::Codex, State::Ready)], &none, &empty, 0);
+        assert!(unlisted.contains(sol));
+        assert!(!unlisted.contains(jitera));
+        assert!(!unlisted.contains(jitera_small));
+
+        let listed = Availability {
+            models: Some(vec!["jitera".into(), "jitera-small".into()]),
+            ..availability(ProviderId::Codex, State::Ready)
+        };
+        let usable = usable_from(&[listed], &none, &empty, 0);
+        assert!(usable.contains(jitera));
+        assert!(usable.contains(jitera_small));
+        assert!(!usable.contains(sol));
     }
 }

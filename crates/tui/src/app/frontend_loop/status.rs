@@ -32,12 +32,14 @@ pub(super) fn provider_chips(repl: &Repl) -> Vec<crate::app::screen_state::Provi
         .into_iter()
         .filter(|r| r.status == crate::render::ProviderStatus::Ready)
         .map(|r| {
-            let usage = r.provider.parse::<jev_backend::ProviderId>().ok().and_then(|p| rt.plan_usage(p));
+            let pid = r.provider.parse::<jev_backend::ProviderId>().ok();
+            let plan_label = pid.and_then(|p| rt.plan_label(p));
+            let usage = if plan_label.is_some() { None } else { pid.and_then(|p| rt.plan_usage(p)) };
             let pct = |u: f64| (u.clamp(0.0, 1.0) * 100.0).round() as u8;
             let used = usage.as_ref().map(|u| pct(u.utilization));
             let window = usage.as_ref().map(|u| crate::render::summary::window_name(&u.window));
             let other = usage.as_ref().and_then(|u| u.other.as_ref().map(|o| (pct(o.utilization), crate::render::summary::window_name(&o.window))));
-            let credit = r.provider.parse::<jev_backend::ProviderId>().ok().and_then(|p| rt.credit_left(p));
+            let credit = plan_label.or_else(|| pid.and_then(|p| rt.credit_left(p)));
             crate::app::screen_state::ProviderChip { name: r.provider, used, window, other, cooling: r.cooldown, via: r.via, credit }
         })
         .collect()

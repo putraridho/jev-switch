@@ -2,11 +2,17 @@
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::process::Stdio;
+use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
 
 use crate::domain::plan_usage::{PlanUsage, PlanWindow};
+
+const FETCH_DEADLINE: Duration = Duration::from_secs(15);
+const RATE_LIMITS_ID: u64 = 2;
 
 /// One rollout line: `{"type":"event_msg","payload":{"type":"token_count","rate_limits":{..}}}`.
 /// Only the fields read here; anything else (and any other line type) is ignored.
@@ -28,8 +34,11 @@ struct RateLimits {
 
 #[derive(Deserialize)]
 struct Window {
+    #[serde(alias = "usedPercent")]
     used_percent: f64,
+    #[serde(alias = "windowDurationMins")]
     window_minutes: u64,
+    #[serde(alias = "resetsAt")]
     resets_at: Option<u64>,
 }
 
@@ -51,11 +60,7 @@ impl Window {
     }
 }
 
-/// The busiest window (highest utilization) of a `token_count` line, as
-/// `claude::plan_of` picks Claude's, with the second window carried alongside so the UI
-/// can show both. Invalid or missing windows do not hide a usable one.
-pub fn plan_from_line(line: &str) -> Option<PlanUsage> {
-    let limits = serde_json::from_str::<RolloutLine>(line).ok()?.payload?.rate_limits?;
+fn plan_from_limits(limits: RateLimits) -> Option<PlanUsage> {
     let mut windows: Vec<PlanWindow> = [limits.primary, limits.secondary]
         .into_iter()
         .flatten()
@@ -70,6 +75,74 @@ pub fn plan_from_line(line: &str) -> Option<PlanUsage> {
         resets_at: busy.resets_at,
         other: it.next(),
     })
+}
+
+/// The busiest window (highest utilization) of a `token_count` line, as
+/// `claude::plan_of` picks Claude's, with the second window carried alongside so the UI
+/// can show both. Invalid or missing windows do not hide a usable one.
+pub fn plan_from_line(line: &str) -> Option<PlanUsage> {
+    let limits = serde_json::from_str::<RolloutLine>(line).ok()?.payload?.rate_limits?;
+    plan_from_limits(limits)
+}
+
+#[derive(Deserialize)]
+struct RpcResponse {
+    id: Option<u64>,
+    result: Option<RpcResult>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RpcResult {
+    rate_limits: Option<RateLimits>,
+}
+
+/// Parse one stdout line of `codex app-server` for the `account/rateLimits/read` response.
+pub fn plan_from_rate_limits_response(line: &str) -> Option<PlanUsage> {
+    let resp: RpcResponse = serde_json::from_str(line).ok()?;
+    if resp.id != Some(RATE_LIMITS_ID) {
+        return None;
+    }
+    plan_from_limits(resp.result?.rate_limits?)
+}
+
+/// Ask `codex app-server` for its current rate limits (no tokens spent). Used when rollout
+/// files carry no current rate-limit reading (e.g. a custom `model_provider`).
+pub async fn fetch(bin: &str) -> Option<PlanUsage> {
+    let mut child = Command::new(bin)
+        .args(["app-server"])
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
+    let request = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"jev-code","version":"0.1.0"}}}"#, "\n",
+        r#"{"jsonrpc":"2.0","method":"initialized"}"#, "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}"#, "\n",
+    );
+    let read = async {
+        stdin.write_all(request.as_bytes()).await.ok()?;
+        stdin.flush().await.ok()?;
+        let mut lines = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            if let Some(plan) = plan_from_rate_limits_response(&line) {
+                return Some(plan);
+            }
+            if serde_json::from_str::<RpcResponse>(&line).is_ok_and(|r| r.id == Some(RATE_LIMITS_ID)) {
+                return None;
+            }
+        }
+        None
+    };
+    let result = tokio::time::timeout(FETCH_DEADLINE, read).await.ok().flatten();
+    drop(stdin);
+    let _ = child.kill().await;
+    result
 }
 
 /// Read at most a few of the most recently modified rollouts. A recent session
@@ -183,5 +256,17 @@ mod tests {
         let root = temp_dir();
         assert!(latest_plan_in(&root.join("missing")).is_none());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn parses_app_server_rate_limits_response() {
+        let line = r#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":43200,"resetsAt":1799913549},"secondary":null}}}"#;
+        let plan = plan_from_rate_limits_response(line).unwrap();
+        assert_eq!(plan.window, "43200m");
+        assert_eq!(plan.utilization, 0.0);
+        assert_eq!(plan.resets_at, Some(1799913549));
+        assert!(plan.other.is_none());
+        assert!(plan_from_rate_limits_response(r#"{"id":1,"result":{}}"#).is_none());
+        assert!(plan_from_rate_limits_response(r#"{"id":2,"result":{"rateLimits":{"primary":null}}}"#).is_none());
     }
 }

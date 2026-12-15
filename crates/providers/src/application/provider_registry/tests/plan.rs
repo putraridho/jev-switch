@@ -36,6 +36,23 @@ fn fixture_turns_keep_supplied_account_readings() {
     }
 
     #[test]
+    fn a_background_codex_reading_counts_at_once() {
+        let mut rt = runtime();
+        rt.note_plan(Codex, PlanUsage::single("43200m", 0.13, Some(1)));
+        assert_eq!(rt.plan_utilization(Codex), None, "expired saved reading is ignored");
+        *rt.codex_plan.reading.lock().unwrap() = Some(PlanUsage::single("43200m", 0.05, None));
+        assert_eq!(rt.plan_utilization(Codex), Some(0.05));
+    }
+
+    #[test]
+    fn jitera_codex_models_report_a_jitera_plan_label() {
+        let mut rt = runtime();
+        assert_eq!(rt.plan_label(Codex), None);
+        rt.avail.iter_mut().find(|a| a.provider == Codex).unwrap().models = Some(vec!["jitera".into(), "jitera-small".into()]);
+        assert_eq!(rt.plan_label(Codex).as_deref(), Some("jitera"));
+    }
+
+    #[test]
     fn new_readings_are_saved_and_a_restart_loads_them() {
         let dir = std::env::temp_dir().join(format!("jev-plan-rt-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

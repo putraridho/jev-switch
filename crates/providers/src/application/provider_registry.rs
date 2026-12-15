@@ -66,8 +66,10 @@ pub struct Runtime {
     /// fetch (it is pay per token, so a balance is what "credit left" means there, not a plan
     /// percentage). An account that cannot pay is left out of routing (see [`plan`]).
     balance: std::sync::Arc<Mutex<Option<CreditReading>>>,
+    /// Codex's quota, filled in by a background `codex app-server` fetch when rollouts lack one.
+    codex_plan: plan::PlanSlot,
     /// Gemini's quota, filled in by a background fetch (see [`plan`]).
-    gemini_plan: plan::GeminiPlanSlot,
+    gemini_plan: plan::PlanSlot,
     /// Providers that failed in a way another provider can cover and that is not a usage
     /// limit, with why. Session-only and kept out of the persisted cooldowns on purpose:
     /// a login problem or an unusable directory is not a limit, and an hour-long cooldown
@@ -170,6 +172,7 @@ impl Runtime {
             plan_path: None,
             refresh_accounts: true,
             balance: std::sync::Arc::default(),
+            codex_plan: Default::default(),
             gemini_plan: Default::default(),
             blocked: HashMap::new(),
             breakers: Breakers::default(),

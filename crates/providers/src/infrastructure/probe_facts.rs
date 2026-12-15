@@ -240,6 +240,15 @@ impl ProviderHost for SystemProbes {
         jev_backend::infrastructure::codex::codex_plan::latest_plan().map(|(plan, _)| plan)
     }
 
+    fn fetch_codex_plan(&self) -> BoxFuture<Option<PlanUsage>> {
+        Box::pin(async {
+            if cfg!(test) {
+                return None;
+            }
+            jev_backend::infrastructure::codex::codex_plan::fetch("codex").await
+        })
+    }
+
     fn fetch_gemini_plan(&self) -> BoxFuture<Option<PlanUsage>> {
         Box::pin(async {
             if cfg!(test) {
@@ -252,6 +261,27 @@ impl ProviderHost for SystemProbes {
 
     fn fetch_credit(&self, key: String) -> BoxFuture<Option<crate::domain::credit::Credit>> {
         Box::pin(async move { super::deepseek_balance::fetch_deepseek_balance(&key).await.as_ref().map(super::deepseek_balance::credit_of) })
+    }
+
+    fn plan_label(&self, provider: ProviderId) -> Option<String> {
+        if cfg!(test) {
+            return None;
+        }
+        let jitera = match provider {
+            ProviderId::Claude => {
+                let base_url = std::env::var("ANTHROPIC_BASE_URL").ok();
+                let model = std::env::var("ANTHROPIC_MODEL").ok();
+                let settings = read_home_file(".claude/settings.json");
+                is_jitera_claude(base_url.as_deref(), model.as_deref(), settings.as_deref())
+            }
+            ProviderId::Codex => {
+                let config = jev_backend::infrastructure::codex::codex_plan::codex_home()
+                    .and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok());
+                is_jitera_codex(config.as_deref())
+            }
+            _ => false,
+        };
+        jitera.then(|| "jitera".to_string())
     }
 
     fn env(&self, name: &str) -> Option<String> {
@@ -293,9 +323,79 @@ impl crate::application::ports::ReadinessHost for SystemProbes {
     }
 }
 
+fn is_jitera_slug(s: &str) -> bool {
+    let lower = s.trim().to_ascii_lowercase();
+    let lower = lower.split('[').next().unwrap_or(&lower);
+    lower == "jitera" || lower.starts_with("jitera-")
+}
+
+fn is_jitera_url(url: &str) -> bool {
+    url.to_ascii_lowercase().contains("controller.jitera.com")
+}
+
+/// Whether Claude Code is pointed at Jitera AI Controller or a `jitera*` model via the process
+/// environment or `~/.claude/settings.json`.
+fn is_jitera_claude(env_base_url: Option<&str>, env_model: Option<&str>, settings_json: Option<&str>) -> bool {
+    if env_base_url.is_some_and(is_jitera_url) || env_model.is_some_and(is_jitera_slug) {
+        return true;
+    }
+    let Some(val) = settings_json.and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok()) else {
+        return false;
+    };
+    val["model"].as_str().is_some_and(is_jitera_slug)
+        || val["env"]["ANTHROPIC_BASE_URL"].as_str().is_some_and(is_jitera_url)
+        || val["env"]["ANTHROPIC_MODEL"].as_str().is_some_and(is_jitera_slug)
+}
+
+/// Whether Codex's `config.toml` points at Jitera AI Controller (`model_provider = "jitera"`,
+/// `model = "jitera*"`, or a `controller.jitera.com` base URL under its configured provider).
+fn is_jitera_codex(config_toml: Option<&str>) -> bool {
+    fn unquote(v: &str) -> &str {
+        let v = v.split('#').next().unwrap_or(v).trim();
+        v.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+            .or_else(|| v.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+            .unwrap_or(v)
+    }
+    let Some(text) = config_toml else { return false };
+    let mut section = String::new();
+    let mut provider: Option<String> = None;
+    let mut provider_urls: Vec<(String, String)> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(hdr) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = hdr.trim().to_string();
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let key = k.trim();
+        let val = unquote(v);
+        if section.is_empty() {
+            if key == "model_provider" {
+                if is_jitera_slug(val) {
+                    return true;
+                }
+                provider = Some(val.to_string());
+            } else if key == "model" && is_jitera_slug(val) {
+                return true;
+            }
+        } else if key == "base_url" {
+            if let Some(name) = section.strip_prefix("model_providers.") {
+                let name = unquote(name);
+                if !name.contains('.') {
+                    provider_urls.push((name.to_string(), val.to_string()));
+                }
+            }
+        }
+    }
+    provider.is_some_and(|p| provider_urls.iter().any(|(name, url)| *name == p && is_jitera_url(url)))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::gemini_login_facts;
+    use super::{gemini_login_facts, is_jitera_claude, is_jitera_codex};
 
     #[test]
     fn gemini_login_facts_follow_the_factory_rule() {
@@ -307,5 +407,20 @@ mod tests {
         assert_eq!(gemini_login_facts(Some(r#"{"theme":"dark"}"#), no_env), (false, false));
         assert_eq!(gemini_login_facts(Some("nope"), no_env), (false, false));
         assert_eq!(gemini_login_facts(None, no_env), (false, false));
+    }
+
+    #[test]
+    fn detects_jitera_for_claude_and_codex() {
+        assert!(is_jitera_claude(Some("https://controller.jitera.com/v1"), None, None));
+        assert!(is_jitera_claude(None, Some("jitera-small"), None));
+        assert!(is_jitera_claude(None, None, Some(r#"{"model":"jitera[1m]"}"#)));
+        assert!(is_jitera_claude(None, None, Some(r#"{"env":{"ANTHROPIC_BASE_URL":"https://controller.jitera.com"}}"#)));
+        assert!(!is_jitera_claude(None, None, Some(r#"{"model":"jev-code[1m]"}"#)));
+
+        assert!(is_jitera_codex(Some("model_provider = \"jitera\"\nmodel = \"gpt-6.1-sol\"\n")));
+        assert!(is_jitera_codex(Some("model = \"jitera\"\n")));
+        assert!(is_jitera_codex(Some("model_provider = \"custom\"\n[model_providers.custom]\nbase_url = \"https://controller.jitera.com/v1\"\n")));
+        assert!(!is_jitera_codex(Some("model = \"gpt-6.1-sol\"\n")));
+        assert!(!is_jitera_codex(None));
     }
 }

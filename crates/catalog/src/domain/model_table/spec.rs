@@ -35,4 +35,7 @@ pub struct ModelSpec {
     /// The router may choose it on its own. False for a model a newer one of its line replaces:
     /// `/model` can still pick it, and it is a last fallback, never a default choice.
     pub routed: bool,
+    /// True for custom-backend models (e.g. a Codex proxy's routes) that only exist when the
+    /// provider's own advertised model list names them; never assumed on a default login.
+    pub only_when_listed: bool,
 }
