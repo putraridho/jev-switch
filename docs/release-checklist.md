@@ -2,7 +2,7 @@
 
 What to check before pressing "Run workflow" on `release` (jev-code). The workflow refuses a
 commit that ci has not passed in full (`scripts/require-ci-green.sh`), but it cannot try the
-installers for you. (Flashboard is no longer released.)
+installers for you.
 
 ## Before you release
 

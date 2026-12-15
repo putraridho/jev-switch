@@ -1,6 +1,5 @@
-//! The engine's one stable surface for other programs (docs/architecture/DDD.md 4.4,
-//! docs/dashboard/DESIGN.md 5.1). Re-exports only; `tests/embed_api.rs` pins every name
-//! and signature, so a change that breaks Flashboard fails an engine test.
+//! The engine's stable surface for other programs (docs/architecture/DDD.md 4.4).
+//! Re-exports only; `tests/embed_api.rs` pins every name and signature.
 
 pub use jev_approval::domain::always_plan::{Offer, Settled};
 pub use jev_approval::domain::mode::Mode;
@@ -37,7 +36,7 @@ pub use jev_turn::infrastructure::desktop_history::{
 pub use jev_session::application::session_library::marks::Mark;
 
 /// What the agents in a folder may use, as jev-code's `/mcp`, `/skill` and `/permissions`
-/// read and change it: Flashboard's Settings › Workspace calls the same code.
+/// read and change it.
 pub mod workspace {
     pub use jev_approval::application::extension_library::{
         disabled_skills, install_skill_files_in, remove_skill, set_skill_enabled, skills_dir,
