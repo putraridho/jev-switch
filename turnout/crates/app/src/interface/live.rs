@@ -1,6 +1,7 @@
 //! Interactive live GPUI rendering, keyboard/IME input and click handlers for Turnout.
 
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -14,16 +15,17 @@ use gpui::{
 use jev_chat_core::ipc::{ChatAttachment, ChatDecision, ChatMode, ChatPin, ChatRole, ChatSessionState};
 use jev_usage_core::ipc::ProviderKey;
 use turnout_conversation::domain::{
-    is_long_paste, CommandMenuEntry, CommandMenuModel, ComposerSpec, ConversationItem, TurnBlock, MAX_ATTACHMENTS,
+    format_session_markdown, is_long_paste, CommandMenuEntry, CommandMenuModel, ComposerSpec, ConversationItem,
+    TurnBlock, VerifyMode, MAX_ATTACHMENTS,
 };
-use turnout_conversation::infrastructure::{center_from_session_state, composer_attachments_from_staged};
+use turnout_conversation::infrastructure::{center_from_session_state_revealed, composer_attachments_from_staged};
 use turnout_conversation::interface::composer::render_composer_attachment;
-use turnout_conversation::interface::turns::render_conversation_interactive;
+use turnout_conversation::interface::turns::{render_conversation_interactive_for_chat, TurnActionHandlers};
 use turnout_details::domain::{DetailsSidebar, DiffFile, DiffItem, DiffLineKind, FileStatus, ReviewChangesModel, UsageEntry};
 use turnout_details::render_provider_usage;
 use turnout_kit::interface::parts::{
     brand_mark, button, code_span, diff_counts, enter_animation, icon_button, kbd, menu_box, menu_divider, menu_item,
-    overlay, pulsing_status_dot, section_header, smooth_transition, status_dot, turnout_icon, usage_ring,
+    overlay, pulsing_status_dot, section_header, smooth_transition, status_dot, switch_pill, turnout_icon, usage_ring,
     vertical_scrollbar, MenuRowSpec,
 };
 use turnout_kit::{ButtonVariant, IconName, Palette, ProviderMark, Spacing, Status, TextSize, ThemeMode, MONO, SANS, SERIF};
@@ -39,7 +41,10 @@ use crate::domain::ScreenSlug;
 use crate::infrastructure::clipboard::{
     classify_clipboard_item, normalize_clipboard_image, read_os_file_clipboard, ClipboardPaste,
 };
-use crate::infrastructure::{load_prefs, save_prefs, LiveHandle, TurnoutPrefs, WorkspaceDiff};
+use crate::infrastructure::{
+    load_prefs, open_in_terminal, restore_files_to_head, save_prefs, write_markdown_file, LiveHandle, TurnoutPrefs,
+    WorkspaceDiff,
+};
 use crate::interface::{render_design_screen, TurnoutShell};
 
 #[allow(missing_docs)]
@@ -246,6 +251,15 @@ pub enum ModelSubmenu {
     Effort,
 }
 
+/// Active submenu opened beside the Session actions overflow menu (`6.2`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionSubmenu {
+    /// Post-turn verification policy (`Auto`, `Always`, `Off`).
+    Verify,
+    /// Tag picker for the active session.
+    Tag,
+}
+
 /// Which side panel edge is being dragged to resize.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResizeTarget {
@@ -304,10 +318,30 @@ pub struct LiveUiState {
     pub popup: Option<OpenPopup>,
     /// Active submenu beside the Model menu, if any.
     pub model_submenu: Option<ModelSubmenu>,
+    /// Active submenu beside the Session actions menu, if any.
+    pub session_submenu: Option<SessionSubmenu>,
     /// Selected reasoning effort label in the Model menu (`Default`, `Auto`, `Low`, `Medium`, `High`).
     pub effort: &'static str,
     /// Persistent long-running Codex mode (`Work for hours` toggle in Effort submenu).
     pub work_for_hours: bool,
+    /// Whether the model's reasoning is shown (`Show the model's reasoning` toggle in Session actions).
+    pub show_reasoning: bool,
+    /// Post-turn verification policy (`Check each turn's changes` in Session actions).
+    pub verify_mode: VerifyMode,
+    /// User-renamed session titles keyed by session key.
+    pub custom_titles: HashMap<String, String>,
+    /// Pinned session keys (`Pin to the top`).
+    pub pinned_sessions: HashSet<String>,
+    /// User-assigned session tags (`Add a tag`) keyed by session key.
+    pub session_tags: HashMap<String, String>,
+    /// Archived session keys (`Archive`).
+    pub archived_sessions: HashSet<String>,
+    /// Turn index whose `Put files back to before this turn` chip is currently hovered.
+    pub hovered_rewind: Option<usize>,
+    /// Files awaiting confirmation before restoring (`Put files back to before this turn`).
+    pub pending_rewind: Option<Vec<String>>,
+    /// Brief toast message shown after a session/turn action completes.
+    pub toast: Option<SharedString>,
     /// Active filter tab in the left `Sessions` rail.
     pub session_filter: SessionFilter,
     /// Selected index inside the `Commands` menu.
@@ -362,6 +396,10 @@ pub struct LiveUiState {
     pub copied_key: Option<SharedString>,
     /// Timestamp when the current in-flight turn began (drives the live elapsed timer).
     pub turn_started_at: Option<Instant>,
+    /// Revealed UTF-8 byte length of `chat.streaming_text` for smooth 60 fps streaming interpolation.
+    pub revealed_bytes: Cell<usize>,
+    /// Timestamp of the last streaming reveal frame step.
+    pub last_reveal_at: Cell<Instant>,
 }
 
 impl LiveUiState {
@@ -397,8 +435,18 @@ impl LiveUiState {
             surface: ActiveSurface::Chat,
             popup: None,
             model_submenu: None,
+            session_submenu: None,
             effort: prefs.effort,
             work_for_hours: prefs.work_for_hours,
+            show_reasoning: prefs.show_reasoning,
+            verify_mode: prefs.verify_mode,
+            custom_titles: HashMap::new(),
+            pinned_sessions: HashSet::new(),
+            session_tags: HashMap::new(),
+            archived_sessions: HashSet::new(),
+            hovered_rewind: None,
+            pending_rewind: None,
+            toast: None,
             session_filter: SessionFilter::All,
             command_index: 0,
             usage_open: true,
@@ -426,6 +474,8 @@ impl LiveUiState {
             pin_to_bottom: true,
             copied_key: None,
             turn_started_at: initially_busy.then(Instant::now),
+            revealed_bytes: Cell::new(0),
+            last_reveal_at: Cell::new(Instant::now()),
         }
     }
 
@@ -433,7 +483,7 @@ impl LiveUiState {
         let mut rx = handle.subscribe_chat();
         let h = handle.clone();
         cx.spawn(async move |weak, cx| {
-            let mut last_meta: Option<(u32, bool, usize, usize, String)> = None;
+            let mut last_meta: Option<(u32, bool, usize, String)> = None;
             loop {
                 let recv = cx.background_executor().spawn(async move {
                     let res = rx.recv().await;
@@ -445,34 +495,45 @@ impl LiveUiState {
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
-                cx.background_executor().timer(Duration::from_millis(24)).await;
+                cx.background_executor().timer(Duration::from_millis(12)).await;
                 let h_bg = h.clone();
-                let prev_meta = last_meta.clone();
-                let fetched = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let chat = h_bg.chat_state();
-                        let cur_meta = (
-                            chat.chat_id,
-                            chat.busy,
-                            chat.messages.len(),
-                            chat.streaming_tools.len(),
-                            chat.workspace.clone(),
-                        );
-                        let need_heavy = prev_meta.as_ref() != Some(&cur_meta);
-                        let heavy = if need_heavy {
-                            let diff = h_bg.read_workspace_diff(&chat.workspace);
-                            let sidebar = h_bg.load_sidebar(&chat);
-                            let details = h_bg.load_details(true, diff.file_count);
-                            Some((diff, sidebar, details))
-                        } else {
-                            None
-                        };
-                        (chat, cur_meta, heavy)
-                    })
-                    .await;
-                let (chat, cur_meta, heavy) = fetched;
+                let chat = cx.background_executor().spawn(async move { h_bg.chat_state() }).await;
+                let cur_meta = (
+                    chat.chat_id,
+                    chat.busy,
+                    chat.messages.len(),
+                    chat.workspace.clone(),
+                );
+                let need_heavy = last_meta.as_ref() != Some(&cur_meta);
                 last_meta = Some(cur_meta);
+                if need_heavy {
+                    let h_heavy = h.clone();
+                    let workspace = chat.workspace.clone();
+                    let chat_snapshot = chat.clone();
+                    let weak_heavy = weak.clone();
+                    cx.spawn(async move |cx| {
+                        let heavy = cx
+                            .background_executor()
+                            .spawn(async move {
+                                let diff = h_heavy.read_workspace_diff(&workspace);
+                                let sidebar = h_heavy.load_sidebar(&chat_snapshot);
+                                let details = h_heavy.load_details(true, diff.file_count);
+                                (diff, sidebar, details)
+                            })
+                            .await;
+                        let (diff, sidebar, mut details) = heavy;
+                        let _ = weak_heavy.update(cx, |shell, cx| {
+                            if let Some(live) = &mut shell.live {
+                                details.usage_open = live.usage_open;
+                                live.details = details;
+                                live.diff = diff;
+                                live.sidebar = sidebar;
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                }
                 let alive = weak
                     .update(cx, |shell, cx| {
                         if let Some(live) = &mut shell.live {
@@ -490,11 +551,9 @@ impl LiveUiState {
                             } else if !chat.busy {
                                 live.turn_started_at = None;
                             }
-                            if let Some((diff, sidebar, mut details)) = heavy {
-                                details.usage_open = live.usage_open;
-                                live.details = details;
-                                live.diff = diff;
-                                live.sidebar = sidebar;
+                            if switched_chat || !chat.busy || chat.streaming_text.len() < live.revealed_bytes.get() {
+                                live.revealed_bytes.set(chat.streaming_text.len());
+                                live.last_reveal_at.set(Instant::now());
                             }
                             live.chat = chat;
                             if switched_chat {
@@ -503,7 +562,6 @@ impl LiveUiState {
                                 live.transcript_scroll.scroll_to_bottom();
                             } else if (grew || (was_busy && !live.chat.busy)) && (near_bottom || live.pin_to_bottom) {
                                 live.pin_to_bottom = true;
-                                live.transcript_scroll.scroll_to_bottom();
                             }
                             cx.notify();
                         }
@@ -728,6 +786,15 @@ impl LiveUiState {
         self.cursor = 0;
         self.anchor = 0;
         self.marked = None;
+    }
+
+    /// Stable key identifying the active session for rename/pin/tag/archive metadata.
+    #[must_use]
+    pub fn current_session_key(&self) -> String {
+        self.chat
+            .session_path
+            .clone()
+            .unwrap_or_else(|| format!("chat-{}", self.chat.chat_id))
     }
 
     /// Selects changed file `idx`, expands only it so its diff is immediately visible, and scrolls to top.
@@ -1011,6 +1078,14 @@ impl TurnoutShell {
         let trimmed = raw_cmd.trim();
         live.clear_draft();
         live.popup = None;
+        if let Some(new_title) = trimmed.strip_prefix("/rename") {
+            let name = new_title.trim();
+            if !name.is_empty() {
+                let key = live.current_session_key();
+                live.custom_titles.insert(key, name.to_owned());
+            }
+            return false;
+        }
         if let Some(slug_raw) = trimmed.strip_prefix("/preview") {
             let target = slug_raw.trim();
             if let Some(slug) = ScreenSlug::parse(target) {
@@ -1889,8 +1964,13 @@ impl TurnoutShell {
             }))
             .on_action(cx.listener(|this, _: &Escape, _, cx| {
                 if let Some(live) = &mut this.live {
+                    if live.pending_rewind.take().is_some() {
+                        cx.notify();
+                        return;
+                    }
                     if live.popup.take().is_some() {
                         live.model_submenu = None;
+                        live.session_submenu = None;
                         if live.draft == "/" {
                             live.clear_draft();
                         }
@@ -2856,7 +2936,34 @@ impl TurnoutShell {
         let show_right = self.right_open && width >= 1040.0;
         let folder_title = live.sidebar.folder.name.clone();
         let elapsed_secs = live.turn_started_at.map(|t| t.elapsed().as_secs());
-        let mut center_model = center_from_session_state(
+        let total_stream = live.chat.streaming_text.len();
+        let revealed = if !live.chat.busy || cx.reduce_motion() {
+            live.revealed_bytes.set(total_stream);
+            total_stream
+        } else {
+            let cur = live.revealed_bytes.get().min(total_stream);
+            if cur < total_stream {
+                let now = Instant::now();
+                let dt = now.saturating_duration_since(live.last_reveal_at.get()).as_secs_f32().clamp(0.001, 0.05);
+                live.last_reveal_at.set(now);
+                let remaining = total_stream - cur;
+                let rate = (remaining as f32 * 14.0).max(90.0);
+                let step = ((rate * dt).round() as usize).max(1).min(remaining);
+                let mut next = (cur + step).min(total_stream);
+                while next < total_stream && !live.chat.streaming_text.is_char_boundary(next) {
+                    next += 1;
+                }
+                live.revealed_bytes.set(next);
+                if next < total_stream {
+                    window.request_animation_frame();
+                }
+                next
+            } else {
+                live.last_reveal_at.set(Instant::now());
+                cur
+            }
+        };
+        let mut center_model = center_from_session_state_revealed(
             &live.chat,
             &folder_title,
             &live.draft,
@@ -2864,8 +2971,16 @@ impl TurnoutShell {
             live.popup == Some(OpenPopup::SessionActions),
             live.steps_open,
             elapsed_secs,
+            Some(revealed),
         );
         enrich_file_chips(&mut center_model.items, &live.diff.review.files, &live.chat.workspace);
+        let session_key = live.current_session_key();
+        if let Some(custom) = live.custom_titles.get(&session_key) {
+            if let Some(ConversationItem::Heading { title, .. }) = center_model.items.first_mut() {
+                *title = custom.clone();
+            }
+        }
+        let context_percent = center_model.composer.percent;
 
         let transcript = self.render_scrollable_transcript(&center_model.items, p, cx);
         let composer_dock = self.render_interactive_composer(&center_model.composer, window, p, cx);
@@ -2948,75 +3063,149 @@ impl TurnoutShell {
                 }
                 OpenPopup::SessionActions => {
                     let menu = self
-                        .render_interactive_session_menu(p, cx)
+                        .render_interactive_session_menu(context_percent, p, cx)
                         .with_animation("popup-session", smooth_transition(), |el, t| {
                             el.opacity(t).relative().top(px(4.0 * (1.0 - t)))
                         });
                     let right_pad = if show_right { live.right_width + 34.0 } else { 36.0 };
-                    let x = (width - right_pad - 280.0).max(24.0);
+                    let x = (width - right_pad - 300.0).max(24.0);
                     root = root.child(overlay(x, 112.0, menu));
+                    if let Some(sub) = live.session_submenu {
+                        let sub_el = self
+                            .render_interactive_session_submenu(sub, p, cx)
+                            .with_animation("popup-session-sub", smooth_transition(), |el, t| {
+                                el.opacity(t).relative().top(px(4.0 * (1.0 - t)))
+                            });
+                        let sub_w = 210.0;
+                        let sub_x = if x - sub_w - 8.0 >= 16.0 {
+                            x - sub_w - 8.0
+                        } else {
+                            x + 308.0
+                        };
+                        let sub_y = match sub {
+                            SessionSubmenu::Tag => 176.0,
+                            SessionSubmenu::Verify => 328.0,
+                        };
+                        root = root.child(overlay(sub_x, sub_y, sub_el));
+                    }
                 }
             }
+        }
+        if let Some(files) = &live.pending_rewind {
+            root = root.child(self.render_rewind_confirm_modal(files, p, cx));
+        }
+        if let Some(msg) = &live.toast {
+            root = root.child(
+                div()
+                    .absolute()
+                    .bottom(px(20.0))
+                    .right(px(if show_right { live.right_width + 20.0 } else { 20.0 }))
+                    .px(px(12.0))
+                    .py(px(8.0))
+                    .rounded(px(8.0))
+                    .bg(p.raised)
+                    .border_1()
+                    .border_color(p.line_strong)
+                    .shadow_md()
+                    .font_family(SANS)
+                    .text_size(px(12.0))
+                    .text_color(p.text)
+                    .child(msg.clone()),
+            );
         }
         root
     }
 
     fn render_scrollable_transcript(&self, items: &[ConversationItem], p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let empty_map = HashMap::new();
-        let (overrides, body_px, copied_key) = match &self.live {
-            Some(l) => (&l.step_overrides, f32::from(l.text_size.px()), l.copied_key.as_deref()),
-            None => (&empty_map, 13.0, None),
+        let (chat_id, overrides, body_px, copied_key, hovered_rewind) = match &self.live {
+            Some(l) => (
+                l.chat.chat_id,
+                &l.step_overrides,
+                f32::from(l.text_size.px()),
+                l.copied_key.as_deref(),
+                l.hovered_rewind,
+            ),
+            None => (0, &empty_map, 13.0, None, None),
         };
         let entity_step = cx.entity().downgrade();
         let entity_copy = cx.entity().downgrade();
         let entity_file = cx.entity().downgrade();
-        let mut inner = render_conversation_interactive(
+        let entity_rewind = cx.entity().downgrade();
+        let entity_hover = cx.entity().downgrade();
+        let mut inner = render_conversation_interactive_for_chat(
+            chat_id,
             items,
             overrides,
             body_px,
             copied_key,
-            move |idx, next_open, _, cx| {
-                let _ = entity_step.update(cx, |this, cx| {
-                    if let Some(l) = &mut this.live {
-                        l.step_overrides.insert(idx, next_open);
-                        cx.notify();
-                    }
-                });
-            },
-            move |key, text, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                let _ = entity_copy.update(cx, |this, cx| {
-                    if let Some(l) = &mut this.live {
-                        let expected = key.clone();
-                        l.copied_key = Some(key);
-                        cx.notify();
-                        cx.spawn(async move |weak, cx| {
-                            cx.background_executor().timer(Duration::from_millis(1500)).await;
-                            let _ = weak.update(cx, |shell, cx| {
-                                if let Some(l) = &mut shell.live {
-                                    if l.copied_key.as_ref() == Some(&expected) {
-                                        l.copied_key = None;
-                                        cx.notify();
-                                    }
-                                }
-                            });
-                        })
-                        .detach();
-                    }
-                });
-            },
-            move |path, _, cx| {
-                let _ = entity_file.update(cx, |this, cx| {
-                    if let Some(l) = &mut this.live {
-                        l.popup = None;
-                        l.diff = l.handle.read_workspace_diff(&l.chat.workspace);
-                        if let Some(idx) = find_diff_file_index(&path, &l.diff.review.files, &l.chat.workspace) {
-                            l.select_diff_file(idx);
+            hovered_rewind,
+            TurnActionHandlers {
+                on_toggle_step: move |idx: usize, next_open: bool, _: &mut Window, cx: &mut App| {
+                    let _ = entity_step.update(cx, |this, cx| {
+                        if let Some(l) = &mut this.live {
+                            l.step_overrides.insert(idx, next_open);
+                            cx.notify();
                         }
-                        l.surface = ActiveSurface::Changes;
-                        cx.notify();
-                    }
-                });
+                    });
+                },
+                on_copy: move |key: SharedString, text: String, _: &mut Window, cx: &mut App| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    let _ = entity_copy.update(cx, |this, cx| {
+                        if let Some(l) = &mut this.live {
+                            let expected = key.clone();
+                            l.copied_key = Some(key);
+                            cx.notify();
+                            cx.spawn(async move |weak, cx| {
+                                cx.background_executor().timer(Duration::from_millis(1500)).await;
+                                let _ = weak.update(cx, |shell, cx| {
+                                    if let Some(l) = &mut shell.live {
+                                        if l.copied_key.as_ref() == Some(&expected) {
+                                            l.copied_key = None;
+                                            cx.notify();
+                                        }
+                                    }
+                                });
+                            })
+                            .detach();
+                        }
+                    });
+                },
+                on_open_file: move |path: String, _: &mut Window, cx: &mut App| {
+                    let _ = entity_file.update(cx, |this, cx| {
+                        if let Some(l) = &mut this.live {
+                            l.popup = None;
+                            l.session_submenu = None;
+                            l.diff = l.handle.read_workspace_diff(&l.chat.workspace);
+                            if let Some(idx) = find_diff_file_index(&path, &l.diff.review.files, &l.chat.workspace) {
+                                l.select_diff_file(idx);
+                            }
+                            l.surface = ActiveSurface::Changes;
+                            cx.notify();
+                        }
+                    });
+                },
+                on_rewind: move |_turn_idx: usize, files: Vec<String>, _: &mut Window, cx: &mut App| {
+                    let _ = entity_rewind.update(cx, |this, cx| {
+                        if let Some(l) = &mut this.live {
+                            l.popup = None;
+                            l.session_submenu = None;
+                            l.hovered_rewind = None;
+                            l.pending_rewind = Some(files);
+                            cx.notify();
+                        }
+                    });
+                },
+                on_hover_rewind: move |idx: Option<usize>, _: &mut Window, cx: &mut App| {
+                    let _ = entity_hover.update(cx, |this, cx| {
+                        if let Some(l) = &mut this.live {
+                            if l.hovered_rewind != idx {
+                                l.hovered_rewind = idx;
+                                cx.notify();
+                            }
+                        }
+                    });
+                },
             },
             p,
         );
@@ -3058,10 +3247,15 @@ impl TurnoutShell {
                 move |_, _, window, _| {
                     let max_y = f32::from(scroll.max_offset().y);
                     let scrolled = (-f32::from(scroll.offset().y)).max(0.0);
-                    if max_y > 0.5 && scrolled + 1.0 < max_y {
-                        scroll.scroll_to_bottom();
-                        window.request_animation_frame();
-                        window.refresh();
+                    let gap = max_y - scrolled;
+                    if max_y > 0.5 && gap > 0.5 {
+                        if gap <= 1.5 {
+                            scroll.set_offset(point(px(0.0), px(-max_y)));
+                        } else {
+                            let step = (gap * 0.28).max(1.5).min(gap);
+                            scroll.set_offset(point(px(0.0), px(-(scrolled + step))));
+                            window.request_animation_frame();
+                        }
                     }
                 },
             )
@@ -4369,17 +4563,208 @@ impl TurnoutShell {
         }
     }
 
-    fn render_interactive_session_menu(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn render_interactive_session_menu(
+        &self,
+        context_percent: u8,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some(live) = &self.live else {
+            return menu_box(300.0, Vec::new(), p);
+        };
+        let session_key = live.current_session_key();
+        let is_pinned = live.pinned_sessions.contains(&session_key);
+        let current_tag = live.session_tags.get(&session_key).cloned().unwrap_or_default();
+        let show_reasoning = live.show_reasoning;
+        let verify_mode = live.verify_mode;
+        let active_sub = live.session_submenu;
+        let pct = context_percent.min(100);
+        let pct_label = SharedString::from(format!("{pct}% full"));
+        let bar_ratio = f32::from(pct) / 100.0;
+        let hover_bg = p.hover;
+
+        let compact_meter = self
+            .cta_wrap(
+                "session-act-compact",
+                6.0,
+                p.text.opacity(0.06),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .pt(px(6.0))
+                    .px(px(8.0))
+                    .pb(px(8.0))
+                    .rounded(px(6.0))
+                    .bg(p.hover)
+                    .text_size(px(13.0))
+                    .text_color(p.text)
+                    .child(
+                        div()
+                            .h(px(16.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(turnout_icon(IconName::Layers, 13.0, p.text))
+                            .child(div().flex_1().child("Compact the chat"))
+                            .child(div().text_size(px(12.0)).text_color(p.text2).child(pct_label)),
+                    )
+                    .child(
+                        div()
+                            .ml(px(24.0))
+                            .h(px(3.0))
+                            .rounded(px(2.0))
+                            .bg(p.line_strong)
+                            .child(div().h(px(3.0)).w(gpui::relative(bar_ratio)).rounded(px(2.0)).bg(p.text2)),
+                    )
+                    .child(
+                        div()
+                            .ml(px(24.0))
+                            .text_size(px(12.0))
+                            .line_height(px(16.0))
+                            .text_color(p.muted)
+                            .child("Sums up the chat so far and carries on in a fresh one with more room"),
+                    ),
+                cx,
+            )
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if *over {
+                    if let Some(l) = &mut this.live {
+                        if l.session_submenu.take().is_some() {
+                            cx.notify();
+                        }
+                    }
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(l) = &mut this.live {
+                        l.popup = None;
+                        l.session_submenu = None;
+                        let _ = Self::execute_slash(l, "/compact", cx);
+                        cx.notify();
+                    }
+                }),
+            )
+            .into_any_element();
+
+        let reasoning_switch = self
+            .cta_wrap(
+                "session-act-reasoning",
+                6.0,
+                p.text.opacity(0.08),
+                div()
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .rounded(px(6.0))
+                    .hover(move |s| s.bg(hover_bg))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .text_size(px(13.0))
+                    .text_color(p.text)
+                    .child(turnout_icon(IconName::Brain, 13.0, p.text2))
+                    .child(div().flex_1().child("Show the model's reasoning"))
+                    .child(switch_pill(show_reasoning, false, p)),
+                cx,
+            )
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if *over {
+                    if let Some(l) = &mut this.live {
+                        if l.session_submenu.take().is_some() {
+                            cx.notify();
+                        }
+                    }
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(l) = &mut this.live {
+                        l.show_reasoning = !l.show_reasoning;
+                    }
+                    this.persist_prefs();
+                    cx.notify();
+                }),
+            )
+            .into_any_element();
+
+        let check_changes = self
+            .cta_wrap(
+                "session-act-verify",
+                6.0,
+                p.text.opacity(0.08),
+                div()
+                    .py(px(6.0))
+                    .px(px(8.0))
+                    .rounded(px(6.0))
+                    .bg(if active_sub == Some(SessionSubmenu::Verify) {
+                        p.hover
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .hover(move |s| s.bg(hover_bg))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(turnout_icon(IconName::Plan, 13.0, p.text2))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .child(div().text_size(px(13.0)).text_color(p.text).child("Check each turn's changes"))
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .line_height(px(15.0))
+                                    .text_color(p.muted)
+                                    .child(verify_mode.subtitle()),
+                            ),
+                    )
+                    .child(turnout_icon(IconName::ChevronRight, 13.0, p.muted)),
+                cx,
+            )
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if *over {
+                    if let Some(l) = &mut this.live {
+                        if l.session_submenu != Some(SessionSubmenu::Verify) {
+                            l.session_submenu = Some(SessionSubmenu::Verify);
+                            cx.notify();
+                        }
+                    }
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(l) = &mut this.live {
+                        l.session_submenu = if l.session_submenu == Some(SessionSubmenu::Verify) {
+                            None
+                        } else {
+                            Some(SessionSubmenu::Verify)
+                        };
+                        cx.notify();
+                    }
+                }),
+            )
+            .into_any_element();
+
         let items: Vec<AnyElement> = vec![
             self.cta_wrap(
-                "session-act-new",
+                "session-act-rename",
                 6.0,
                 p.text.opacity(0.08),
                 menu_item(
                     &MenuRowSpec {
-                        label: "Start a new session".into(),
-                        icon: Some(IconName::Plus),
-                        shortcut: "⌘N".into(),
+                        label: "Rename".into(),
+                        icon: Some(IconName::Edit),
                         ..MenuRowSpec::default()
                     },
                     p,
@@ -4388,26 +4773,41 @@ impl TurnoutShell {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
                     if let Some(l) = &mut this.live {
                         l.popup = None;
-                        l.staged.clear();
-                        l.handle.new_session();
+                        l.session_submenu = None;
+                        let current = l
+                            .custom_titles
+                            .get(&l.current_session_key())
+                            .cloned()
+                            .or_else(|| l.chat.title.clone())
+                            .unwrap_or_default();
+                        let next_draft = if current.is_empty() {
+                            "/rename ".to_owned()
+                        } else {
+                            format!("/rename {current}")
+                        };
+                        let end = next_draft.len();
+                        l.draft = next_draft;
+                        l.cursor = end;
+                        l.anchor = "/rename ".len();
+                        window.focus(&l.focus, cx);
                         cx.notify();
                     }
                 }),
             )
             .into_any_element(),
             self.cta_wrap(
-                "session-act-diff",
+                "session-act-pin",
                 6.0,
                 p.text.opacity(0.08),
                 menu_item(
                     &MenuRowSpec {
-                        label: "Review workspace changes".into(),
-                        icon: Some(IconName::Changes),
-                        shortcut: "⌘D".into(),
+                        label: if is_pinned { "Unpin from top".into() } else { "Pin to the top".into() },
+                        icon: Some(IconName::Pin),
+                        checked: is_pinned,
                         ..MenuRowSpec::default()
                     },
                     p,
@@ -4418,15 +4818,72 @@ impl TurnoutShell {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
-                    if let Some(l) = &mut this.live {
+                    let msg = if let Some(l) = &mut this.live {
                         l.popup = None;
-                        l.diff = l.handle.read_workspace_diff(&l.chat.workspace);
-                        l.surface = ActiveSurface::Changes;
+                        l.session_submenu = None;
+                        let key = l.current_session_key();
+                        if l.pinned_sessions.remove(&key) {
+                            "Unpinned session"
+                        } else {
+                            l.pinned_sessions.insert(key);
+                            "Pinned to the top"
+                        }
+                    } else {
+                        return;
+                    };
+                    this.show_toast(msg, cx);
+                }),
+            )
+            .into_any_element(),
+            self.cta_wrap(
+                "session-act-tag",
+                6.0,
+                p.text.opacity(0.08),
+                menu_item(
+                    &MenuRowSpec {
+                        label: "Add a tag".into(),
+                        icon: Some(IconName::Tag),
+                        hint: if current_tag.is_empty() {
+                            SharedString::default()
+                        } else {
+                            SharedString::from(format!("#{current_tag}"))
+                        },
+                        active: active_sub == Some(SessionSubmenu::Tag),
+                        ..MenuRowSpec::default()
+                    },
+                    p,
+                ),
+                cx,
+            )
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if *over {
+                    if let Some(l) = &mut this.live {
+                        if l.session_submenu != Some(SessionSubmenu::Tag) {
+                            l.session_submenu = Some(SessionSubmenu::Tag);
+                            cx.notify();
+                        }
+                    }
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(l) = &mut this.live {
+                        l.session_submenu = if l.session_submenu == Some(SessionSubmenu::Tag) {
+                            None
+                        } else {
+                            Some(SessionSubmenu::Tag)
+                        };
                         cx.notify();
                     }
                 }),
             )
             .into_any_element(),
+            menu_divider(p).into_any_element(),
+            compact_meter,
+            reasoning_switch,
+            check_changes,
             menu_divider(p).into_any_element(),
             self.cta_wrap(
                 "session-act-copy",
@@ -4448,20 +4905,21 @@ impl TurnoutShell {
                     cx.stop_propagation();
                     if let Some(l) = &mut this.live {
                         l.popup = None;
+                        l.session_submenu = None;
                         let _ = Self::execute_slash(l, "/copy", cx);
-                        cx.notify();
                     }
+                    this.show_toast("Copied last answer", cx);
                 }),
             )
             .into_any_element(),
             self.cta_wrap(
-                "session-act-folder",
+                "session-act-markdown",
                 6.0,
                 p.text.opacity(0.08),
                 menu_item(
                     &MenuRowSpec {
-                        label: "Switch working folder…".into(),
-                        icon: Some(IconName::Folder),
+                        label: "Save as Markdown".into(),
+                        icon: Some(IconName::Download),
                         ..MenuRowSpec::default()
                     },
                     p,
@@ -4474,13 +4932,398 @@ impl TurnoutShell {
                     cx.stop_propagation();
                     if let Some(l) = &mut this.live {
                         l.popup = None;
+                        l.session_submenu = None;
                     }
-                    this.prompt_switch_folder(cx);
+                    this.prompt_save_markdown(cx);
+                }),
+            )
+            .into_any_element(),
+            self.cta_wrap(
+                "session-act-terminal",
+                6.0,
+                p.text.opacity(0.08),
+                menu_item(
+                    &MenuRowSpec {
+                        label: "Open in the terminal".into(),
+                        icon: Some(IconName::Terminal),
+                        ..MenuRowSpec::default()
+                    },
+                    p,
+                ),
+                cx,
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(l) = &mut this.live {
+                        l.popup = None;
+                        l.session_submenu = None;
+                        open_in_terminal(&l.chat.workspace);
+                        cx.notify();
+                    }
+                }),
+            )
+            .into_any_element(),
+            self.cta_wrap(
+                "session-act-archive",
+                6.0,
+                p.text.opacity(0.08),
+                menu_item(
+                    &MenuRowSpec {
+                        label: "Archive".into(),
+                        icon: Some(IconName::Archive),
+                        ..MenuRowSpec::default()
+                    },
+                    p,
+                ),
+                cx,
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(l) = &mut this.live {
+                        l.popup = None;
+                        l.session_submenu = None;
+                        let key = l.current_session_key();
+                        l.archived_sessions.insert(key);
+                        l.staged.clear();
+                        l.handle.new_session();
+                    }
+                    this.show_toast("Session archived", cx);
                 }),
             )
             .into_any_element(),
         ];
-        menu_box(264.0, items, p).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        menu_box(300.0, items, p).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    }
+
+    fn render_interactive_session_submenu(
+        &self,
+        sub: SessionSubmenu,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some(live) = &self.live else {
+            return menu_box(210.0, Vec::new(), p);
+        };
+        let items: Vec<AnyElement> = match sub {
+            SessionSubmenu::Verify => VerifyMode::ALL
+                .into_iter()
+                .map(|mode| {
+                    let active = live.verify_mode == mode;
+                    let id = SharedString::from(format!("session-verify-{}", mode.as_str()));
+                    self.cta_wrap(
+                        id,
+                        6.0,
+                        p.text.opacity(0.08),
+                        menu_item(
+                            &MenuRowSpec {
+                                label: mode.label().into(),
+                                checked: active,
+                                active,
+                                ..MenuRowSpec::default()
+                            },
+                            p,
+                        ),
+                        cx,
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(l) = &mut this.live {
+                                l.verify_mode = mode;
+                                l.session_submenu = None;
+                            }
+                            this.persist_prefs();
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element()
+                })
+                .collect(),
+            SessionSubmenu::Tag => {
+                let key = live.current_session_key();
+                let current = live.session_tags.get(&key).map(String::as_str);
+                let mut rows: Vec<AnyElement> = ["bug", "feature", "review", "refactor", "docs"]
+                    .into_iter()
+                    .map(|tag| {
+                        let active = current == Some(tag);
+                        let id = SharedString::from(format!("session-tag-{tag}"));
+                        self.cta_wrap(
+                            id,
+                            6.0,
+                            p.text.opacity(0.08),
+                            menu_item(
+                                &MenuRowSpec {
+                                    label: format!("#{tag}").into(),
+                                    checked: active,
+                                    active,
+                                    ..MenuRowSpec::default()
+                                },
+                                p,
+                            ),
+                            cx,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(l) = &mut this.live {
+                                    let k = l.current_session_key();
+                                    l.session_tags.insert(k, tag.to_owned());
+                                    l.popup = None;
+                                    l.session_submenu = None;
+                                }
+                                this.show_toast(format!("Tagged #{tag}"), cx);
+                            }),
+                        )
+                        .into_any_element()
+                    })
+                    .collect();
+                if current.is_some() {
+                    rows.push(menu_divider(p).into_any_element());
+                    rows.push(
+                        self.cta_wrap(
+                            "session-tag-clear",
+                            6.0,
+                            p.text.opacity(0.08),
+                            menu_item(
+                                &MenuRowSpec {
+                                    label: "Remove tag".into(),
+                                    danger: true,
+                                    ..MenuRowSpec::default()
+                                },
+                                p,
+                            ),
+                            cx,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(l) = &mut this.live {
+                                    let k = l.current_session_key();
+                                    l.session_tags.remove(&k);
+                                    l.popup = None;
+                                    l.session_submenu = None;
+                                }
+                                this.show_toast("Tag removed", cx);
+                            }),
+                        )
+                        .into_any_element(),
+                    );
+                }
+                rows
+            }
+        };
+        menu_box(210.0, items, p).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    }
+
+    fn render_rewind_confirm_modal(
+        &self,
+        files: &[String],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let files_list = files.join(", ");
+        let files_to_restore = files.to_vec();
+        div()
+            .absolute()
+            .inset_0()
+            .bg(p.bg.opacity(0.65))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(l) = &mut this.live {
+                        l.pending_rewind = None;
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .w(px(400.0))
+                    .p(px(18.0))
+                    .rounded(px(12.0))
+                    .bg(p.raised)
+                    .border_1()
+                    .border_color(p.line_strong)
+                    .shadow_lg()
+                    .font_family(SANS)
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.text)
+                            .child("Put files back to before this turn?"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .line_height(px(19.0))
+                            .text_color(p.text2)
+                            .child(format!(
+                                "Restores {files_list} to HEAD. Your conversation history stays intact."
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(8.0))
+                            .pt(px(4.0))
+                            .child(
+                                self.cta_wrap(
+                                    "rewind-cancel",
+                                    6.0,
+                                    p.text.opacity(0.08),
+                                    button("Cancel", ButtonVariant::Ghost, None, None, p),
+                                    cx,
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if let Some(l) = &mut this.live {
+                                            l.pending_rewind = None;
+                                            cx.notify();
+                                        }
+                                    }),
+                                ),
+                            )
+                            .child(
+                                self.cta_wrap(
+                                    "rewind-confirm",
+                                    6.0,
+                                    p.text.opacity(0.12),
+                                    button("Put files back", ButtonVariant::Primary, Some(IconName::Rewind), None, p),
+                                    cx,
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        let restored = if let Some(l) = &mut this.live {
+                                            l.pending_rewind = None;
+                                            let ok = restore_files_to_head(&l.chat.workspace, &files_to_restore);
+                                            if ok {
+                                                l.diff = l.handle.read_workspace_diff(&l.chat.workspace);
+                                            }
+                                            ok
+                                        } else {
+                                            false
+                                        };
+                                        let count = files_to_restore.len();
+                                        let msg = if restored {
+                                            format!(
+                                                "Restored {count} {}",
+                                                if count == 1 { "file" } else { "files" }
+                                            )
+                                        } else {
+                                            "Could not restore files".to_owned()
+                                        };
+                                        this.show_toast(msg, cx);
+                                    }),
+                                ),
+                            ),
+                    ),
+            )
+    }
+
+    fn show_toast(&mut self, msg: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let text: SharedString = msg.into();
+        if let Some(l) = &mut self.live {
+            l.toast = Some(text.clone());
+            cx.notify();
+            cx.spawn(async move |weak, cx| {
+                cx.background_executor().timer(Duration::from_millis(2500)).await;
+                let _ = weak.update(cx, |shell, cx| {
+                    if let Some(l) = &mut shell.live {
+                        if l.toast.as_ref() == Some(&text) {
+                            l.toast = None;
+                            cx.notify();
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    fn prompt_save_markdown(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = &self.live else {
+            return;
+        };
+        let key = live.current_session_key();
+        let title = live
+            .custom_titles
+            .get(&key)
+            .cloned()
+            .or_else(|| live.chat.title.clone())
+            .unwrap_or_else(|| live.sidebar.folder.name.clone());
+        let entries: Vec<(bool, String, String)> = live
+            .chat
+            .messages
+            .iter()
+            .filter(|m| matches!(m.role, ChatRole::User | ChatRole::Assistant))
+            .map(|m| {
+                let is_user = m.role == ChatRole::User;
+                let author = m.model.clone().unwrap_or_else(|| "Assistant".into());
+                (is_user, author, m.content.clone())
+            })
+            .collect();
+        let refs: Vec<(bool, &str, &str)> = entries
+            .iter()
+            .map(|(u, a, b)| (*u, a.as_str(), b.as_str()))
+            .collect();
+        let markdown = format_session_markdown(&title, &refs);
+        let dir = PathBuf::from(&live.chat.workspace);
+        let slug: String = title
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_owned();
+        let filename = if slug.is_empty() {
+            "turnout-session.md".to_owned()
+        } else {
+            format!("{slug}.md")
+        };
+        let rx = cx.prompt_for_new_path(&dir, Some(&filename));
+        cx.spawn(async move |weak, cx| {
+            let Ok(Ok(Some(path))) = rx.await else {
+                return;
+            };
+            let write_res = cx
+                .background_spawn(async move {
+                    let res = write_markdown_file(&path, &markdown);
+                    (path, res)
+                })
+                .await;
+            let _ = weak.update(cx, |shell, cx| match write_res {
+                (path, Ok(())) => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "session.md".into());
+                    shell.show_toast(format!("Saved {name}"), cx);
+                }
+                (_, Err(_)) => shell.show_toast("Failed to save Markdown", cx),
+            });
+        })
+        .detach();
     }
 
     fn render_live_changes(&self, width: f32, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -5285,6 +6128,8 @@ impl TurnoutShell {
                 spacing: live.spacing,
                 effort: live.effort,
                 work_for_hours: live.work_for_hours,
+                show_reasoning: live.show_reasoning,
+                verify_mode: live.verify_mode,
                 left_width: live.left_width,
                 right_width: live.right_width,
             });

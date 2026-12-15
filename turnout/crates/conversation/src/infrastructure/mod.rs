@@ -1,6 +1,8 @@
 //! Live `jev-chat-core` transcript adapter and exact design fixtures for Turnout's conversation screens.
 
 use std::path::Path;
+use std::process::Command;
+use std::sync::OnceLock;
 
 use jev_chat_core::ipc::{
     ChatAttachment, ChatAttachmentKind, ChatMessage, ChatMode, ChatPermissionPrompt, ChatPin, ChatQueuedMessage,
@@ -9,9 +11,10 @@ use jev_chat_core::ipc::{
 use jev_usage_core::ipc::ProviderKey;
 use turnout_kit::{ButtonVariant, IconName, ProviderMark, Status};
 
-use crate::domain::markdown::parse_markdown;
+use crate::domain::markdown::{parse_markdown, parse_streaming_markdown};
 use crate::domain::{
-    attach_kind_for_name, format_attachment_size, ActionChipSpec, AttachKind, AttachmentPillSpec,
+    attach_kind_for_name, format_attachment_size, format_clock_12h, format_rewind_tooltip, ActionChipSpec,
+    AttachKind, AttachmentPillSpec,
     AttachmentPreviewModel, AttemptRowSpec, ButtonSpec, CenterColumnModel, ChoiceSpec, CommandMenuEntry,
     CommandMenuModel, ComposerAttachment, ComposerSpec, ComposerTop, ConversationItem, DetailRowSpec,
     DetailSectionSpec, FailCardSpec, FileChipSpec, InlineSpan, LogBlockSpec, LogLineSpec, LogStatus, MediaKind,
@@ -706,6 +709,35 @@ pub fn overflow_row_pills(scrolled: bool) -> Vec<AttachmentPillSpec> {
     }
 }
 
+fn local_utc_offset_secs() -> i64 {
+    static OFFSET: OnceLock<i64> = OnceLock::new();
+    *OFFSET.get_or_init(|| {
+        let Ok(out) = Command::new("date").arg("+%z").output() else {
+            return 0;
+        };
+        if !out.status.success() {
+            return 0;
+        }
+        let raw = String::from_utf8_lossy(&out.stdout);
+        let s = raw.trim();
+        if s.len() < 5 {
+            return 0;
+        }
+        let sign = match s.as_bytes()[0] {
+            b'+' => 1_i64,
+            b'-' => -1_i64,
+            _ => return 0,
+        };
+        let Ok(hours) = s[1..3].parse::<i64>() else {
+            return 0;
+        };
+        let Ok(mins) = s[3..5].parse::<i64>() else {
+            return 0;
+        };
+        sign * (hours * 3_600 + mins * 60)
+    })
+}
+
 /// Maps a live `jev-chat-core` transcript (`messages`), composer mode, busy flag, pending approval
 /// and queued messages into Turnout's `CenterColumnModel`.
 pub fn center_from_live_chat(
@@ -718,9 +750,14 @@ pub fn center_from_live_chat(
     queued: &[ChatQueuedMessage],
 ) -> CenterColumnModel {
     let mut items = Vec::with_capacity(messages.len() + 2);
+    let started = messages
+        .iter()
+        .find_map(|m| m.at_ms)
+        .map(|ms| format!("Started {}", format_clock_12h(ms / 1_000, local_utc_offset_secs())))
+        .unwrap_or_default();
     items.push(ConversationItem::Heading {
         title: if title.is_empty() { "New session".into() } else { title.into() },
-        started: String::new(),
+        started,
         menu_open: Some(false),
     });
     for msg in messages {
@@ -822,6 +859,38 @@ pub fn center_from_live_chat(
                         .collect();
                     blocks.push(TurnBlock::Files(chips));
                 }
+                let turn_time = msg
+                    .at_ms
+                    .map(|ms| ms.saturating_add(msg.took_ms.unwrap_or(0)))
+                    .map(|ms| format_clock_12h(ms / 1_000, local_utc_offset_secs()))
+                    .unwrap_or_default();
+                let mut action_chips = Vec::new();
+                if !msg.content.trim().is_empty() {
+                    action_chips.push(ActionChipSpec {
+                        label: "Copy".into(),
+                        icon: IconName::Copy,
+                        active: false,
+                    });
+                }
+                if !msg.changed_files.is_empty() {
+                    action_chips.push(ActionChipSpec {
+                        label: "Put files back to before this turn".into(),
+                        icon: IconName::Rewind,
+                        active: false,
+                    });
+                }
+                if !action_chips.is_empty() || !turn_time.is_empty() {
+                    blocks.push(TurnBlock::TurnActions(TurnActionsSpec {
+                        chips: action_chips,
+                        time: turn_time,
+                        tip: if msg.changed_files.is_empty() {
+                            String::new()
+                        } else {
+                            format_rewind_tooltip(&msg.changed_files)
+                        },
+                        tip_left: 68.0,
+                    }));
+                }
                 items.push(ConversationItem::Turn(blocks));
             }
         }
@@ -909,6 +978,30 @@ pub fn center_from_session_state(
     session_menu_open: bool,
     steps_open: bool,
     elapsed_secs: Option<u64>,
+) -> CenterColumnModel {
+    center_from_session_state_revealed(
+        state,
+        fallback_title,
+        draft_text,
+        staged,
+        session_menu_open,
+        steps_open,
+        elapsed_secs,
+        None,
+    )
+}
+
+/// [`center_from_session_state`] with an optional UTF-8 byte cap for smooth streaming text reveal.
+#[allow(clippy::too_many_arguments)]
+pub fn center_from_session_state_revealed(
+    state: &ChatSessionState,
+    fallback_title: &str,
+    draft_text: &str,
+    staged: &[ChatAttachment],
+    session_menu_open: bool,
+    steps_open: bool,
+    elapsed_secs: Option<u64>,
+    streaming_reveal_bytes: Option<usize>,
 ) -> CenterColumnModel {
     let title = state
         .title
@@ -1057,8 +1150,18 @@ pub fn center_from_session_state(
             }));
         }
         if !state.streaming_text.is_empty() {
+            let shown_text = match streaming_reveal_bytes {
+                Some(limit) if limit < state.streaming_text.len() => {
+                    let mut end = limit;
+                    while end > 0 && !state.streaming_text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    &state.streaming_text[..end]
+                }
+                _ => state.streaming_text.as_str(),
+            };
             live_blocks.push(TurnBlock::Markdown {
-                blocks: parse_markdown(&state.streaming_text),
+                blocks: parse_streaming_markdown(shown_text),
                 streaming: true,
             });
         } else if !state.streaming_thinking.is_empty() {

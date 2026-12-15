@@ -14,7 +14,7 @@ use crate::domain::{
     StepListEntry, StepState, SwitchDetailsSpec, TurnActionsSpec, TurnBlock, TurnHeaderKind,
 };
 use crate::interface::composer::{render_attachment_pill, render_media_tile, render_more_chip};
-use crate::interface::markdown::{render_markdown_blocks, render_markdown_blocks_sized};
+use crate::interface::markdown::{render_markdown_blocks, render_markdown_blocks_keyed};
 
 /// Renders the scrolling/flex conversation area (`Conversation`: `flex_1`, `gap(20)`, `padding: 32 24 16`).
 pub fn render_conversation(items: &[ConversationItem], p: &Palette) -> Div {
@@ -32,6 +32,27 @@ pub fn render_conversation(items: &[ConversationItem], p: &Palette) -> Div {
         col = col.child(render_conversation_item(item, p));
     }
     col
+}
+
+fn arrive_row<E: gpui::Styled + IntoElement + 'static>(id: SharedString, rise: f32, el: E) -> AnyElement {
+    el.with_animation(id, enter_animation(), move |el, t| {
+        el.opacity(t).relative().top(px(rise * (1.0 - t)))
+    })
+    .into_any_element()
+}
+
+/// Callbacks for interactive live conversation turns.
+pub struct TurnActionHandlers<F, C, O, R, H> {
+    /// Toggles a `StepBar` open/closed by index.
+    pub on_toggle_step: F,
+    /// Copies text to the clipboard under a feedback key.
+    pub on_copy: C,
+    /// Opens a clicked file diff chip in the changes view.
+    pub on_open_file: O,
+    /// Requests putting changed files back to before a turn (`turn_idx`, `files`).
+    pub on_rewind: R,
+    /// Tracks hover state over a turn's rewind button (`Some(turn_idx)` or `None`).
+    pub on_hover_rewind: H,
 }
 
 /// Renders an unbounded live conversation flow (for use inside an `overflow_y_scroll` viewport) with
@@ -52,6 +73,51 @@ where
     C: Fn(SharedString, String, &mut Window, &mut App) + Clone + 'static,
     O: Fn(String, &mut Window, &mut App) + Clone + 'static,
 {
+    render_conversation_interactive_for_chat(
+        0,
+        items,
+        step_overrides,
+        body_px,
+        copied_key,
+        None,
+        TurnActionHandlers {
+            on_toggle_step,
+            on_copy,
+            on_open_file,
+            on_rewind: |_: usize, _: Vec<String>, _: &mut Window, _: &mut App| {},
+            on_hover_rewind: |_: Option<usize>, _: &mut Window, _: &mut App| {},
+        },
+        p,
+    )
+}
+
+/// [`render_conversation_interactive`] with per-part entrance animations scoped to `chat_id`,
+/// per-turn rewind action chips, hover tooltips, and timestamps.
+#[allow(clippy::too_many_arguments)]
+pub fn render_conversation_interactive_for_chat<F, C, O, R, H>(
+    chat_id: u32,
+    items: &[ConversationItem],
+    step_overrides: &HashMap<usize, bool>,
+    body_px: f32,
+    copied_key: Option<&str>,
+    hovered_rewind: Option<usize>,
+    handlers: TurnActionHandlers<F, C, O, R, H>,
+    p: &Palette,
+) -> Div
+where
+    F: Fn(usize, bool, &mut Window, &mut App) + Clone + 'static,
+    C: Fn(SharedString, String, &mut Window, &mut App) + Clone + 'static,
+    O: Fn(String, &mut Window, &mut App) + Clone + 'static,
+    R: Fn(usize, Vec<String>, &mut Window, &mut App) + Clone + 'static,
+    H: Fn(Option<usize>, &mut Window, &mut App) + Clone + 'static,
+{
+    let TurnActionHandlers {
+        on_toggle_step,
+        on_copy,
+        on_open_file,
+        on_rewind,
+        on_hover_rewind,
+    } = handlers;
     let mut col = div()
         .w_full()
         .min_w_0()
@@ -64,13 +130,18 @@ where
     let mut step_bar_idx = 0_usize;
     let mut turn_idx = 0_usize;
     let mut user_idx = 0_usize;
+    let mut route_idx = 0_usize;
+    let mut term_idx = 0_usize;
     for item in items {
         match item {
             ConversationItem::Turn(blocks) => {
                 let mut turn = div().w_full().min_w_0().flex().flex_col().gap(px(12.0));
                 let mut is_streaming = false;
                 let mut plain_parts: Vec<String> = Vec::new();
-                for block in blocks {
+                let mut turn_files: Vec<String> = Vec::new();
+                let mut turn_actions: Option<&TurnActionsSpec> = None;
+                let turn_key = format!("c{chat_id}-turn-{turn_idx}");
+                for (block_idx, block) in blocks.iter().enumerate() {
                     match block {
                         TurnBlock::StepBar(bar) => {
                             let idx = step_bar_idx;
@@ -78,16 +149,22 @@ where
                             let mut toggled = bar.clone();
                             toggled.open = step_overrides.get(&idx).copied().unwrap_or(bar.open);
                             let cb = on_toggle_step.clone();
-                            turn = turn.child(render_step_bar_interactive(&toggled, idx, Some(cb), p));
+                            let sb_el = render_step_bar_interactive_keyed(chat_id, &toggled, idx, Some(cb), p);
+                            turn = turn.child(arrive_row(
+                                SharedString::from(format!("{turn_key}-sb-{idx}")),
+                                4.0,
+                                div().w_full().min_w_0().child(sb_el),
+                            ));
                         }
                         TurnBlock::Markdown { blocks: md, streaming } => {
                             is_streaming |= *streaming;
                             plain_parts.push(markdown_plain_text(md));
-                            turn = turn.child(render_markdown_blocks_sized(
+                            turn = turn.child(render_markdown_blocks_keyed(
                                 md,
                                 *streaming,
                                 body_px,
                                 copied_key,
+                                Some(&turn_key),
                                 on_copy.clone(),
                                 p,
                             ));
@@ -101,16 +178,25 @@ where
                                 })
                                 .collect();
                             plain_parts.push(joined);
-                            turn = turn.child(render_turn_block(block, p));
+                            turn = turn.child(arrive_row(
+                                SharedString::from(format!("{turn_key}-prose-{block_idx}")),
+                                4.0,
+                                div().w_full().min_w_0().child(render_turn_block(block, p)),
+                            ));
                         }
                         TurnBlock::Thinking(text) => {
                             is_streaming = true;
-                            turn = turn.child(render_thinking_line(text, body_px, p));
+                            turn = turn.child(arrive_row(
+                                SharedString::from(format!("{turn_key}-think")),
+                                3.0,
+                                div().w_full().min_w_0().child(render_thinking_line(text, body_px, p)),
+                            ));
                         }
                         TurnBlock::Files(files) => {
                             let hover_bg = p.hover;
                             let mut row = div().flex().flex_wrap().gap(px(8.0));
                             for (file_idx, f) in files.iter().enumerate() {
+                                turn_files.push(f.path.clone());
                                 let chip_id = SharedString::from(format!("turn-file-{turn_idx}-{file_idx}"));
                                 let path_for_cb = f.path.clone();
                                 let cb = on_open_file.clone();
@@ -125,67 +211,167 @@ where
                                         }),
                                 );
                             }
-                            turn = turn.child(row);
+                            turn = turn.child(arrive_row(
+                                SharedString::from(format!("{turn_key}-files")),
+                                3.0,
+                                row,
+                            ));
                         }
-                        _ => turn = turn.child(render_turn_block(block, p)),
+                        TurnBlock::TurnActions(actions) => {
+                            turn_actions = Some(actions);
+                        }
+                        _ => {
+                            turn = turn.child(arrive_row(
+                                SharedString::from(format!("{turn_key}-blk-{block_idx}")),
+                                3.0,
+                                div().w_full().min_w_0().child(render_turn_block(block, p)),
+                            ));
+                        }
                     }
                 }
                 let copy_text = plain_parts.join("\n\n");
-                if !is_streaming && !copy_text.trim().is_empty() {
-                    let hover_bg = p.text.opacity(0.08);
-                    let id = SharedString::from(format!("turn-copy-{turn_idx}"));
-                    let is_copied = copied_key == Some(id.as_ref());
-                    let cb = on_copy.clone();
-                    let key_for_cb = id.clone();
-                    turn = turn.child(
-                        div().flex().items_center().gap(px(6.0)).pt(px(2.0)).child(
+                let has_copy = !copy_text.trim().is_empty();
+                let has_rewind = !turn_files.is_empty();
+                let turn_time = turn_actions.map(|a| a.time.as_str()).unwrap_or("");
+                let rewind_tip = turn_actions.map(|a| a.tip.as_str()).unwrap_or("");
+                if !is_streaming && (has_copy || has_rewind || !turn_time.is_empty()) {
+                    let mut action_row = div()
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.0))
+                        .ml(px(-8.0));
+                    if has_copy {
+                        let hover_bg = p.raised;
+                        let id = SharedString::from(format!("turn-copy-{turn_idx}"));
+                        let is_copied = copied_key == Some(id.as_ref());
+                        let cb = on_copy.clone();
+                        let key_for_cb = id.clone();
+                        action_row = action_row.child(
                             div()
                                 .id(id)
-                                .px(px(7.0))
-                                .py(px(3.0))
+                                .h(px(24.0))
+                                .px(px(8.0))
                                 .rounded(px(6.0))
                                 .hover(move |s| s.bg(hover_bg))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
-                                .gap(px(5.0))
-                                .text_size(px(11.5))
-                                .text_color(if is_copied { p.text } else { p.muted })
+                                .gap(px(6.0))
+                                .text_size(px(12.0))
+                                .text_color(if is_copied { p.text } else { p.text2 })
+                                .flex_none()
                                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                                     cx.stop_propagation();
                                     cb(key_for_cb.clone(), copy_text.clone(), window, cx);
                                 })
                                 .child(turnout_icon(
                                     if is_copied { IconName::Done } else { IconName::Copy },
-                                    11.0,
-                                    if is_copied { p.text } else { p.muted },
+                                    12.0,
+                                    if is_copied { p.text } else { p.text2 },
                                 ))
                                 .child(if is_copied { "Copied" } else { "Copy" }),
-                        ),
-                    );
+                        );
+                    }
+                    if has_rewind {
+                        let is_hovered = hovered_rewind == Some(turn_idx);
+                        let fg = if is_hovered { p.text } else { p.text2 };
+                        let hover_bg = p.raised;
+                        let rewind_id = SharedString::from(format!("turn-rewind-{turn_idx}"));
+                        let files_for_cb = turn_files.clone();
+                        let cb_rewind = on_rewind.clone();
+                        let cb_hover = on_hover_rewind.clone();
+                        let this_turn = turn_idx;
+                        action_row = action_row.child(
+                            div()
+                                .id(rewind_id)
+                                .h(px(24.0))
+                                .px(px(8.0))
+                                .rounded(px(6.0))
+                                .bg(if is_hovered { p.raised } else { gpui::transparent_black() })
+                                .hover(move |s| s.bg(hover_bg))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .text_size(px(12.0))
+                                .text_color(fg)
+                                .flex_none()
+                                .on_hover(move |over, window, cx| {
+                                    cb_hover(if *over { Some(this_turn) } else { None }, window, cx);
+                                })
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    cb_rewind(this_turn, files_for_cb.clone(), window, cx);
+                                })
+                                .child(turnout_icon(IconName::Rewind, 12.0, fg))
+                                .child("Put files back to before this turn"),
+                        );
+                    }
+                    if !turn_time.is_empty() {
+                        action_row = action_row.child(
+                            div()
+                                .ml(px(8.0))
+                                .text_size(px(12.0))
+                                .text_color(p.faint)
+                                .child(SharedString::from(turn_time.to_owned())),
+                        );
+                    }
+                    if has_rewind && hovered_rewind == Some(turn_idx) && !rewind_tip.is_empty() {
+                        action_row = action_row.child(
+                            div()
+                                .absolute()
+                                .top(px(32.0))
+                                .left(px(if has_copy { 68.0 } else { 0.0 }))
+                                .w(px(320.0))
+                                .py(px(8.0))
+                                .px(px(10.0))
+                                .rounded(px(8.0))
+                                .bg(p.hover)
+                                .border_1()
+                                .border_color(p.line_strong)
+                                .text_size(px(12.0))
+                                .line_height(px(18.0))
+                                .text_color(p.text2)
+                                .shadow_md()
+                                .child(SharedString::from(rewind_tip.to_owned())),
+                        );
+                    }
+                    turn = turn.child(arrive_row(
+                        SharedString::from(format!("{turn_key}-actions")),
+                        3.0,
+                        action_row,
+                    ));
                 }
-                let anim_id = SharedString::from(format!("stable-turn-{turn_idx}"));
                 turn_idx += 1;
-                col = col.child(
-                    turn.with_animation(anim_id, enter_animation(), |el, t| {
-                        el.opacity(t).relative().top(px(3.0 * (1.0 - t)))
-                    }),
-                );
+                col = col.child(turn);
             }
             ConversationItem::UserMessage(_) | ConversationItem::SentMessage { .. } => {
-                let anim_id = SharedString::from(format!("stable-user-{user_idx}"));
+                let anim_id = SharedString::from(format!("c{chat_id}-user-{user_idx}"));
                 user_idx += 1;
-                col = col.child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(render_conversation_item(item, p))
-                        .with_animation(anim_id, enter_animation(), |el, t| {
-                            el.opacity(t).relative().top(px(3.0 * (1.0 - t)))
-                        }),
-                );
+                col = col.child(arrive_row(
+                    anim_id,
+                    4.0,
+                    div().w_full().min_w_0().flex().flex_col().child(render_conversation_item(item, p)),
+                ));
+            }
+            ConversationItem::RoutingNote { .. } => {
+                let anim_id = SharedString::from(format!("c{chat_id}-route-{route_idx}"));
+                route_idx += 1;
+                col = col.child(arrive_row(
+                    anim_id,
+                    3.0,
+                    div().w_full().min_w_0().child(render_conversation_item(item, p)),
+                ));
+            }
+            ConversationItem::FromTerminal { .. } => {
+                let anim_id = SharedString::from(format!("c{chat_id}-term-{term_idx}"));
+                term_idx += 1;
+                col = col.child(arrive_row(
+                    anim_id,
+                    3.0,
+                    div().w_full().min_w_0().flex().flex_col().child(render_conversation_item(item, p)),
+                ));
             }
             other => col = col.child(render_conversation_item(other, p)),
         }
@@ -204,7 +390,7 @@ fn render_thinking_line(text: &str, body_px: f32, p: &Palette) -> AnyElement {
         .child(SharedString::from(text.to_owned()))
         .with_animation("turn-thinking-breath", pulse_animation(), |el, t| {
             let breath = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
-            el.opacity(0.38 + 0.62 * breath)
+            el.opacity(0.50 + 0.50 * breath)
         })
         .into_any_element()
 }
@@ -734,7 +920,13 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
     card
 }
 
-fn render_step_bar_interactive<F>(bar: &StepBarSpec, idx: usize, on_toggle: Option<F>, p: &Palette) -> AnyElement
+fn render_step_bar_interactive_keyed<F>(
+    chat_id: u32,
+    bar: &StepBarSpec,
+    idx: usize,
+    on_toggle: Option<F>,
+    p: &Palette,
+) -> AnyElement
 where
     F: Fn(usize, bool, &mut Window, &mut App) + 'static,
 {
@@ -848,8 +1040,8 @@ where
             .pt(px(8.0))
             .border_t_1()
             .border_color(p.line);
-        for item in &bar.items {
-            list = list.child(match item {
+        for (row_idx, item) in bar.items.iter().enumerate() {
+            let row_el: AnyElement = match item {
                 StepListEntry::Summary { text, done } => div()
                     .w_full()
                     .min_w_0()
@@ -867,7 +1059,8 @@ where
                             .justify_center()
                             .children(done.then(|| turnout_icon(IconName::Done, 12.0, p.muted))),
                     )
-                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text.clone()))),
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text.clone())))
+                    .into_any_element(),
                 StepListEntry::Row { n, label, state, time } => {
                     let ink = match state {
                         StepState::Done => p.text2,
@@ -884,7 +1077,9 @@ where
                             .border_1()
                             .border_color(p.faint)
                             .into_any_element(),
-                        StepState::Current => status_dot(Status::Working, p).into_any_element(),
+                        StepState::Current => {
+                            pulsing_status_dot(format!("c{chat_id}-sb-{idx}-dot-{n}"), Status::Working, p)
+                        }
                         StepState::Failed => status_dot(Status::Failed, p).into_any_element(),
                         StepState::Needs => status_dot(Status::Needs, p).into_any_element(),
                     };
@@ -904,9 +1099,10 @@ where
                     if !time.is_empty() {
                         r = r.child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(p.muted).child(SharedString::from(time.clone())));
                     }
-                    r
+                    arrive_row(SharedString::from(format!("c{chat_id}-sb-{idx}-row-{n}-{row_idx}")), 3.0, r)
                 }
-            });
+            };
+            list = list.child(row_el);
         }
         card = card.child(list);
     }

@@ -19,6 +19,7 @@ use jev_usage_io::localtime::SystemLocalTime;
 use jev_usage_io::notifier::{DesktopNotifier, NotifyRustSink};
 use tokio::sync::broadcast;
 use turnout_conversation::application::ConversationSource;
+use turnout_conversation::domain::VerifyMode;
 use turnout_conversation::infrastructure::center_from_live_chat;
 use turnout_conversation::CenterColumnModel;
 use turnout_details::application::DetailsSource;
@@ -778,6 +779,10 @@ pub struct TurnoutPrefs {
     pub effort: &'static str,
     /// Codex long-running toggle.
     pub work_for_hours: bool,
+    /// Whether assistant reasoning/thinking blocks are shown.
+    pub show_reasoning: bool,
+    /// Post-turn automatic verification policy (`Auto`, `Always`, `Off`).
+    pub verify_mode: VerifyMode,
     /// Saved width of the left `Sessions` rail.
     pub left_width: f32,
     /// Saved width of the right `Details` / `Files` rail.
@@ -792,6 +797,8 @@ impl Default for TurnoutPrefs {
             spacing: turnout_kit::Spacing::Comfortable,
             effort: "High",
             work_for_hours: false,
+            show_reasoning: false,
+            verify_mode: VerifyMode::Auto,
             left_width: 256.0,
             right_width: 296.0,
         }
@@ -851,6 +858,8 @@ pub fn load_prefs() -> TurnoutPrefs {
                 };
             }
             "work_for_hours" => prefs.work_for_hours = v.trim() == "true",
+            "show_reasoning" => prefs.show_reasoning = v.trim() == "true",
+            "verify_mode" => prefs.verify_mode = VerifyMode::parse(v.trim()),
             "left_width" => {
                 if let Ok(w) = v.trim().parse::<f32>() {
                     prefs.left_width = w.clamp(180.0, 440.0);
@@ -885,10 +894,12 @@ pub fn save_prefs(prefs: &TurnoutPrefs) {
         turnout_kit::Spacing::Comfortable => "Comfortable",
     };
     let body = format!(
-        "theme={theme_str}\ntext_size={}\nspacing={spacing_str}\neffort={}\nwork_for_hours={}\nleft_width={:.1}\nright_width={:.1}\n",
+        "theme={theme_str}\ntext_size={}\nspacing={spacing_str}\neffort={}\nwork_for_hours={}\nshow_reasoning={}\nverify_mode={}\nleft_width={:.1}\nright_width={:.1}\n",
         prefs.text_size.name(),
         prefs.effort,
         prefs.work_for_hours,
+        prefs.show_reasoning,
+        prefs.verify_mode.as_str(),
         prefs.left_width,
         prefs.right_width,
     );
@@ -896,4 +907,38 @@ pub fn save_prefs(prefs: &TurnoutPrefs) {
     if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
+}
+
+/// Opens `workspace` in the user's system terminal application.
+pub fn open_in_terminal(workspace: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").args(["-a", "Terminal", workspace]).spawn();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let term = std::env::var("TERMINAL").unwrap_or_else(|_| "x-terminal-emulator".into());
+        let _ = Command::new(term).current_dir(workspace).spawn();
+    }
+}
+
+/// Restores `files` in `workspace` back to `HEAD` using `git checkout`.
+pub fn restore_files_to_head(workspace: &str, files: &[String]) -> bool {
+    if files.is_empty() {
+        return false;
+    }
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(workspace).args(["checkout", "HEAD", "--"]);
+    for f in files {
+        cmd.arg(f);
+    }
+    cmd.output().is_ok_and(|o| o.status.success())
+}
+
+/// Writes exported session Markdown to `path`.
+pub fn write_markdown_file(path: &Path, markdown: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, markdown)
 }

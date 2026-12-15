@@ -227,6 +227,32 @@ pub fn render_session_actions_menu(p: &Palette) -> Div {
         .child(div().flex_1().child("Show the model's reasoning"))
         .child(switch_pill(false, false, p))
         .into_any_element();
+    let check_changes = div()
+        .py(px(6.0))
+        .px(px(8.0))
+        .rounded(px(6.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(turnout_icon(IconName::Plan, 13.0, p.text2))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .child(div().text_size(px(13.0)).text_color(p.text).child("Check each turn's changes"))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .line_height(px(15.0))
+                        .text_color(p.muted)
+                        .child("Auto: runs cargo check after edits"),
+                ),
+        )
+        .child(turnout_icon(IconName::ChevronRight, 13.0, p.muted))
+        .into_any_element();
     let items: Vec<AnyElement> = vec![
         row(IconName::Edit, "Rename"),
         row(IconName::Pin, "Pin to the top"),
@@ -234,17 +260,7 @@ pub fn render_session_actions_menu(p: &Palette) -> Div {
         menu_divider(p).into_any_element(),
         compact_meter,
         reasoning_switch,
-        menu_item(
-            &MenuRowSpec {
-                label: "Check each turn's changes".into(),
-                icon: Some(IconName::Plan),
-                hint: "Auto".into(),
-                submenu: true,
-                ..MenuRowSpec::default()
-            },
-            p,
-        )
-        .into_any_element(),
+        check_changes,
         menu_divider(p).into_any_element(),
         row(IconName::Copy, "Copy the last answer"),
         row(IconName::Download, "Save as Markdown"),

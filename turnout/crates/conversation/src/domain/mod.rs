@@ -949,6 +949,126 @@ pub fn attach_kind_for_name(name: &str, is_image: bool, is_pasted: bool, is_fold
     }
 }
 
+/// Automatic per-turn verification policy shown under `Check each turn's changes`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VerifyMode {
+    /// Runs `cargo check` / project check automatically after edits.
+    #[default]
+    Auto,
+    /// Runs project checks after every turn.
+    Always,
+    /// Disables automatic post-turn checks.
+    Off,
+}
+
+impl VerifyMode {
+    /// All modes in menu display order.
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Always, Self::Off];
+
+    /// Short label shown in the submenu.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Always => "Always",
+            Self::Off => "Off",
+        }
+    }
+
+    /// Two-line subtitle shown under `Check each turn's changes`.
+    #[must_use]
+    pub const fn subtitle(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto: runs cargo check after edits",
+            Self::Always => "Always: runs check after every turn",
+            Self::Off => "Off: no automatic checks",
+        }
+    }
+
+    /// Stable string key for persistence.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Always => "always",
+            Self::Off => "off",
+        }
+    }
+
+    /// Parses a persisted string key back into [`VerifyMode`].
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "always" => Self::Always,
+            "off" => Self::Off,
+            _ => Self::Auto,
+        }
+    }
+}
+
+/// Formats the hover tooltip for `Put files back to before this turn`.
+#[must_use]
+pub fn format_rewind_tooltip(files: &[String]) -> String {
+    match files {
+        [] => "Puts changed files back to how they were before this turn. The chat stays. Turnout asks before it does it.".into(),
+        [only] => format!(
+            "Puts {only} back to how it was before this turn. The chat stays. Turnout asks before it does it."
+        ),
+        [first, second] => format!(
+            "Puts {first} and {second} back to how they were before this turn. The chat stays. Turnout asks before it does it."
+        ),
+        [first, second, rest @ ..] => {
+            let n = rest.len();
+            let noun = if n == 1 { "file" } else { "files" };
+            format!(
+                "Puts {first}, {second} and {n} more {noun} back to how they were before this turn. The chat stays. Turnout asks before it does it."
+            )
+        }
+    }
+}
+
+/// Formats a Unix timestamp in seconds plus a local UTC offset in seconds as `H:MM AM/PM`.
+#[must_use]
+pub fn format_clock_12h(unix_secs: u64, utc_offset_secs: i64) -> String {
+    let shifted = (unix_secs as i64).saturating_add(utc_offset_secs);
+    let secs_in_day = shifted.rem_euclid(86_400) as u64;
+    let hour24 = (secs_in_day / 3_600) as u32;
+    let minute = ((secs_in_day % 3_600) / 60) as u32;
+    let (hour12, suffix) = match hour24 {
+        0 => (12, "AM"),
+        1..=11 => (hour24, "AM"),
+        12 => (12, "PM"),
+        _ => (hour24 - 12, "PM"),
+    };
+    format!("{hour12}:{minute:02} {suffix}")
+}
+
+/// Formats a chat transcript as a clean Markdown document for `Save as Markdown`.
+#[must_use]
+pub fn format_session_markdown(title: &str, entries: &[(bool, &str, &str)]) -> String {
+    let heading = if title.trim().is_empty() { "Turnout session" } else { title.trim() };
+    let mut out = format!("# {heading}\n");
+    for (is_user, author, body) in entries {
+        if body.trim().is_empty() {
+            continue;
+        }
+        out.push('\n');
+        let label = if *is_user {
+            "You"
+        } else if author.trim().is_empty() {
+            "Assistant"
+        } else {
+            author.trim()
+        };
+        out.push_str("## ");
+        out.push_str(label);
+        out.push_str("\n\n");
+        out.push_str(body.trim());
+        out.push('\n');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1019,5 +1139,49 @@ mod tests {
         assert_eq!(format_attachment_size(840), "840 B");
         assert_eq!(format_attachment_size(18_400), "18 KB");
         assert_eq!(format_attachment_size(1_200_000), "1.2 MB");
+    }
+
+    #[test]
+    fn verify_mode_roundtrips_and_formats_subtitles() {
+        for mode in VerifyMode::ALL {
+            assert_eq!(VerifyMode::parse(mode.as_str()), mode);
+            assert!(mode.subtitle().starts_with(mode.label()));
+        }
+        assert_eq!(VerifyMode::parse("unknown"), VerifyMode::Auto);
+    }
+
+    #[test]
+    fn rewind_tooltip_matches_design_copy_for_file_counts() {
+        assert_eq!(
+            format_rewind_tooltip(&["src/parser.rs".into(), "tests/empty.rs".into()]),
+            "Puts src/parser.rs and tests/empty.rs back to how they were before this turn. The chat stays. Turnout asks before it does it."
+        );
+        assert_eq!(
+            format_rewind_tooltip(&["src/parser.rs".into()]),
+            "Puts src/parser.rs back to how it was before this turn. The chat stays. Turnout asks before it does it."
+        );
+        assert_eq!(
+            format_rewind_tooltip(&["a.rs".into(), "b.rs".into(), "c.rs".into(), "d.rs".into()]),
+            "Puts a.rs, b.rs and 2 more files back to how they were before this turn. The chat stays. Turnout asks before it does it."
+        );
+    }
+
+    #[test]
+    fn clock_12h_formats_am_pm_and_midnight() {
+        assert_eq!(format_clock_12h(0, 0), "12:00 AM");
+        assert_eq!(format_clock_12h(12 * 3600 + 5 * 60, 0), "12:05 PM");
+        assert_eq!(format_clock_12h(16 * 3600 + 33 * 60, 0), "4:33 PM");
+        assert_eq!(format_clock_12h(16 * 3600 + 33 * 60, 3600), "5:33 PM");
+    }
+
+    #[test]
+    fn session_markdown_formats_heading_and_turns() {
+        let md = format_session_markdown(
+            "Empty input error",
+            &[(true, "You", "Fix empty input"), (false, "Codex", "Done.")],
+        );
+        assert!(md.starts_with("# Empty input error\n"));
+        assert!(md.contains("## You\n\nFix empty input\n"));
+        assert!(md.contains("## Codex\n\nDone.\n"));
     }
 }

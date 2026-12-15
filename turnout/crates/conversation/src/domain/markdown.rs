@@ -55,6 +55,110 @@ pub enum MarkdownBlock {
     Rule,
 }
 
+/// Parses `source` Markdown into ordered [`MarkdownBlock`]s, stabilizing incomplete
+/// trailing inline syntax (links, bold, italic, inline code) while streaming so raw
+/// delimiters and URLs do not flash and reflow.
+pub fn parse_streaming_markdown(source: &str) -> Vec<MarkdownBlock> {
+    let stabilized = stabilize_streaming_markdown(source);
+    parse_markdown(&stabilized)
+}
+
+/// Closes incomplete trailing inline Markdown constructs outside fenced code blocks.
+pub fn stabilize_streaming_markdown(source: &str) -> String {
+    if source.is_empty() {
+        return String::new();
+    }
+    let mut in_fence = false;
+    let mut last_line_start = 0;
+    let mut offset = 0;
+    for segment in source.split_inclusive('\n') {
+        let line = segment.trim_end_matches(['\r', '\n']);
+        if line.trim().starts_with("```") {
+            in_fence = !in_fence;
+        }
+        last_line_start = offset;
+        offset += segment.len();
+    }
+    if in_fence {
+        return source.to_owned();
+    }
+    let tail = &source[last_line_start..];
+    let mut out = source.to_owned();
+    let suffix = trailing_inline_closures(tail);
+    out.push_str(&suffix);
+    out
+}
+
+fn trailing_inline_closures(tail: &str) -> String {
+    let mut suffix = String::new();
+    let mut in_code = false;
+    let mut bold_open = false;
+    let mut italic_open = false;
+    let bytes = tail.as_bytes();
+    let mut i = 0;
+
+    while i < bytes.len() {
+        let rest = &tail[i..];
+        if rest.starts_with('`') {
+            in_code = !in_code;
+            i += 1;
+            continue;
+        }
+        if !in_code {
+            if rest.starts_with("**") {
+                bold_open = !bold_open;
+                i += 2;
+                continue;
+            }
+            if rest.starts_with('*') {
+                let prev_ok = i == 0 || bytes[i - 1].is_ascii_whitespace();
+                let next_ok = bytes.get(i + 1).is_some_and(|b| !b.is_ascii_whitespace());
+                if italic_open {
+                    if !bytes[i - 1].is_ascii_whitespace() {
+                        italic_open = false;
+                    }
+                } else if prev_ok && next_ok {
+                    italic_open = true;
+                }
+                i += 1;
+                continue;
+            }
+        }
+        i += rest.chars().next().map_or(1, char::len_utf8);
+    }
+
+    if !in_code {
+        if let Some(open_bracket) = tail.rfind('[') {
+            let after_bracket = &tail[open_bracket + 1..];
+            if let Some(mid) = after_bracket.find("](") {
+                let label = &after_bracket[..mid];
+                let url_part = &after_bracket[mid + 2..];
+                if !label.is_empty()
+                    && !label.contains('\n')
+                    && !url_part.contains(')')
+                    && !url_part.contains(' ')
+                    && !url_part.contains('\n')
+                {
+                    if url_part.is_empty() {
+                        suffix.push('#');
+                    }
+                    suffix.push(')');
+                }
+            }
+        }
+        if italic_open {
+            suffix.push('*');
+        }
+        if bold_open {
+            suffix.push_str("**");
+        }
+    } else {
+        suffix.push('`');
+    }
+
+    suffix
+}
+
 /// Parses `source` Markdown into ordered [`MarkdownBlock`]s.
 pub fn parse_markdown(source: &str) -> Vec<MarkdownBlock> {
     let mut blocks = Vec::new();
@@ -310,5 +414,40 @@ mod tests {
         assert!(matches!(&blocks[2], MarkdownBlock::ListItem { marker: None, .. }));
         assert!(matches!(&blocks[3], MarkdownBlock::ListItem { marker: None, .. }));
         assert!(matches!(&blocks[4], MarkdownBlock::CodeBlock { lang, code } if lang == "rust" && code == "fn main() {}"));
+    }
+
+    #[test]
+    fn stabilizes_incomplete_streaming_links_bold_italic_and_code() {
+        let partial_link = parse_streaming_markdown("Check [turns.rs](file:///Users/jitera/turns.rs");
+        assert_eq!(partial_link.len(), 1);
+        assert!(matches!(
+            &partial_link[0],
+            MarkdownBlock::Paragraph(spans)
+                if spans.iter().any(|s| s.text == "turns.rs" && s.link.is_some())
+        ));
+
+        let empty_url_link = parse_streaming_markdown("See [notes.md](");
+        assert!(matches!(
+            &empty_url_link[0],
+            MarkdownBlock::Paragraph(spans)
+                if spans.iter().any(|s| s.text == "notes.md" && s.link.is_some())
+        ));
+
+        let partial_bold = parse_streaming_markdown("This is **important");
+        assert!(matches!(
+            &partial_bold[0],
+            MarkdownBlock::Paragraph(spans)
+                if spans.iter().any(|s| s.bold && s.text == "important")
+        ));
+
+        let partial_code = parse_streaming_markdown("Run `cargo test");
+        assert!(matches!(
+            &partial_code[0],
+            MarkdownBlock::Paragraph(spans)
+                if spans.iter().any(|s| s.code && s.text == "cargo test")
+        ));
+
+        let partial_fence = stabilize_streaming_markdown("```rust\nlet x = [a](b");
+        assert_eq!(partial_fence, "```rust\nlet x = [a](b");
     }
 }

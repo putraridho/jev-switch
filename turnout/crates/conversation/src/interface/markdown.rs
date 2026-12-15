@@ -1,10 +1,10 @@
 //! GPUI `StyledText` rendering for Markdown blocks in live Turnout assistant replies.
 
 use gpui::{
-    div, font, prelude::*, px, AnyElement, App, ClipboardItem, Div, FontStyle, FontWeight, Hsla, MouseButton,
-    SharedString, StyledText, TextRun, UnderlineStyle, Window,
+    div, font, prelude::*, px, AnimationExt, AnyElement, App, ClipboardItem, Div, FontStyle, FontWeight, Hsla,
+    MouseButton, SharedString, StyledText, TextRun, UnderlineStyle, Window,
 };
-use turnout_kit::interface::parts::turnout_icon;
+use turnout_kit::interface::parts::{enter_animation, turnout_icon};
 use turnout_kit::{IconName, Palette, MONO, SANS};
 
 use crate::domain::markdown::{MarkdownBlock, RichSpan};
@@ -29,6 +29,22 @@ pub fn render_markdown_blocks_sized<F>(
     streaming: bool,
     body_px: f32,
     copied_key: Option<&str>,
+    on_copy: F,
+    p: &Palette,
+) -> Div
+where
+    F: Fn(SharedString, String, &mut Window, &mut App) + Clone + 'static,
+{
+    render_markdown_blocks_keyed(blocks, streaming, body_px, copied_key, None, on_copy, p)
+}
+
+/// Renders parsed Markdown blocks at `body_px` with optional per-block entrance animations keyed by `turn_key`.
+pub fn render_markdown_blocks_keyed<F>(
+    blocks: &[MarkdownBlock],
+    streaming: bool,
+    body_px: f32,
+    copied_key: Option<&str>,
+    turn_key: Option<&str>,
     on_copy: F,
     p: &Palette,
 ) -> Div
@@ -186,6 +202,19 @@ where
                     .into_any_element()
             }
             MarkdownBlock::Rule => div().w_full().h(px(1.0)).my(px(4.0)).bg(p.line).into_any_element(),
+        };
+        let el = if let Some(key) = turn_key {
+            let anim_id = SharedString::from(format!("{key}-md-{idx}"));
+            div()
+                .w_full()
+                .min_w_0()
+                .child(el)
+                .with_animation(anim_id, enter_animation(), |wrap, t| {
+                    wrap.opacity(t).relative().top(px(4.0 * (1.0 - t)))
+                })
+                .into_any_element()
+        } else {
+            el
         };
         col = col.child(el);
     }
