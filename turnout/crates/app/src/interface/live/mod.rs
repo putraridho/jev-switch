@@ -608,7 +608,12 @@ impl LiveUiState {
                             } else if !chat.busy {
                                 live.turn_started_at = None;
                             }
-                            if switched_chat || !chat.busy || chat.streaming_text.len() < live.revealed_bytes.get() {
+                            let route_changed = chat.active_route != live.chat.active_route;
+                            if switched_chat
+                                || !chat.busy
+                                || route_changed
+                                || chat.streaming_text.len() < live.revealed_bytes.get()
+                            {
                                 live.revealed_bytes.set(chat.streaming_text.len());
                                 live.last_reveal_at.set(Instant::now());
                             }

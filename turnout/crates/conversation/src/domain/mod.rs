@@ -1010,6 +1010,184 @@ impl VerifyMode {
     }
 }
 
+/// Human-readable labels extracted from a raw engine tool summary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormattedStep {
+    /// Short action label for the step bar header (`Reading file`, `Running command`).
+    pub header_label: String,
+    /// Optional monospace target/command shown beside the header label (`Cargo.toml`, `cargo test`).
+    pub detail: String,
+    /// Single-line label for an entry inside the expanded steps list (`Read Cargo.toml`).
+    pub row_label: String,
+}
+
+fn strip_workspace_prefix(text: &str, workspace: &str) -> String {
+    let ws = workspace.trim_end_matches(['/', '\\']);
+    if ws.is_empty() {
+        return text.to_owned();
+    }
+    let with_slash = format!("{ws}/");
+    let with_backslash = format!("{ws}\\");
+    text.replace(&with_slash, "").replace(&with_backslash, "")
+}
+
+/// Formats a raw engine tool summary (e.g. `read_file /abs/path/Cargo.toml` or `Bash git status`)
+/// into clean human labels with workspace-relative paths.
+#[must_use]
+pub fn format_tool_step(summary: &str, workspace: &str, active: bool) -> FormattedStep {
+    let raw = summary.lines().next().unwrap_or_default().trim();
+    if raw.is_empty() {
+        return FormattedStep {
+            header_label: if active { "Working".into() } else { "Step".into() },
+            detail: String::new(),
+            row_label: "Step".into(),
+        };
+    }
+    let (tool, rest) = match raw.split_once(char::is_whitespace) {
+        Some((t, r)) => (t.trim(), r.trim()),
+        None => (raw, ""),
+    };
+    let arg = strip_workspace_prefix(rest, workspace);
+    let (present, past, verb) = match tool {
+        "Bash" | "bash" | "run_command" | "Shell" | "shell" => ("Running command", "Ran command", "Run"),
+        "read_file" | "Read" | "view_file" => ("Reading file", "Read file", "Read"),
+        "edit_file" | "Edit" | "replace_file_content" | "multi_replace_file_content" => {
+            ("Editing file", "Edited file", "Edit")
+        }
+        "write_file" | "Write" | "write_to_file" => ("Writing file", "Wrote file", "Write"),
+        "update_steps" | "TodoWrite" => ("Updating plan", "Updated plan", "Update plan"),
+        "Grep" | "grep_search" => ("Searching code", "Searched code", "Search"),
+        "Glob" | "find_by_name" => ("Finding files", "Found files", "Find"),
+        "search_web" | "WebSearch" => ("Searching web", "Searched web", "Search web"),
+        "WebFetch" | "read_url_content" => ("Fetching page", "Fetched page", "Fetch"),
+        "manage_task" => ("Checking task", "Checked task", "Task"),
+        "invoke_subagent" | "Agent" => ("Running subagent", "Ran subagent", "Subagent"),
+        _ => {
+            let clean_tool = tool.replace('_', " ");
+            let mut chars = clean_tool.chars();
+            let titled = match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::from("Step"),
+            };
+            let row_label = if arg.is_empty() {
+                titled.clone()
+            } else {
+                format!("{titled} {arg}")
+            };
+            return FormattedStep {
+                header_label: titled,
+                detail: arg,
+                row_label,
+            };
+        }
+    };
+    let header_label = if active { present } else { past }.to_owned();
+    let row_label = if arg.is_empty() {
+        verb.to_owned()
+    } else {
+        format!("{verb} {arg}")
+    };
+    FormattedStep {
+        header_label,
+        detail: arg,
+        row_label,
+    }
+}
+
+/// Classification of a raw engine `state.notes` entry for live Turnout rendering.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LiveNoteKind {
+    /// Bookkeeping noise (auto-approvals, duplicate route echo) that should not clutter chat.
+    Ignore,
+    /// Model failover / retry transition formatted for a switch banner.
+    Failover(String),
+    /// Genuine user-facing informational note.
+    Info(String),
+}
+
+/// Condenses raw engine routing reasons (`task: security (0.56) → antigravity model; ...`)
+/// into a calm single-line summary.
+#[must_use]
+pub fn format_routing_note(model: &str, reason: &str) -> String {
+    let trimmed = reason.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Some((before_arrow, _after_arrow)) = trimmed.split_once('→') {
+        let task_part = before_arrow.trim();
+        let task = task_part
+            .strip_prefix("task:")
+            .map(str::trim)
+            .unwrap_or(task_part);
+        let task_clean = task
+            .split_once('(')
+            .map_or(task, |(head, _)| head.trim());
+        if !model.is_empty() && !task_clean.is_empty() {
+            return format!("Routed to {model} for {task_clean}");
+        }
+        if !model.is_empty() {
+            return format!("Routed to {model}");
+        }
+    }
+    trimmed.to_owned()
+}
+
+fn strip_provider_prefix(token: &str) -> &str {
+    match token.split_once(':') {
+        Some((prov, rest))
+            if matches!(
+                prov.to_ascii_lowercase().as_str(),
+                "claude" | "codex" | "gemini" | "antigravity" | "deepseek" | "grok"
+            ) && !rest.is_empty() =>
+        {
+            rest
+        }
+        _ => token,
+    }
+}
+
+/// Classifies and formats a raw live engine note for Turnout's conversation stream.
+#[must_use]
+pub fn classify_live_note(line: &str, active_model: &str) -> LiveNoteKind {
+    let trimmed = line.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("auto-allowed")
+        || trimmed.contains("allowed (remembered)")
+        || trimmed.starts_with("✓ allowed")
+        || trimmed.starts_with("task:")
+        || trimmed.contains(" → ")
+    {
+        return LiveNoteKind::Ignore;
+    }
+
+    let is_failover = trimmed.contains("trying the next model")
+        || trimmed.contains("trying another model")
+        || trimmed.contains("trying another provider");
+    if is_failover {
+        let without_discarded = trimmed
+            .replace(" (output of the failed attempt discarded)", "")
+            .replace(" (partial output discarded)", "");
+        let cause = without_discarded
+            .split(": trying ")
+            .next()
+            .and_then(|s| s.split("; trying ").next())
+            .unwrap_or(&without_discarded)
+            .trim();
+        let cause = match cause.split_once(char::is_whitespace) {
+            Some((first, rest)) => format!("{} {}", strip_provider_prefix(first), rest.trim()),
+            None => strip_provider_prefix(cause).to_owned(),
+        };
+        let msg = if active_model.is_empty() || active_model == "Routing…" {
+            format!("{cause} — trying another model.")
+        } else {
+            format!("{cause} — switched to {active_model}.")
+        };
+        return LiveNoteKind::Failover(msg);
+    }
+
+    LiveNoteKind::Info(trimmed.to_owned())
+}
+
 /// Formats the hover tooltip for `Put files back to before this turn`.
 #[must_use]
 pub fn format_rewind_tooltip(files: &[String]) -> String {
@@ -1187,5 +1365,52 @@ mod tests {
         assert!(md.starts_with("# Empty input error\n"));
         assert!(md.contains("## You\n\nFix empty input\n"));
         assert!(md.contains("## Codex\n\nDone.\n"));
+    }
+
+    #[test]
+    fn format_tool_step_humanizes_names_and_strips_workspace_prefix() {
+        let ws = "/Users/jitera/Playground/jev-switch";
+        let read = format_tool_step("read_file /Users/jitera/Playground/jev-switch/Cargo.toml", ws, false);
+        assert_eq!(read.header_label, "Read file");
+        assert_eq!(read.detail, "Cargo.toml");
+        assert_eq!(read.row_label, "Read Cargo.toml");
+
+        let bash = format_tool_step("Bash git show --stat e0593a31", ws, true);
+        assert_eq!(bash.header_label, "Running command");
+        assert_eq!(bash.detail, "git show --stat e0593a31");
+        assert_eq!(bash.row_label, "Run git show --stat e0593a31");
+
+        let plan = format_tool_step("update_steps", ws, false);
+        assert_eq!(plan.header_label, "Updated plan");
+        assert!(plan.detail.is_empty());
+        assert_eq!(plan.row_label, "Update plan");
+    }
+
+    #[test]
+    fn routing_and_live_note_formatters_drop_noise_and_clean_failover() {
+        assert_eq!(
+            format_routing_note(
+                "gemini-4-neon-high",
+                "task: security (0.56) → antigravity gemini-4-neon-high; first turn; best measured for security: Coding Agent Index 59"
+            ),
+            "Routed to gemini-4-neon-high for security"
+        );
+        assert_eq!(
+            classify_live_note("✓ allowed (remembered) ls -la crates/", "gemini-4-neon-high"),
+            LiveNoteKind::Ignore
+        );
+        assert_eq!(
+            classify_live_note("task: security (0.56) → antigravity gemini-4-neon-high", "gemini-4-neon-high"),
+            LiveNoteKind::Ignore
+        );
+        assert_eq!(
+            classify_live_note(
+                "antigravity:claude-opus-5-5-high hit its limit (resets 1h13m48s): trying the next model (output of the failed attempt discarded)",
+                "gemini-4-neon-high"
+            ),
+            LiveNoteKind::Failover(
+                "claude-opus-5-5-high hit its limit (resets 1h13m48s) — switched to gemini-4-neon-high.".into()
+            )
+        );
     }
 }

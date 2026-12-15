@@ -13,12 +13,12 @@ use turnout_kit::{ButtonVariant, IconName, ProviderMark, Status};
 
 use crate::domain::markdown::{parse_markdown, parse_streaming_markdown};
 use crate::domain::{
-    attach_kind_for_name, format_attachment_size, format_clock_12h, format_rewind_tooltip, ActionChipSpec,
-    AttachKind, AttachmentPillSpec,
+    attach_kind_for_name, classify_live_note, format_attachment_size, format_clock_12h, format_rewind_tooltip,
+    format_routing_note, format_tool_step, ActionChipSpec, AttachKind, AttachmentPillSpec,
     AttachmentPreviewModel, AttemptRowSpec, ButtonSpec, CenterColumnModel, ChoiceSpec, CommandMenuEntry,
     CommandMenuModel, ComposerAttachment, ComposerSpec, ComposerTop, ConversationItem, DetailRowSpec,
-    DetailSectionSpec, FailCardSpec, FileChipSpec, InlineSpan, LogBlockSpec, LogLineSpec, LogStatus, MediaKind,
-    PreviewThumbSpec, QueuedItemSpec, SentItem, SessionBarSpec, StepBarSpec, StepListEntry, StepState,
+    DetailSectionSpec, FailCardSpec, FileChipSpec, InlineSpan, LiveNoteKind, LogBlockSpec, LogLineSpec, LogStatus,
+    MediaKind, PreviewThumbSpec, QueuedItemSpec, SentItem, SessionBarSpec, StepBarSpec, StepListEntry, StepState,
     SwitchDetailsSpec, TermLineSpec, TermTone, TurnActionsSpec, TurnBlock, TurnHeaderKind, WorkerRowSpec,
     WorkersPanelSpec,
 };
@@ -753,6 +753,20 @@ pub fn center_from_live_chat(
     pending_permission: Option<&ChatPermissionPrompt>,
     queued: &[ChatQueuedMessage],
 ) -> CenterColumnModel {
+    center_from_live_chat_in(title, "", messages, mode, busy, draft_text, pending_permission, queued)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn center_from_live_chat_in(
+    title: &str,
+    workspace: &str,
+    messages: &[ChatMessage],
+    mode: ChatMode,
+    busy: bool,
+    draft_text: &str,
+    pending_permission: Option<&ChatPermissionPrompt>,
+    queued: &[ChatQueuedMessage],
+) -> CenterColumnModel {
     let mut items = Vec::with_capacity(messages.len() + 2);
     let started = messages
         .iter()
@@ -808,22 +822,28 @@ pub fn center_from_live_chat(
                 })];
                 if !msg.tool_calls.is_empty() {
                     let total = u32::try_from(msg.tool_calls.len()).unwrap_or(1);
-                    let last_label = msg
+                    let last = msg
                         .tool_calls
                         .last()
-                        .map_or_else(String::new, |t| t.summary.lines().next().unwrap_or_default().trim().to_owned());
+                        .map(|t| format_tool_step(&t.summary, workspace, false));
+                    let (last_label, last_detail) = last
+                        .map(|f| (f.header_label, f.detail))
+                        .unwrap_or_default();
                     let step_items = msg
                         .tool_calls
                         .iter()
                         .enumerate()
-                        .map(|(idx, t)| StepListEntry::Row {
-                            n: u32::try_from(idx + 1).unwrap_or(1),
-                            label: t.summary.lines().next().unwrap_or_default().trim().to_owned(),
-                            state: match t.ok {
-                                Some(false) => StepState::Failed,
-                                _ => StepState::Done,
-                            },
-                            time: String::new(),
+                        .map(|(idx, t)| {
+                            let formatted = format_tool_step(&t.summary, workspace, false);
+                            StepListEntry::Row {
+                                n: u32::try_from(idx + 1).unwrap_or(1),
+                                label: formatted.row_label,
+                                state: match t.ok {
+                                    Some(false) => StepState::Failed,
+                                    _ => StepState::Done,
+                                },
+                                time: String::new(),
+                            }
                         })
                         .collect();
                     blocks.push(TurnBlock::StepBar(StepBarSpec {
@@ -831,7 +851,7 @@ pub fn center_from_live_chat(
                         total,
                         label: last_label,
                         state,
-                        detail: String::new(),
+                        detail: last_detail,
                         open: false,
                         items: step_items,
                     }));
@@ -1008,8 +1028,9 @@ pub fn center_from_session_state_revealed(
         })
         .unwrap_or(fallback_title);
 
-    let mut model = center_from_live_chat(
+    let mut model = center_from_live_chat_in(
         title,
+        &state.workspace,
         &state.messages,
         state.mode,
         state.busy,
@@ -1060,29 +1081,6 @@ pub fn center_from_session_state_revealed(
     }
 
     if state.busy {
-        if let Some(route) = &state.active_route {
-            if !route.reason.is_empty() {
-                model.items.push(ConversationItem::RoutingNote {
-                    mark: mark_of_provider_key(route.provider),
-                    text: route.reason.clone(),
-                });
-            }
-        }
-        let mut seen_notes: Vec<&str> = Vec::new();
-        for note in &state.notes {
-            let trimmed = note.trim();
-            if trimmed.is_empty() || trimmed.contains("auto-allowed") || seen_notes.contains(&trimmed) {
-                continue;
-            }
-            seen_notes.push(trimmed);
-            model.items.push(ConversationItem::RoutingNote {
-                mark: ProviderMark::Auto,
-                text: trimmed.to_owned(),
-            });
-        }
-    }
-
-    if state.busy {
         let (mark, who) = match &state.active_route {
             Some(r) => (
                 mark_of_provider_key(r.provider),
@@ -1094,6 +1092,37 @@ pub fn center_from_session_state_revealed(
             ),
             None => (ProviderMark::Auto, "Routing…".to_owned()),
         };
+        if let Some(route) = &state.active_route {
+            let reason = format_routing_note(&who, &route.reason);
+            if !reason.is_empty() {
+                model.items.push(ConversationItem::RoutingNote {
+                    mark: mark_of_provider_key(route.provider),
+                    text: reason,
+                });
+            }
+        }
+        let mut seen_info: Vec<String> = Vec::new();
+        let mut failover_notes: Vec<String> = Vec::new();
+        for note in &state.notes {
+            match classify_live_note(note, &who) {
+                LiveNoteKind::Ignore => {}
+                LiveNoteKind::Failover(msg) => {
+                    if !failover_notes.contains(&msg) {
+                        failover_notes.push(msg);
+                    }
+                }
+                LiveNoteKind::Info(msg) => {
+                    if !seen_info.contains(&msg) {
+                        seen_info.push(msg.clone());
+                        model.items.push(ConversationItem::RoutingNote {
+                            mark: ProviderMark::Auto,
+                            text: msg,
+                        });
+                    }
+                }
+            }
+        }
+
         let turn_state = if state.pending_permission.is_some() {
             Status::Needs
         } else {
@@ -1102,32 +1131,42 @@ pub fn center_from_session_state_revealed(
         let elapsed = elapsed_secs
             .map(|s| format!("{}:{:02}", s / 60, s % 60))
             .unwrap_or_default();
-        let mut live_blocks = vec![TurnBlock::Header(TurnHeaderKind::Model {
+        let mut live_blocks: Vec<TurnBlock> = failover_notes
+            .into_iter()
+            .map(|text| TurnBlock::SwitchNote { text, open: false })
+            .collect();
+        live_blocks.push(TurnBlock::Header(TurnHeaderKind::Model {
             mark,
             name: who,
             time: elapsed,
             state: Some(turn_state),
-        })];
+        }));
         if !state.streaming_tools.is_empty() {
             let total = u32::try_from(state.streaming_tools.len()).unwrap_or(1);
-            let last_label = state
-                .streaming_tools
-                .last()
-                .map_or_else(String::new, |t| t.summary.lines().next().unwrap_or_default().trim().to_owned());
+            let last_tool = state.streaming_tools.last();
+            let last_active = last_tool.is_some_and(|t| t.ok.is_none());
+            let (last_label, last_detail) = last_tool
+                .map(|t| format_tool_step(&t.summary, &state.workspace, last_active))
+                .map(|f| (f.header_label, f.detail))
+                .unwrap_or_default();
             let step_items = state
                 .streaming_tools
                 .iter()
                 .enumerate()
-                .map(|(idx, t)| StepListEntry::Row {
-                    n: u32::try_from(idx + 1).unwrap_or(1),
-                    label: t.summary.lines().next().unwrap_or_default().trim().to_owned(),
-                    state: match t.ok {
-                        Some(true) => StepState::Done,
-                        Some(false) => StepState::Failed,
-                        None if idx + 1 == state.streaming_tools.len() => StepState::Current,
-                        None => StepState::Done,
-                    },
-                    time: String::new(),
+                .map(|(idx, t)| {
+                    let is_current = t.ok.is_none() && idx + 1 == state.streaming_tools.len();
+                    let formatted = format_tool_step(&t.summary, &state.workspace, is_current);
+                    StepListEntry::Row {
+                        n: u32::try_from(idx + 1).unwrap_or(1),
+                        label: formatted.row_label,
+                        state: match t.ok {
+                            Some(true) => StepState::Done,
+                            Some(false) => StepState::Failed,
+                            None if is_current => StepState::Current,
+                            None => StepState::Done,
+                        },
+                        time: String::new(),
+                    }
                 })
                 .collect();
             live_blocks.push(TurnBlock::StepBar(StepBarSpec {
@@ -1135,7 +1174,7 @@ pub fn center_from_session_state_revealed(
                 total,
                 label: last_label,
                 state: turn_state,
-                detail: String::new(),
+                detail: last_detail,
                 open: steps_open,
                 items: step_items,
             }));

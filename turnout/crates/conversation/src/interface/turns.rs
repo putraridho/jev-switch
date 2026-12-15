@@ -263,6 +263,51 @@ where
                                 row,
                             ));
                         }
+                        TurnBlock::SwitchNote { text, open } => {
+                            let has_details = matches!(
+                                blocks.get(block_idx + 1),
+                                Some(TurnBlock::SwitchDetails(_))
+                            );
+                            let mut row = div()
+                                .w_full()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .py(px(8.0))
+                                .border_t_1()
+                                .border_color(p.line)
+                                .text_size(px(12.5))
+                                .text_color(p.muted);
+                            if !*open {
+                                row = row.border_b_1();
+                            }
+                            row = row
+                                .child(turnout_icon(IconName::Failed, 12.0, p.failed))
+                                .child(div().flex_1().min_w_0().child(SharedString::from(text.clone())));
+                            if has_details {
+                                row = row.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.0))
+                                        .text_size(px(12.0))
+                                        .text_color(p.text2)
+                                        .flex_none()
+                                        .child(if *open { "Hide" } else { "Details" })
+                                        .child(turnout_icon(
+                                            if *open { IconName::ChevronUp } else { IconName::ChevronDown },
+                                            12.0,
+                                            p.text2,
+                                        )),
+                                );
+                            }
+                            turn = turn.child(arrive_row(
+                                SharedString::from(format!("{turn_key}-switch-{block_idx}")),
+                                3.0,
+                                row,
+                            ));
+                        }
                         TurnBlock::TurnActions(actions) => {
                             turn_actions = Some(actions);
                         }
@@ -1159,10 +1204,7 @@ where
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .pt(px(8.0))
-            .pr(px(12.0))
-            .border_t_1()
-            .border_color(p.line);
+            .pr(px(12.0));
         let bound_handle = live_scroll.map(|scroll_cfg| {
             if is_live {
                 scroll_cfg.handle.clone()
@@ -1267,12 +1309,23 @@ where
                     .relative()
                     .w_full()
                     .min_w_0()
+                    .pt(px(8.0))
+                    .border_t_1()
+                    .border_color(p.line)
                     .child(list)
                     .children(pin_el)
                     .child(vertical_scrollbar(scroll_handle, p)),
             );
         } else {
-            card = card.child(list);
+            card = card.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .pt(px(8.0))
+                    .border_t_1()
+                    .border_color(p.line)
+                    .child(list),
+            );
         }
     }
     card.into_any_element()

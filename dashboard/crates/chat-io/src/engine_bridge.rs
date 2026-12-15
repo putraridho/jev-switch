@@ -604,6 +604,17 @@ impl DesktopChatUi {
             let _ = tx.try_send(SourceId::ClaudeGatewayLog);
         }
     }
+    fn emit_failover(&mut self, will_retry: bool, text: &str) {
+        if will_retry {
+            self.pieces = AnswerPieces::default();
+            self.sink.emit(ChatEvent::AttemptReset);
+        } else {
+            self.pieces.end();
+        }
+        self.sink.emit(ChatEvent::Note {
+            line: text.to_owned(),
+        });
+    }
 }
 
 impl engine::Ui for DesktopChatUi {
@@ -711,9 +722,7 @@ impl engine::Ui for DesktopChatUi {
     }
 
     fn failover(&mut self, f: &engine::Failover) {
-        self.sink.emit(ChatEvent::Note {
-            line: f.text.to_owned(),
-        });
+        self.emit_failover(f.will_retry, f.text);
     }
 
     fn no_route(&mut self, _info: &engine::NoRouteInfo, text: &str) {
@@ -1066,6 +1075,31 @@ mod tests {
             })
             .collect();
         assert_eq!(streamed, "Let me check the format:\n\nIt builds.\n\nDone.");
+    }
+
+    #[test]
+    fn retrying_failover_emits_attempt_reset_before_note_and_resets_pieces() {
+        use engine::Ui;
+
+        let sink = Arc::new(RecordingSink::new());
+        let map: PermissionMap = Arc::new(Mutex::new(HashMap::new()));
+        let mut ui = DesktopChatUi::new(sink.clone(), map, None);
+
+        ui.event(&engine::Event::TextDelta("Third-party quota reached.".to_owned()));
+        ui.emit_failover(
+            true,
+            "antigravity:claude-opus-5-5-high hit its limit: trying the next model (output of the failed attempt discarded)",
+        );
+        ui.event(&engine::Event::TextDelta("Fresh answer.".to_owned()));
+        ui.emit_failover(false, "[error] final failure");
+
+        let recorded = sink.take();
+        assert_eq!(recorded.len(), 5);
+        assert!(matches!(&recorded[0], ChatEvent::TextDelta { text } if text == "Third-party quota reached."));
+        assert!(matches!(&recorded[1], ChatEvent::AttemptReset));
+        assert!(matches!(&recorded[2], ChatEvent::Note { line } if line.contains("trying the next model")));
+        assert!(matches!(&recorded[3], ChatEvent::TextDelta { text } if text == "Fresh answer."));
+        assert!(matches!(&recorded[4], ChatEvent::Note { line } if line == "[error] final failure"));
     }
 
     fn saved(prompt: &str, shown: engine::TurnShown) -> engine::SavedTurn {

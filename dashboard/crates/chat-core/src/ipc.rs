@@ -654,6 +654,8 @@ pub enum ChatEvent {
         /// Route details.
         route: ChatRouteInfo,
     },
+    /// A failed attempt's partial streamed output was discarded before retrying on another model.
+    AttemptReset,
     /// Tool call started or updated.
     ToolActivity {
         /// Tool call event.

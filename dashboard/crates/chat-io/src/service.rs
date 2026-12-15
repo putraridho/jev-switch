@@ -68,6 +68,15 @@ impl ChatSink for SharedSink {
                 ChatEvent::TextDelta { text } => st.streaming_text.push_str(text),
                 ChatEvent::ThinkingDelta { text } => st.streaming_thinking.push_str(text),
                 ChatEvent::RouteChosen { route } => st.active_route = Some(route.clone()),
+                ChatEvent::AttemptReset => {
+                    st.streaming_text.clear();
+                    st.streaming_thinking.clear();
+                    for tool in &mut st.streaming_tools {
+                        if tool.ok.is_none() {
+                            tool.ok = Some(false);
+                        }
+                    }
+                }
                 ChatEvent::ToolActivity { tool } => merge_tool(&mut st.streaming_tools, tool),
                 ChatEvent::Note { line } => st.notes.push(line.clone()),
                 ChatEvent::PermissionRequested { prompt } => {
@@ -1886,6 +1895,37 @@ mod tests {
                 .busy = false;
             handle.make_way().unwrap();
             assert_eq!(handle.state().background.len(), BACKGROUND_MAX);
+        });
+    }
+
+    #[test]
+    fn attempt_reset_clears_discarded_stream_and_marks_open_tools_failed() {
+        isolate_state();
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let handle = start_in(tmp.path(), &rt);
+        rt.block_on(async {
+            let chat = handle.front_chat();
+            chat.sink.emit(ChatEvent::TextDelta {
+                text: "Third-party quota reached.".into(),
+            });
+            chat.sink.emit(ChatEvent::ThinkingDelta {
+                text: "checking...".into(),
+            });
+            chat.sink.emit(ChatEvent::ToolActivity {
+                tool: ChatToolCall {
+                    summary: "Read Cargo.toml".into(),
+                    ok: None,
+                    output_preview: None,
+                    edit: None,
+                },
+            });
+            chat.sink.emit(ChatEvent::AttemptReset);
+            let st = handle.state();
+            assert!(st.streaming_text.is_empty());
+            assert!(st.streaming_thinking.is_empty());
+            assert_eq!(st.streaming_tools.len(), 1);
+            assert_eq!(st.streaming_tools[0].ok, Some(false));
         });
     }
 
