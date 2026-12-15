@@ -417,16 +417,13 @@ mod tests {
         let live = |p: ProviderId| world.live.get(&p).copied().unwrap_or(0);
         let view = WorkerView { usable: &world.usable, allow: &world.allow, overrides: &world.overrides, plan_utilization: &util, live: &live, context_tokens: 0 };
 
-        // Explicit top-tier model is allowed when named directly.
         let spec = pick_worker_for(Some(Claude), Some("claude-opus-5-5"), &BriefSignals::editing(TaskType::Review), &view).unwrap();
         assert_eq!(spec.id, "claude-opus-5-5");
 
-        // Explicit provider without model picks its best worker-eligible model.
         let spec = pick_worker_for(Some(Codex), None, &BriefSignals::editing(TaskType::Feature), &view).unwrap();
         assert_eq!(spec.provider, Codex);
         assert_ne!(spec.tier, Tier::Top);
 
-        // Provider/model mismatch and unknown model fail clearly.
         assert!(matches!(
             pick_worker_for(Some(Codex), Some("claude-opus-5-5"), &BriefSignals::editing(TaskType::Feature), &view),
             Err(WorkerPickError::ProviderMismatch { .. })
@@ -436,13 +433,11 @@ mod tests {
             Err(WorkerPickError::UnknownModel { .. })
         ));
 
-        // Security still blocks DeepSeek even when explicitly requested.
         assert!(matches!(
             pick_worker_for(Some(DeepSeek), None, &BriefSignals::editing(TaskType::Security), &view),
             Err(WorkerPickError::Unavailable { .. })
         ));
 
-        // Spent plan blocks explicit targeting too.
         world.util.insert(Claude, 1.0);
         let util2 = |p: ProviderId| world.util.get(&p).copied();
         let view2 = WorkerView { usable: &world.usable, allow: &world.allow, overrides: &world.overrides, plan_utilization: &util2, live: &live, context_tokens: 0 };
@@ -451,7 +446,6 @@ mod tests {
             Err(WorkerPickError::Unavailable { .. })
         ));
 
-        // available_models excludes spent providers and renders readable output.
         let list = available_models(&view2);
         assert!(!list.iter().any(|m| m.spec.provider == Claude), "spent claude excluded from list_models");
         assert!(list.iter().any(|m| m.spec.provider == Codex));
