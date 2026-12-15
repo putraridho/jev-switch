@@ -27,7 +27,7 @@ fi
 # CI runs every step, but a pull request's run (JEV_CHECK_SCOPE=ci) skips the areas the branch
 # did not touch. A local run tests what this branch changed since origin/main
 # (cargo xtask gate-scope); JEV_CHECK_ALL=1 runs every step locally too.
-full=1 engine='' flashboard='' pty=1 native=1
+full=1 engine='' pty=1
 if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if [ -z "${CI:-}" ]; then
         eval "$(cargo xtask gate-scope)"
@@ -36,22 +36,15 @@ if [ "${JEV_CHECK_ALL:-}" != 1 ] && git rev-parse --is-inside-work-tree >/dev/nu
     fi
 fi
 # JEV_CHECK_STEPS runs only the named steps, so CI can spread the gate over parallel jobs:
-# engine-clippy, engine-tests, flashboard, native (or one half: native-clippy, native-tests), pty,
-# scripts (default: all of them).
+# engine-clippy, engine-tests, pty, scripts (default: all of them).
 want() { case " ${JEV_CHECK_STEPS:-all} " in *" all "* | *" $1 "*) return 0 ;; esac; return 1; }
-want flashboard || flashboard=''
 want pty || pty=0
-want_native() { want native || want "native-$1"; }
-want_native clippy || want_native tests || native=0
-[ "$full" = 1 ] && { want_native clippy || want_native tests; } && native=1
 if [ "$full" = 1 ]; then
     echo '==> Scope: every step'
 else
     echo "==> Scope: what this branch changed (JEV_CHECK_ALL=1 runs every step)"
     echo "    engine: ${engine:-none}"
-    echo "    flashboard crates: ${flashboard:-none}"
     echo "    terminal UX: $([ "$pty" = 1 ] && echo yes || echo no)"
-    echo "    flashboard native: $([ "$native" = 1 ] && echo yes || echo no)"
 fi
 pkg_args() { for name in "$@"; do printf -- '-p %s ' "$name"; done; }
 
@@ -93,40 +86,6 @@ if { [ "$full" = 1 ] || [ -n "$engine" ]; } && { want engine-clippy || want engi
   fi
 else
     echo '==> Engine crates: unchanged or not asked for, skipped'
-fi
-
-# Flashboard's shared backend crates (dashboard/crates) are in the workspace but not in its
-# default members, so the steps above do not build them: they are checked here.
-[ "$full" = 1 ] && want flashboard && flashboard="jev-usage-core jev-usage-io jev-chat-core jev-chat-io"
-# shellcheck disable=SC2086
-dashboard_crates=$(pkg_args $flashboard)
-if [ -n "$dashboard_crates" ]; then
-echo '==> Flashboard crates: clippy and tests'
-# shellcheck disable=SC2086 # the crate list is words on purpose
-cargo clippy $dashboard_crates --all-targets -- -D warnings
-if command -v cargo-nextest >/dev/null 2>&1; then
-    # shellcheck disable=SC2086
-    cargo nextest run $dashboard_crates
-else
-    # shellcheck disable=SC2086
-    cargo test $dashboard_crates
-fi
-else
-    echo '==> Flashboard crates: unchanged, skipped'
-fi
-
-# Flashboard native is its own Cargo workspace on a newer toolchain (dashboard/native/README.md).
-echo '==> Flashboard native (GPUI): clippy and tests'
-if [ "$native" != 1 ]; then
-    echo 'Unchanged or checked elsewhere, skipped.'
-elif [ "$(uname -s)" = Linux ] && ! pkg-config --exists xkbcommon-x11 wayland-client 2>/dev/null; then
-    echo 'Skipping Flashboard native: the xkbcommon-x11 and wayland development files are not installed.'
-else
-    (
-        cd dashboard/native
-        if want_native clippy; then cargo clippy --all-targets --locked -- -D warnings; fi
-        if want_native tests; then cargo test --locked; fi
-    )
 fi
 
 if [ "$fast" -eq 1 ]; then
