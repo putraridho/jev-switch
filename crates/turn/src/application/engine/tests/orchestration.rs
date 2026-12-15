@@ -127,5 +127,6 @@ async fn workers_are_told_what_the_person_ruled_out() {
     let args = &attached[0].1.args;
     let avoid = args.iter().position(|a| a == "--avoid").map(|at| args[at + 1].clone()).unwrap_or_default();
     assert!(avoid.split(',').any(|m| m == "claude:claude-sonnet-5-5") && avoid.split(',').any(|m| m == "antigravity:claude-opus-5-5-high"), "{avoid}");
-    assert!(!avoid.contains("codex:"), "{avoid}");
+    assert!(avoid.split(',').any(|m| m == "codex:claude-sonnet-5-5"), "{avoid}");
+    assert!(!avoid.contains("codex:gpt-"), "{avoid}");
 }

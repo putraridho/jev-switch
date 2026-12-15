@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn model_ids_are_unique_and_chains_resolve() {
-    let mut ids: Vec<_> = models().iter().map(|m| m.id).collect();
-    ids.sort();
+    let mut ids: Vec<_> = models().iter().map(|m| (m.provider, m.id)).collect();
+    ids.sort_by_key(|(p, id)| (p.as_str(), *id));
     ids.dedup();
     assert_eq!(ids.len(), models().len());
     for t in TaskType::ALL {

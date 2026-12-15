@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.52.3
+
+Route Codex to Jitera AI Controller's Claude and GLM models when advertised.
+
+- **Codex can route to Claude and GLM models advertised by Jitera AI Controller.** Added `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5`, `claude-sonnet-5`, `claude-haiku-4-5`, and `GLM-5.3-Flash-UNCENSORED-FP8` as `only_when_listed` Codex models, so Codex uses them (with Claude's measured benchmark rankings) when `~/.codex/models_cache.json` advertises them while keeping default ChatGPT logins unchanged.
+
 ## 1.52.2
 
 Conditional Jitera Codex models, Jitera plan labels under PLANS, and Codex app-server quota fallback.

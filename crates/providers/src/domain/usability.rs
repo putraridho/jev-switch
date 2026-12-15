@@ -113,6 +113,8 @@ mod tests {
     fn listed_only_models_require_the_provider_to_advertise_them() {
         let jitera = catalog::find(ProviderId::Codex, "jitera").unwrap();
         let jitera_small = catalog::find(ProviderId::Codex, "jitera-small").unwrap();
+        let codex_sonnet = catalog::find(ProviderId::Codex, "claude-sonnet-5-5").unwrap();
+        let codex_glm = catalog::find(ProviderId::Codex, "GLM-5.3-Flash-UNCENSORED-FP8").unwrap();
         let sol = catalog::find(ProviderId::Codex, "gpt-6.1-sol").unwrap();
         let none = Cooldowns::default();
         let empty = HashSet::new();
@@ -121,14 +123,18 @@ mod tests {
         assert!(unlisted.contains(sol));
         assert!(!unlisted.contains(jitera));
         assert!(!unlisted.contains(jitera_small));
+        assert!(!unlisted.contains(codex_sonnet));
+        assert!(!unlisted.contains(codex_glm));
 
         let listed = Availability {
-            models: Some(vec!["jitera".into(), "jitera-small".into()]),
+            models: Some(vec!["jitera".into(), "jitera-small".into(), "claude-sonnet-5-5".into(), "GLM-5.3-Flash-UNCENSORED-FP8".into()]),
             ..availability(ProviderId::Codex, State::Ready)
         };
         let usable = usable_from(&[listed], &none, &empty, 0);
         assert!(usable.contains(jitera));
         assert!(usable.contains(jitera_small));
+        assert!(usable.contains(codex_sonnet));
+        assert!(usable.contains(codex_glm));
         assert!(!usable.contains(sol));
     }
 }

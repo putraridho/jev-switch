@@ -45,7 +45,7 @@ fn the_interval_is_wide_for_few_samples_and_narrow_for_many() {
 /// Two adjacent models of one tier in the Feature chain.
 fn pair() -> (Vec<&'static ModelSpec>, &'static str, &'static str) {
     let chain = default_chain(TaskType::Feature, false);
-    let i = (0..chain.len() - 1).find(|i| chain[*i].tier == chain[*i + 1].tier).expect("a same-tier pair");
+    let i = (0..chain.len() - 1).find(|i| chain[*i].tier == chain[*i + 1].tier && chain[*i].id != chain[*i + 1].id).expect("a same-tier pair");
     (chain.clone(), chain[i].id, chain[i + 1].id)
 }
 
