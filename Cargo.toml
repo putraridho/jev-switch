@@ -131,14 +131,12 @@ path = "src/bin/delegate_mcp.rs"
 [profile.dev]
 debug = "line-tables-only"
 
-# Releases: whole-program optimisation. Thin LTO still inlines across the many context
-# crates (serde paths, width scanning, the gateway's request path), and 16 codegen units let
-# the final link of each program use all of a 4-core runner instead of one thread (fat LTO
-# with one unit took 95 s to 309 s per program, the slowest platform's critical path).
-# `local` below opts out of LTO.
+# Releases: whole-program optimisation. Fat LTO lets rustc inline across the many context
+# crates (serde paths, width scanning, the gateway's request path), and one codegen unit
+# gives LLVM the whole crate at once. Slower to build, so `local` below opts out.
 [profile.release]
-lto = "thin"
-codegen-units = 16
+lto = "fat"
+codegen-units = 1
 
 # What `scripts/install.sh` builds for this machine: release speed, but incremental, so
 # reinstalling after a small change recompiles only what changed. Releases use `release`.
