@@ -1,6 +1,8 @@
 //! GPUI rendering of `ComposerDock`, `TurnoutWorkersPanel`, `TurnoutComposer`, queues, attachments, approvals and AI questions.
 
-use gpui::{div, prelude::*, px, AnyElement, Div, FontWeight, SharedString};
+use std::path::PathBuf;
+
+use gpui::{div, img, prelude::*, px, AnyElement, Div, FontWeight, ObjectFit, SharedString};
 use turnout_kit::interface::parts::{
     brand_mark, button, diff_counts, icon_button, model_trigger, segmented, status_dot, switch_pill, tooltip,
     turnout_icon, usage_ring,
@@ -258,6 +260,7 @@ pub fn render_composer_attachment(att: &ComposerAttachment, p: &Palette) -> Div 
     let border = if failed { Palette::rgba_hex(0xE56E52, 0.45) } else { p.line_strong };
     let mut card = div()
         .relative()
+        .max_w(px(240.0))
         .flex()
         .items_center()
         .gap(px(10.0))
@@ -270,9 +273,10 @@ pub fn render_composer_attachment(att: &ComposerAttachment, p: &Palette) -> Div 
         .bg(p.bg)
         .flex_none()
         .overflow_hidden()
-        .child(render_kind_tile(att.kind, false, p))
+        .child(render_kind_tile(att.kind, false, att.path.as_deref(), p))
         .child(
             div()
+                .flex_1()
                 .flex()
                 .flex_col()
                 .min_w_0()
@@ -282,7 +286,7 @@ pub fn render_composer_attachment(att: &ComposerAttachment, p: &Palette) -> Div 
                         .text_size(px(if mono { 12.0 } else { 13.0 }))
                         .line_height(px(18.0))
                         .text_color(p.text)
-                        .whitespace_nowrap()
+                        .truncate()
                         .child(SharedString::from(att.name.clone())),
                 )
                 .child(
@@ -291,7 +295,7 @@ pub fn render_composer_attachment(att: &ComposerAttachment, p: &Palette) -> Div 
                         .text_size(px(12.0))
                         .line_height(px(16.0))
                         .text_color(if failed { p.failed } else { p.muted })
-                        .whitespace_nowrap()
+                        .truncate()
                         .child(SharedString::from(att.meta.clone())),
                 ),
         )
@@ -318,6 +322,22 @@ pub fn render_attachment_pill(
     kind: AttachKind,
     name: &str,
     meta: &str,
+    removable: bool,
+    max_width: Option<f32>,
+    full: &str,
+    hovered: bool,
+    p: &Palette,
+) -> Div {
+    render_attachment_pill_with_path(kind, name, meta, None, removable, max_width, full, hovered, p)
+}
+
+/// Renders a compact one-line attachment pill (`TurnoutAttachmentPill`) with an optional real image thumbnail path.
+#[allow(clippy::too_many_arguments)]
+pub fn render_attachment_pill_with_path(
+    kind: AttachKind,
+    name: &str,
+    meta: &str,
+    path: Option<&str>,
     removable: bool,
     max_width: Option<f32>,
     full: &str,
@@ -351,7 +371,7 @@ pub fn render_attachment_pill(
         label = label.whitespace_nowrap();
     }
     pill = pill
-        .child(render_kind_tile(kind, true, p))
+        .child(render_kind_tile(kind, true, path, p))
         .child(label.child(SharedString::from(name.to_owned())));
     if !meta.is_empty() {
         pill = pill.child(div().text_size(px(12.0)).text_color(p.muted).flex_none().child(SharedString::from(meta.to_owned())));
@@ -372,8 +392,25 @@ pub fn render_attachment_pill(
     pill
 }
 
-fn render_kind_tile(kind: AttachKind, small: bool, p: &Palette) -> AnyElement {
+fn render_kind_tile(kind: AttachKind, small: bool, path: Option<&str>, p: &Palette) -> AnyElement {
     if matches!(kind, AttachKind::Image | AttachKind::Adding) {
+        if let Some(path) = path.filter(|s| !s.is_empty()) {
+            let (tw, th, rad) = if small { (20.0, 14.0, 3.0) } else { (40.0, 30.0, 6.0) };
+            let mut box_el = div()
+                .w(px(tw))
+                .h(px(th))
+                .rounded(px(rad))
+                .bg(p.chrome)
+                .border_1()
+                .border_color(p.line)
+                .overflow_hidden()
+                .flex_none()
+                .child(img(PathBuf::from(path)).size_full().object_fit(ObjectFit::Cover));
+            if kind == AttachKind::Adding {
+                box_el = box_el.opacity(0.4);
+            }
+            return box_el.into_any_element();
+        }
         return render_thumb(!small, kind == AttachKind::Adding, p).into_any_element();
     }
     let color = if kind == AttachKind::Failed {
@@ -457,6 +494,18 @@ pub fn render_more_chip(label: &str, open: bool, p: &Palette) -> Div {
 
 /// Renders a media thumbnail tile (`TurnoutMediaTile`) inside a sent user message.
 pub fn render_media_tile(kind: MediaKind, width: f32, height: f32, duration: &str, p: &Palette) -> Div {
+    render_media_tile_with_path(kind, width, height, duration, None, p)
+}
+
+/// Renders a media thumbnail tile (`TurnoutMediaTile`) with an optional local image path.
+pub fn render_media_tile_with_path(
+    kind: MediaKind,
+    width: f32,
+    height: f32,
+    duration: &str,
+    path: Option<&str>,
+    p: &Palette,
+) -> Div {
     let mut tile = div()
         .w(px(width))
         .h(px(height))
@@ -470,17 +519,21 @@ pub fn render_media_tile(kind: MediaKind, width: f32, height: f32, duration: &st
         .flex();
     match kind {
         MediaKind::Image => {
-            let mut inner = div().flex().flex_col().gap(px(4.0)).p(px(10.0));
-            for (i, f) in [0.45_f32, 0.70, 0.55, 0.30].into_iter().enumerate() {
-                inner = inner.child(
-                    div()
-                        .w(px(((width - 20.0) * f).round()))
-                        .h(px(2.0))
-                        .rounded(px(1.0))
-                        .bg(if i == 1 { p.failed } else { p.faint }),
-                );
+            if let Some(path) = path.filter(|s| !s.is_empty()) {
+                tile = tile.child(img(PathBuf::from(path)).size_full().object_fit(ObjectFit::Cover));
+            } else {
+                let mut inner = div().flex().flex_col().gap(px(4.0)).p(px(10.0));
+                for (i, f) in [0.45_f32, 0.70, 0.55, 0.30].into_iter().enumerate() {
+                    inner = inner.child(
+                        div()
+                            .w(px(((width - 20.0) * f).round()))
+                            .h(px(2.0))
+                            .rounded(px(1.0))
+                            .bg(if i == 1 { p.failed } else { p.faint }),
+                    );
+                }
+                tile = tile.child(inner);
             }
-            tile = tile.child(inner);
         }
         MediaKind::Video => {
             tile = tile.child(

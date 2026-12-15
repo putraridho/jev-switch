@@ -426,7 +426,7 @@ pub fn render_attachment_types_sheet(width: f32, p: &Palette) -> Div {
     };
     let att = |kind: AttachKind, name: &str, meta: &str, progress: u8| {
         Some(render_composer_attachment(
-            &ComposerAttachment { kind, name: name.into(), meta: meta.into(), progress },
+            &ComposerAttachment { kind, name: name.into(), meta: meta.into(), progress, path: None },
             p,
         ))
     };

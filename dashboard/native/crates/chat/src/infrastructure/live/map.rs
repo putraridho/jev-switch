@@ -318,7 +318,7 @@ pub fn snapshot(state: &ChatSessionState, stamps: &Stamps, now: Instant, home: O
         busy: state.busy,
         standing: catalog::standing(state.mode, &state.pin, state.orchestrate),
         catalog: catalog::catalog(&state.pin, &state.providers, &state.models),
-        context: state.messages.iter().rev().filter(|m| m.role == ChatRole::Assistant).find_map(|m| m.usage.as_ref()).map(|u| u.input_tokens.saturating_add(u.cache_read_tokens)),
+        context: state.messages.iter().rev().filter(|m| m.role == ChatRole::Assistant).find_map(|m| m.usage.as_ref()).and_then(|u| u.context_tokens),
     }
 }
 
@@ -397,7 +397,13 @@ mod tests {
         let mut reply = assistant(2, "Done: all 12 pass.", ChatTurnStatus::Answered);
         reply.tool_calls = vec![call("Read a.rs", Some(true)), call("Bash cargo test", Some(true))];
         reply.thinking = Some("hmm".into());
-        reply.usage = Some(ChatUsage { input_tokens: 4212, output_tokens: 612, cache_read_tokens: 0 });
+        reply.usage = Some(ChatUsage {
+            input_tokens: 4212,
+            output_tokens: 612,
+            cache_read_tokens: 0,
+            context_tokens: Some(4212),
+            context_window: Some(200_000),
+        });
         let mut s = state(vec![user(1, "Run the tests"), reply]);
         s.title = Some("Run the tests".into());
         let built = build(&s);

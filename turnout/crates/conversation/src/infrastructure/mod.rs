@@ -289,9 +289,9 @@ pub fn attachments_center() -> CenterColumnModel {
         ComposerSpec {
             text: "This is what I get when I run it. The log has the full output, and the lexer might have the same bug.".into(),
             top: ComposerTop::Attachments(vec![
-                ComposerAttachment { kind: AttachKind::Image, name: "Screenshot 4.38 PM".into(), meta: "Image · 214 KB".into(), progress: 100 },
-                ComposerAttachment { kind: AttachKind::Log, name: "test-run.log".into(), meta: "Sent as a path · 2.1 KB".into(), progress: 100 },
-                ComposerAttachment { kind: AttachKind::Mention, name: "src/lexer.rs".into(), meta: "File in this folder".into(), progress: 100 },
+                ComposerAttachment { kind: AttachKind::Image, name: "Screenshot 4.38 PM".into(), meta: "Image · 214 KB".into(), progress: 100, path: None },
+                ComposerAttachment { kind: AttachKind::Log, name: "test-run.log".into(), meta: "Sent as a path · 2.1 KB".into(), progress: 100, path: None },
+                ComposerAttachment { kind: AttachKind::Mention, name: "src/lexer.rs".into(), meta: "File in this folder".into(), progress: 100, path: None },
             ]),
             ..ComposerSpec::default()
         },
@@ -313,7 +313,7 @@ pub fn sent_attachments_center() -> CenterColumnModel {
             ]),
             ConversationItem::SentMessage {
                 rows: vec![vec![
-                    SentItem::MediaTile { kind: MediaKind::Image, width: 176.0, height: 110.0, duration: String::new() },
+                    SentItem::MediaTile { kind: MediaKind::Image, width: 176.0, height: 110.0, duration: String::new(), path: None },
                     SentItem::Pill {
                         kind: AttachKind::Log,
                         name: "parser-test-run…output.log".into(),
@@ -770,24 +770,11 @@ pub fn center_from_live_chat(
                 if msg.attachments.is_empty() {
                     items.push(ConversationItem::UserMessage(msg.content.clone()));
                 } else {
-                    let row = msg
-                        .attachments
-                        .iter()
-                        .map(|a| {
-                            let (kind, meta) = describe_attachment(a);
-                            SentItem::Pill {
-                                kind,
-                                name: a.name.clone(),
-                                meta,
-                                full: a.name.clone(),
-                                hovered: false,
-                            }
-                        })
-                        .collect();
+                    let (rows, att_meta) = sent_attachment_rows(&msg.attachments, msg.at_ms);
                     items.push(ConversationItem::SentMessage {
-                        rows: vec![row],
+                        rows,
                         text: msg.content.clone(),
-                        meta: String::new(),
+                        meta: att_meta,
                     });
                 }
             }
@@ -1194,13 +1181,18 @@ pub fn center_from_session_state_revealed(
     model.composer.provider = pin_mark;
     model.composer.model = pin_label;
 
-    let latest_tokens: u64 = state
+    model.composer.percent = state
         .messages
         .iter()
         .rev()
+        .filter(|m| m.role == ChatRole::Assistant)
         .find_map(|m| m.usage.as_ref())
-        .map_or(0, |u| u.input_tokens.saturating_add(u.output_tokens));
-    model.composer.percent = u8::try_from((latest_tokens / 2_000).min(100)).unwrap_or(0);
+        .and_then(|u| {
+            let used = u.context_tokens?;
+            let window = u.context_window.filter(|w| *w > 0)?;
+            u8::try_from((used.saturating_mul(100) / window).min(100)).ok()
+        })
+        .unwrap_or(0);
 
     if matches!(model.composer.top, ComposerTop::None) && !staged.is_empty() {
         model.composer.top = ComposerTop::Attachments(composer_attachments_from_staged(staged));
@@ -1213,6 +1205,30 @@ pub fn center_from_session_state_revealed(
     model
 }
 
+fn code_language_label(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "rs" => "Rust",
+        "ts" | "tsx" => "TypeScript",
+        "js" | "jsx" | "mjs" | "cjs" => "JavaScript",
+        "py" => "Python",
+        "go" => "Go",
+        "json" => "JSON",
+        "toml" => "TOML",
+        "yaml" | "yml" => "YAML",
+        "sh" | "zsh" | "bash" => "Shell",
+        "html" => "HTML",
+        "css" => "CSS",
+        "sql" => "SQL",
+        "c" | "h" => "C",
+        "cpp" | "cc" | "hpp" => "C++",
+        "java" => "Java",
+        "rb" => "Ruby",
+        "swift" => "Swift",
+        _ => "Code",
+    }
+}
+
 fn describe_attachment(a: &ChatAttachment) -> (AttachKind, String) {
     let is_folder = a.kind == ChatAttachmentKind::File && a.bytes == 0 && Path::new(&a.path).is_dir();
     let kind = attach_kind_for_name(
@@ -1221,16 +1237,105 @@ fn describe_attachment(a: &ChatAttachment) -> (AttachKind, String) {
         a.kind == ChatAttachmentKind::Text,
         is_folder,
     );
-    let meta = if let Some(lines) = a.lines {
-        format!("{lines} lines")
-    } else if is_folder {
-        "Folder".into()
-    } else if a.bytes > 0 {
-        format_attachment_size(a.bytes)
+    let size = (a.bytes > 0).then(|| format_attachment_size(a.bytes));
+    let lines = a.lines.map(|n| format!("{n} lines"));
+    let detail = lines.or(size);
+    let join = |prefix: &str| match &detail {
+        Some(d) => format!("{prefix} · {d}"),
+        None => prefix.to_owned(),
+    };
+    let meta = match kind {
+        AttachKind::Image => join("Image"),
+        AttachKind::Video => join("Video"),
+        AttachKind::Doc => {
+            let prefix = if a.name.to_ascii_lowercase().ends_with(".pdf") { "PDF" } else { "Document" };
+            join(prefix)
+        }
+        AttachKind::Code => join(code_language_label(&a.name)),
+        AttachKind::Log => join("Text"),
+        AttachKind::Folder => "Folder".into(),
+        AttachKind::Paste => detail.unwrap_or_else(|| "Pasted text".into()),
+        AttachKind::Mention => "File in this folder".into(),
+        AttachKind::File => detail.unwrap_or_default(),
+        AttachKind::Adding => join("Adding…"),
+        AttachKind::Failed => "Couldn't read this file".into(),
+    };
+    (kind, meta)
+}
+
+fn sent_attachment_rows(attachments: &[ChatAttachment], at_ms: Option<u64>) -> (Vec<Vec<SentItem>>, String) {
+    const MAX_MEDIA_TILES: usize = 3;
+    const MAX_FILE_PILLS: usize = 3;
+
+    let mut media: Vec<(&ChatAttachment, AttachKind)> = Vec::new();
+    let mut files: Vec<(&ChatAttachment, AttachKind)> = Vec::new();
+    for a in attachments {
+        let (kind, _) = describe_attachment(a);
+        if matches!(kind, AttachKind::Image | AttachKind::Video) {
+            media.push((a, kind));
+        } else {
+            files.push((a, kind));
+        }
+    }
+
+    let mut rows: Vec<Vec<SentItem>> = Vec::new();
+    let hidden_media = media.len().saturating_sub(MAX_MEDIA_TILES);
+    let hidden_files = files.len().saturating_sub(MAX_FILE_PILLS);
+    let hidden_total = hidden_media + hidden_files;
+
+    if !media.is_empty() {
+        let single_media = media.len() == 1;
+        let (tile_w, tile_h) = if single_media { (176.0, 110.0) } else { (104.0, 72.0) };
+        let media_row: Vec<SentItem> = media
+            .iter()
+            .take(MAX_MEDIA_TILES)
+            .map(|(a, kind)| SentItem::MediaTile {
+                kind: if *kind == AttachKind::Video { MediaKind::Video } else { MediaKind::Image },
+                width: tile_w,
+                height: tile_h,
+                duration: String::new(),
+                path: (!a.path.is_empty()).then(|| a.path.clone()),
+            })
+            .collect();
+        rows.push(media_row);
+    }
+
+    let mut file_row: Vec<SentItem> = files
+        .iter()
+        .take(MAX_FILE_PILLS)
+        .map(|(a, kind)| SentItem::Pill {
+            kind: *kind,
+            name: a.name.clone(),
+            meta: String::new(),
+            full: a.name.clone(),
+            hovered: false,
+        })
+        .collect();
+    if hidden_total > 0 {
+        file_row.push(SentItem::MoreChip {
+            label: format!("+{hidden_total} more"),
+            open: false,
+        });
+    }
+    if !file_row.is_empty() {
+        rows.push(file_row);
+    }
+
+    let time_str = at_ms
+        .map(|ms| format_clock_12h(ms / 1_000, local_utc_offset_secs()))
+        .unwrap_or_default();
+    let count_str = if attachments.len() > 1 {
+        format!("{} attachments", attachments.len())
     } else {
         String::new()
     };
-    (kind, meta)
+    let meta = match (count_str.is_empty(), time_str.is_empty()) {
+        (false, false) => format!("{count_str} · {time_str}"),
+        (false, true) => count_str,
+        (true, false) => time_str,
+        (true, true) => String::new(),
+    };
+    (rows, meta)
 }
 
 /// Converts staged [`ChatAttachment`] items into Turnout composer chips.
@@ -1244,6 +1349,7 @@ pub fn composer_attachments_from_staged(staged: &[ChatAttachment]) -> Vec<Compos
                 name: a.name.clone(),
                 meta,
                 progress: 100,
+                path: (!a.path.is_empty()).then(|| a.path.clone()),
             }
         })
         .collect()
@@ -1305,15 +1411,53 @@ mod tests {
         };
         let model = center_from_live_chat("Fix", &[msg], ChatMode::Ask, false, "", None, &[]);
         match &model.items[1] {
-            ConversationItem::SentMessage { rows, text, .. } => {
+            ConversationItem::SentMessage { rows, text, meta } => {
                 assert_eq!(text, "Check this screenshot");
-                assert_eq!(rows.len(), 1);
-                assert_eq!(rows[0].len(), 2);
-                assert!(matches!(&rows[0][0], SentItem::Pill { kind: AttachKind::Image, name, meta, .. } if name == "shot.png" && meta == "12 KB"));
-                assert!(matches!(&rows[0][1], SentItem::Pill { kind: AttachKind::Paste, name, meta, .. } if name == "Pasted text" && meta == "42 lines"));
+                assert_eq!(meta, "2 attachments");
+                assert_eq!(rows.len(), 2);
+                assert_eq!(rows[0].len(), 1);
+                assert!(matches!(
+                    &rows[0][0],
+                    SentItem::MediaTile { kind: MediaKind::Image, width, height, path: Some(p), .. }
+                        if (*width - 176.0).abs() < 0.1 && (*height - 110.0).abs() < 0.1 && p == "/tmp/shot.png"
+                ));
+                assert_eq!(rows[1].len(), 1);
+                assert!(matches!(
+                    &rows[1][0],
+                    SentItem::Pill { kind: AttachKind::Paste, name, .. } if name == "Pasted text"
+                ));
             }
             other => panic!("expected SentMessage, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn sent_attachments_cap_at_three_media_three_files_plus_more_chip() {
+        let mut attachments = Vec::new();
+        for i in 0..4 {
+            attachments.push(ChatAttachment {
+                name: format!("shot-{i}.png"),
+                path: format!("/tmp/shot-{i}.png"),
+                kind: ChatAttachmentKind::Image,
+                bytes: 10_000,
+                lines: None,
+            });
+        }
+        for i in 0..5 {
+            attachments.push(ChatAttachment {
+                name: format!("file-{i}.rs"),
+                path: format!("/tmp/file-{i}.rs"),
+                kind: ChatAttachmentKind::File,
+                bytes: 2_000,
+                lines: Some(40),
+            });
+        }
+        let (rows, meta) = sent_attachment_rows(&attachments, None);
+        assert_eq!(meta, "9 attachments");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].len(), 3);
+        assert_eq!(rows[1].len(), 4);
+        assert!(matches!(&rows[1][3], SentItem::MoreChip { label, open: false } if label == "+3 more"));
     }
 
     #[test]
@@ -1373,5 +1517,40 @@ mod tests {
         assert_eq!(parse_utc_offset_secs("-0530"), -(5 * 3600 + 30 * 60));
         assert_eq!(parse_utc_offset_secs("+日本語"), 0);
         assert_eq!(parse_utc_offset_secs(""), 0);
+    }
+
+    #[test]
+    fn composer_percent_uses_last_request_context_and_model_window() {
+        let mut msg = ChatMessage {
+            id: 1,
+            role: ChatRole::Assistant,
+            content: "Done.".into(),
+            provider: Some(ProviderKey::Antigravity),
+            model: Some("gemini-4-neon".into()),
+            route_reason: None,
+            tool_calls: Vec::new(),
+            thinking: None,
+            changed_files: Vec::new(),
+            status: ChatTurnStatus::Answered,
+            usage: Some(jev_chat_core::ipc::ChatUsage {
+                input_tokens: 72_000,
+                output_tokens: 1_500,
+                cache_read_tokens: 50_000,
+                context_tokens: Some(15_000),
+                context_window: Some(1_000_000),
+            }),
+            attachments: Vec::new(),
+            took_ms: Some(1_000),
+            at_ms: None,
+        };
+        let mut state = ChatSessionState::fresh("/tmp".into(), Vec::new(), jev_chat_core::choices::ChatChoices::default());
+        state.messages = vec![msg.clone()];
+        let model = center_from_session_state(&state, "Test", "", &[], false, true, None);
+        assert_eq!(model.composer.percent, 1);
+
+        msg.usage.as_mut().unwrap().context_tokens = None;
+        state.messages = vec![msg];
+        let unknown = center_from_session_state(&state, "Test", "", &[], false, true, None);
+        assert_eq!(unknown.composer.percent, 0);
     }
 }

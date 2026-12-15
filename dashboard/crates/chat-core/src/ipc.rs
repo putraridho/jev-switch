@@ -138,6 +138,14 @@ pub struct ChatUsage {
     /// Tokens read from prompt cache.
     #[cfg_attr(feature = "bindings", ts(type = "number"))]
     pub cache_read_tokens: u64,
+    /// Context size of the turn's last request, when reported by the provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(type = "number | null"))]
+    pub context_tokens: Option<u64>,
+    /// Context window of the model that handled the turn, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(type = "number | null"))]
+    pub context_window: Option<u64>,
 }
 
 /// What an attachment is, which decides how it reaches the model.

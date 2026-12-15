@@ -71,7 +71,7 @@ where
                     .text_size(px(size))
                     .line_height(px(size + 7.0))
                     .text_color(p.text)
-                    .child(styled_spans(spans, FontWeight::SEMIBOLD, p.text, show_cursor, p))
+                    .child(render_spans(spans, size, FontWeight::SEMIBOLD, p.text, show_cursor, p))
                     .into_any_element()
             }
             MarkdownBlock::Paragraph(spans) => div()
@@ -80,7 +80,7 @@ where
                 .text_size(px(body_px))
                 .line_height(px(line_h))
                 .text_color(p.text)
-                .child(styled_spans(spans, FontWeight::NORMAL, p.text, show_cursor, p))
+                .child(render_spans(spans, body_px, FontWeight::NORMAL, p.text, show_cursor, p))
                 .into_any_element(),
             MarkdownBlock::ListItem { marker, depth, spans } => {
                 let indent = f32::from(*depth) * 16.0;
@@ -107,7 +107,7 @@ where
                             .flex_1()
                             .min_w_0()
                             .text_color(p.text)
-                            .child(styled_spans(spans, FontWeight::NORMAL, p.text, show_cursor, p)),
+                            .child(render_spans(spans, body_px, FontWeight::NORMAL, p.text, show_cursor, p)),
                     )
                     .into_any_element()
             }
@@ -120,7 +120,7 @@ where
                 .text_size(px(body_px))
                 .line_height(px(line_h))
                 .text_color(p.text2)
-                .child(styled_spans(spans, FontWeight::NORMAL, p.text2, show_cursor, p))
+                .child(render_spans(spans, body_px, FontWeight::NORMAL, p.text2, show_cursor, p))
                 .into_any_element(),
             MarkdownBlock::CodeBlock { lang, code } => {
                 let code_to_copy = code.clone();
@@ -219,6 +219,72 @@ where
         col = col.child(el);
     }
     col
+}
+
+fn render_spans(
+    spans: &[RichSpan],
+    text_px: f32,
+    base_weight: FontWeight,
+    base_color: Hsla,
+    streaming: bool,
+    p: &Palette,
+) -> AnyElement {
+    if !spans.iter().any(|s| s.code && !s.text.is_empty()) {
+        return styled_spans(spans, base_weight, base_color, streaming, p).into_any_element();
+    }
+
+    let code_px = (text_px - 1.0).max(11.0);
+    let code_lh = (code_px * 1.45).round();
+    let mut row = div().w_full().min_w_0().flex().flex_wrap().items_center();
+
+    for span in spans {
+        if span.text.is_empty() {
+            continue;
+        }
+        if span.code {
+            row = row.child(
+                div()
+                    .py(px(1.0))
+                    .px(px(5.0))
+                    .rounded(px(4.0))
+                    .bg(p.raised)
+                    .font_family(MONO)
+                    .text_size(px(code_px))
+                    .line_height(px(code_lh))
+                    .text_color(p.text)
+                    .child(SharedString::from(span.text.clone())),
+            );
+        } else {
+            let mut f = font(SANS);
+            f.weight = if span.bold { FontWeight::BOLD } else { base_weight };
+            if span.italic {
+                f.style = FontStyle::Italic;
+            }
+            let color = if span.link.is_some() { p.text } else { base_color };
+            let underline = span.link.as_ref().map(|_| UnderlineStyle {
+                thickness: px(1.0),
+                color: Some(p.text2),
+                wavy: false,
+            });
+            for word in span.text.split_inclusive(' ') {
+                let run = TextRun {
+                    len: word.len(),
+                    font: f.clone(),
+                    color,
+                    background_color: None,
+                    underline,
+                    strikethrough: None,
+                };
+                row = row.child(StyledText::new(SharedString::from(word.to_owned())).with_runs(vec![run]));
+            }
+        }
+    }
+
+    if streaming {
+        row = row.child(div().ml(px(3.0)).w(px(7.0)).h(px(14.0)).rounded(px(1.0)).bg(p.text2));
+    }
+
+    row.into_any_element()
 }
 
 fn styled_spans(

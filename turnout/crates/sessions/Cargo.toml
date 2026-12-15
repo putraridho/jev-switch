@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 gpui.workspace = true
+chrono.workspace = true
 turnout-kit.workspace = true
 jev-chat-core.workspace = true
 

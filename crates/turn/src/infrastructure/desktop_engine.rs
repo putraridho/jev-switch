@@ -138,3 +138,8 @@ pub fn catalog_models() -> Vec<(ProviderId, &'static str)> {
         .map(|spec| (spec.provider, spec.id))
         .collect()
 }
+
+/// Catalog context window size in tokens for `(provider, model)`, when known.
+pub fn model_context_window(provider: ProviderId, model: &str) -> Option<u64> {
+    model_table::find(provider, model).map(|spec| spec.context_tokens)
+}

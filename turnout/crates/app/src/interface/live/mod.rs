@@ -4,12 +4,16 @@ mod changes;
 mod chat;
 mod chrome;
 mod menus;
+mod preview;
 mod settings;
 
-use std::cell::Cell;
+use preview::LiveAttachmentPreview;
+
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -21,18 +25,22 @@ use gpui::{
 use jev_chat_core::ipc::{ChatAttachment, ChatDecision, ChatMode, ChatPin, ChatRole, ChatSessionState};
 use jev_usage_core::ipc::ProviderKey;
 use turnout_conversation::domain::{
-    format_session_markdown, is_long_paste, CommandMenuEntry, CommandMenuModel, ComposerSpec, ConversationItem,
-    TurnBlock, VerifyMode, MAX_ATTACHMENTS,
+    format_attachment_size, format_session_markdown, is_long_paste, CommandMenuEntry, CommandMenuModel,
+    ComposerSpec, ConversationItem, TurnBlock, VerifyMode, MAX_ATTACHMENTS,
 };
 use turnout_conversation::infrastructure::{center_from_session_state_revealed, composer_attachments_from_staged};
-use turnout_conversation::interface::composer::render_composer_attachment;
-use turnout_conversation::interface::turns::{render_conversation_interactive_for_chat, TurnActionHandlers};
+use turnout_conversation::interface::composer::{
+    render_attachment_pill_with_path, render_composer_attachment, render_more_chip,
+};
+use turnout_conversation::interface::turns::{
+    render_conversation_interactive_for_chat, LiveStepScroll, TurnActionHandlers,
+};
 use turnout_details::domain::{DetailsSidebar, DiffFile, DiffItem, DiffLineKind, FileStatus, ReviewChangesModel, UsageEntry};
 use turnout_details::render_provider_usage;
 use turnout_kit::interface::parts::{
-    brand_mark, button, code_span, diff_counts, enter_animation, icon_button, kbd, menu_box, menu_divider, menu_item,
-    overlay, pulsing_status_dot, section_header, smooth_transition, status_dot, switch_pill, turnout_icon, usage_ring,
-    vertical_scrollbar, MenuRowSpec,
+    bottom_pin_scroll, brand_mark, button, caret_blink_animation, code_span, diff_counts, enter_animation, icon_button,
+    kbd, menu_box, menu_divider, menu_item, overlay, pulsing_status_dot, section_header, smooth_transition, status_dot,
+    switch_pill, turnout_icon, usage_ring, vertical_scrollbar, MenuRowSpec,
 };
 use turnout_kit::{ButtonVariant, IconName, Palette, ProviderMark, Spacing, Status, TextSize, ThemeMode, MONO, SANS, SERIF};
 use turnout_sessions::domain::SessionsSidebar;
@@ -364,6 +372,8 @@ pub struct LiveUiState {
     pub hovered_rewind: Option<usize>,
     /// Rewind checkpoint awaiting confirmation (`Put files back to before this turn`).
     pub pending_rewind: Option<PendingRewind>,
+    /// Active full-window attachment preview lightbox (`3.2 · Attachment preview`).
+    pub attachment_preview: Option<LiveAttachmentPreview>,
     /// Brief toast message shown after a session/turn action completes.
     pub toast: Option<SharedString>,
     /// Active filter tab in the left `Sessions` rail.
@@ -402,6 +412,12 @@ pub struct LiveUiState {
     pub details_scroll: ScrollHandle,
     /// Scroll handle for the conversation transcript.
     pub transcript_scroll: ScrollHandle,
+    /// Scroll handle for the active streaming step bar's step list.
+    pub live_steps_scroll: ScrollHandle,
+    /// Per-step-bar scroll handles for finished/historical step lists.
+    pub step_scrolls: Rc<RefCell<HashMap<usize, ScrollHandle>>>,
+    /// Keeps the active streaming step list pinned to its bottom as new steps arrive.
+    pub live_steps_pin_to_bottom: bool,
     /// Scroll handle for the `Commands` palette.
     pub commands_scroll: ScrollHandle,
     /// Scroll handle for the model picker submenu.
@@ -412,6 +428,10 @@ pub struct LiveUiState {
     pub changes_files_scroll: ScrollHandle,
     /// Scroll handle for `Settings` pages.
     pub settings_scroll: ScrollHandle,
+    /// Scroll handle for expanded composer attachment pills (> 6 attachments).
+    pub attachments_scroll: ScrollHandle,
+    /// Whether the composer attachment strip (> 6 attachments) is expanded to its 3-row scroll box.
+    pub attachments_expanded: bool,
     /// Explicit user expand/collapse overrides per step-bar index (`None` follows each bar's default).
     pub step_overrides: HashMap<usize, bool>,
     /// Keeps the transcript pinned to the post-layout bottom while streaming or after sending.
@@ -471,6 +491,7 @@ impl LiveUiState {
             archived_sessions: HashSet::new(),
             hovered_rewind: None,
             pending_rewind: None,
+            attachment_preview: None,
             toast: None,
             session_filter: SessionFilter::All,
             command_index: 0,
@@ -490,11 +511,16 @@ impl LiveUiState {
             sessions_scroll: ScrollHandle::new(),
             details_scroll: ScrollHandle::new(),
             transcript_scroll: ScrollHandle::new(),
+            live_steps_scroll: ScrollHandle::new(),
+            step_scrolls: Rc::new(RefCell::new(HashMap::new())),
+            live_steps_pin_to_bottom: true,
             commands_scroll: ScrollHandle::new(),
             model_submenu_scroll: ScrollHandle::new(),
             changes_scroll: ScrollHandle::new(),
             changes_files_scroll: ScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
+            attachments_scroll: ScrollHandle::new(),
+            attachments_expanded: false,
             step_overrides: HashMap::new(),
             pin_to_bottom: true,
             copied_key: None,
@@ -564,6 +590,7 @@ impl LiveUiState {
                         if let Some(live) = &mut shell.live {
                             let was_busy = live.chat.busy;
                             let switched_chat = live.chat.chat_id != chat.chat_id;
+                            let steps_grew = chat.streaming_tools.len() > live.chat.streaming_tools.len();
                             let grew = chat.messages.len() != live.chat.messages.len()
                                 || chat.streaming_text.len() != live.chat.streaming_text.len()
                                 || chat.streaming_tools.len() != live.chat.streaming_tools.len()
@@ -571,8 +598,13 @@ impl LiveUiState {
                             let max_y = f32::from(live.transcript_scroll.max_offset().y);
                             let scrolled = (-f32::from(live.transcript_scroll.offset().y)).max(0.0);
                             let near_bottom = max_y <= 1.0 || scrolled + 100.0 >= max_y;
+                            let steps_max_y = f32::from(live.live_steps_scroll.max_offset().y);
+                            let steps_scrolled = (-f32::from(live.live_steps_scroll.offset().y)).max(0.0);
+                            let steps_near_bottom = steps_max_y <= 1.0 || steps_scrolled + 32.0 >= steps_max_y;
                             if !was_busy && chat.busy {
                                 live.turn_started_at = Some(Instant::now());
+                                live.live_steps_pin_to_bottom = true;
+                                live.live_steps_scroll.set_offset(point(px(0.0), px(0.0)));
                             } else if !chat.busy {
                                 live.turn_started_at = None;
                             }
@@ -583,10 +615,20 @@ impl LiveUiState {
                             live.chat = chat;
                             if switched_chat {
                                 live.step_overrides.clear();
+                                live.step_scrolls.borrow_mut().clear();
+                                live.attachments_expanded = false;
+                                live.attachment_preview = None;
                                 live.pin_to_bottom = true;
+                                live.live_steps_pin_to_bottom = true;
+                                live.live_steps_scroll.set_offset(point(px(0.0), px(0.0)));
                                 live.transcript_scroll.scroll_to_bottom();
-                            } else if (grew || (was_busy && !live.chat.busy)) && (near_bottom || live.pin_to_bottom) {
-                                live.pin_to_bottom = true;
+                            } else {
+                                if (grew || (was_busy && !live.chat.busy)) && (near_bottom || live.pin_to_bottom) {
+                                    live.pin_to_bottom = true;
+                                }
+                                if steps_grew && (steps_near_bottom || live.live_steps_pin_to_bottom) {
+                                    live.live_steps_pin_to_bottom = true;
+                                }
                             }
                             cx.notify();
                         }
@@ -1753,6 +1795,12 @@ impl TurnoutShell {
             }))
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| {
                 if let Some(live) = &mut this.live {
+                    if let Some(prev) = &mut live.attachment_preview {
+                        if prev.prev() {
+                            cx.notify();
+                        }
+                        return;
+                    }
                     let sel = live.selection_range();
                     let next = if !sel.is_empty() {
                         sel.start
@@ -1767,6 +1815,12 @@ impl TurnoutShell {
             }))
             .on_action(cx.listener(|this, _: &MoveRight, _, cx| {
                 if let Some(live) = &mut this.live {
+                    if let Some(prev) = &mut live.attachment_preview {
+                        if prev.next() {
+                            cx.notify();
+                        }
+                        return;
+                    }
                     let sel = live.selection_range();
                     let next = if !sel.is_empty() {
                         sel.end
@@ -2035,6 +2089,10 @@ impl TurnoutShell {
             }))
             .on_action(cx.listener(|this, _: &Escape, _, cx| {
                 if let Some(live) = &mut this.live {
+                    if live.attachment_preview.take().is_some() {
+                        cx.notify();
+                        return;
+                    }
                     if live.pending_rewind.take().is_some() {
                         cx.notify();
                         return;

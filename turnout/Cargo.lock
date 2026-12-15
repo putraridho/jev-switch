@@ -6328,6 +6328,7 @@ dependencies = [
 name = "turnout-sessions"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "gpui",
  "jev-chat-core",
  "turnout-kit",

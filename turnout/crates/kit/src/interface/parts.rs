@@ -298,6 +298,11 @@ pub fn pulse_animation() -> Animation {
     Animation::new(Duration::from_millis(2000)).repeat()
 }
 
+/// `1.06 s` repeating blink cycle for the composer block cursor.
+pub fn caret_blink_animation() -> Animation {
+    Animation::new(Duration::from_millis(1060)).repeat()
+}
+
 /// Draws a `6 px` status dot that gently breathes while [`Status::Working`].
 pub fn pulsing_status_dot(id: impl Into<SharedString>, status: Status, p: &Palette) -> AnyElement {
     let dot = status_dot(status, p);
@@ -667,5 +672,31 @@ pub fn vertical_scrollbar(handle: &gpui::ScrollHandle, p: &Palette) -> AnyElemen
     .bottom_0()
     .right_0()
     .w(px(10.0))
+    .into_any_element()
+}
+
+/// Keeps a scrollable container pinned to its post-layout bottom, easing smoothly unless
+/// `reduce_motion` is set. Place as a sibling after the `.track_scroll(handle)` element.
+pub fn bottom_pin_scroll(handle: &gpui::ScrollHandle, reduce_motion: bool) -> AnyElement {
+    let scroll = handle.clone();
+    gpui::canvas(
+        |_, _, _| (),
+        move |_, _, window, _| {
+            let max_y = f32::from(scroll.max_offset().y);
+            let scrolled = (-f32::from(scroll.offset().y)).max(0.0);
+            let gap = max_y - scrolled;
+            if max_y > 0.5 && gap > 0.5 {
+                let next = if reduce_motion || gap <= 1.5 {
+                    max_y
+                } else {
+                    scrolled + (gap * 0.28).max(1.5).min(gap)
+                };
+                scroll.set_offset(gpui::point(px(0.0), px(-next)));
+                window.request_animation_frame();
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
     .into_any_element()
 }

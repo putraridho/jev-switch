@@ -1,9 +1,65 @@
 //! Live `jev-chat-core` session history mapper and design fixtures for `SessionsPane`.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use chrono::{DateTime, Local, TimeZone};
 use jev_chat_core::ipc::{ChatBackgroundSession, ChatHistoryEntry};
 use turnout_kit::Status;
 
 use crate::domain::{FolderInfo, SessionGroup, SessionSummary, SessionsSidebar};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DayBucket {
+    Today,
+    Yesterday,
+    Earlier,
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn session_time_and_bucket<Tz: TimeZone>(
+    saved_ms: u64,
+    turns: u32,
+    now_ms: u64,
+    tz: &Tz,
+) -> (String, DayBucket)
+where
+    Tz::Offset: std::fmt::Display,
+{
+    if saved_ms == 0 {
+        return (format!("{turns}t"), DayBucket::Today);
+    }
+    let Some(saved_utc) = i64::try_from(saved_ms).ok().and_then(DateTime::from_timestamp_millis) else {
+        return (format!("{turns}t"), DayBucket::Today);
+    };
+    let Some(now_utc) = i64::try_from(now_ms).ok().and_then(DateTime::from_timestamp_millis) else {
+        return (format!("{turns}t"), DayBucket::Today);
+    };
+    let saved_local = saved_utc.with_timezone(tz);
+    let now_local = now_utc.with_timezone(tz);
+    let days_ago = now_local.date_naive().signed_duration_since(saved_local.date_naive()).num_days();
+    if days_ago <= 0 {
+        let secs = now_ms.saturating_sub(saved_ms) / 1000;
+        let label = if secs < 60 {
+            "now".to_owned()
+        } else if secs < 3600 {
+            format!("{}m", secs / 60)
+        } else {
+            format!("{}h", secs / 3600)
+        };
+        (label, DayBucket::Today)
+    } else if days_ago == 1 {
+        (saved_local.format("%a").to_string(), DayBucket::Yesterday)
+    } else if days_ago < 7 {
+        (saved_local.format("%a").to_string(), DayBucket::Earlier)
+    } else {
+        (saved_local.format("%b %-d").to_string(), DayBucket::Earlier)
+    }
+}
 
 fn row(id: &str, title: &str, time: &str, note: &str, status: Status, selected: bool) -> SessionSummary {
     SessionSummary {
@@ -84,7 +140,22 @@ pub fn sidebar_from_live_history(
     background: &[ChatBackgroundSession],
     history: &[ChatHistoryEntry],
 ) -> SessionsSidebar {
-    let mut rows = Vec::new();
+    sidebar_from_live_history_at(folder_path, background, history, now_epoch_ms(), &Local)
+}
+
+fn sidebar_from_live_history_at<Tz: TimeZone>(
+    folder_path: &str,
+    background: &[ChatBackgroundSession],
+    history: &[ChatHistoryEntry],
+    now_ms: u64,
+    tz: &Tz,
+) -> SessionsSidebar
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let mut today_rows = Vec::new();
+    let mut yesterday_rows = Vec::new();
+    let mut earlier_rows = Vec::new();
     let mut active_count = 0_usize;
     for bg in background {
         if bg.busy || bg.waiting {
@@ -104,7 +175,7 @@ pub fn sidebar_from_live_history(
         } else {
             String::new()
         };
-        rows.push(SessionSummary {
+        today_rows.push(SessionSummary {
             id: format!("bg-{}", bg.chat_id),
             title: bg.title.clone(),
             time: "now".into(),
@@ -125,32 +196,48 @@ pub fn sidebar_from_live_history(
                 .file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n == folder_name);
-        rows.push(SessionSummary {
+        let (time, bucket) = session_time_and_bucket(entry.saved_ms, entry.turns, now_ms, tz);
+        let summary = SessionSummary {
             id: entry.path.clone(),
             title: if entry.title.is_empty() { "Untitled session".into() } else { entry.title.clone() },
-            time: format!("{}t", entry.turns),
+            time,
             note: String::new(),
             status: if entry.current { Status::Done } else { Status::Idle },
             selected: entry.current,
             in_folder,
-        });
+        };
+        match bucket {
+            DayBucket::Today => today_rows.push(summary),
+            DayBucket::Yesterday => yesterday_rows.push(summary),
+            DayBucket::Earlier => earlier_rows.push(summary),
+        }
     }
+    let total_rows = today_rows.len() + yesterday_rows.len() + earlier_rows.len();
     let meta = if active_count > 0 {
         format!("{active_count} active")
-    } else if !rows.is_empty() {
-        format!("{}", rows.len())
+    } else if total_rows > 0 {
+        format!("{total_rows}")
     } else {
         String::new()
     };
+    let mut groups = vec![SessionGroup { label: None, rows: today_rows }];
+    if !yesterday_rows.is_empty() {
+        groups.push(SessionGroup { label: Some("Yesterday".into()), rows: yesterday_rows });
+    }
+    if !earlier_rows.is_empty() {
+        groups.push(SessionGroup { label: Some("Earlier".into()), rows: earlier_rows });
+    }
     SessionsSidebar {
         meta,
-        groups: vec![SessionGroup { label: None, rows }],
+        groups,
         folder: FolderInfo::from_display_path(folder_path),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use chrono::FixedOffset;
+
     use super::*;
 
     #[test]
@@ -159,5 +246,45 @@ mod tests {
         assert_eq!(sb.groups.len(), 2);
         assert_eq!(sb.groups[0].rows.len(), 4);
         assert_eq!(sb.groups[1].rows.len(), 2);
+    }
+
+    #[test]
+    fn live_history_formats_relative_time_and_groups_by_day() {
+        let utc = FixedOffset::east_opt(0).unwrap();
+        // 2026-12-15 14:00:00 UTC (Tuesday)
+        let now_ms = 1_797_343_200_000_u64;
+        let entry = |title: &str, saved_ms: u64| ChatHistoryEntry {
+            path: title.into(),
+            project: "/proj/parser".into(),
+            title: title.into(),
+            saved_ms,
+            turns: 3,
+            providers: vec![],
+            pinned: false,
+            tags: vec![],
+            archived: false,
+            current: false,
+        };
+        let history = vec![
+            entry("Just now", now_ms - 20_000),
+            entry("Two mins", now_ms - 2 * 60_000),
+            entry("Two hours", now_ms - 2 * 3_600_000),
+            entry("Yesterday", now_ms - 24 * 3_600_000),
+            entry("Three days ago", now_ms - 3 * 86_400_000),
+            entry("Two weeks ago", now_ms - 14 * 86_400_000),
+        ];
+
+        let sb = sidebar_from_live_history_at("/proj/parser", &[], &history, now_ms, &utc);
+        assert_eq!(sb.groups.len(), 3);
+        assert_eq!(sb.groups[0].label, None);
+        assert_eq!(
+            sb.groups[0].rows.iter().map(|r| r.time.as_str()).collect::<Vec<_>>(),
+            vec!["now", "2m", "2h"]
+        );
+        assert_eq!(sb.groups[1].label.as_deref(), Some("Yesterday"));
+        assert_eq!(sb.groups[1].rows[0].time, "Mon");
+        assert_eq!(sb.groups[2].label.as_deref(), Some("Earlier"));
+        assert_eq!(sb.groups[2].rows[0].time, "Sat");
+        assert_eq!(sb.groups[2].rows[1].time, "Dec 1");
     }
 }

@@ -1,11 +1,13 @@
 //! GPUI rendering of conversation items, turns, step bars, logs, failover details and fail cards.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnimationExt, AnyElement, App, Div, FontWeight, MouseButton, SharedString, Window};
+use gpui::{div, prelude::*, px, AnimationExt, AnyElement, App, Div, FontWeight, MouseButton, ScrollHandle, SharedString, Window};
 use turnout_kit::interface::parts::{
-    brand_mark, button, code_span, enter_animation, file_chip, icon_button, pulse_animation, pulsing_status_dot,
-    status_dot, turnout_icon,
+    bottom_pin_scroll, brand_mark, button, code_span, enter_animation, file_chip, icon_button, pulse_animation,
+    pulsing_status_dot, status_dot, turnout_icon, vertical_scrollbar,
 };
 use turnout_kit::{IconName, Palette, Status, MONO, SERIF};
 
@@ -13,7 +15,7 @@ use crate::domain::{
     ConversationItem, FailCardSpec, InlineSpan, LogBlockSpec, LogStatus, SentItem, StepBarSpec,
     StepListEntry, StepState, SwitchDetailsSpec, TurnActionsSpec, TurnBlock, TurnHeaderKind,
 };
-use crate::interface::composer::{render_attachment_pill, render_media_tile, render_more_chip};
+use crate::interface::composer::{render_attachment_pill, render_media_tile_with_path, render_more_chip};
 use crate::interface::markdown::{render_markdown_blocks, render_markdown_blocks_keyed};
 
 /// Renders the scrolling/flex conversation area (`Conversation`: `flex_1`, `gap(20)`, `padding: 32 24 16`).
@@ -41,8 +43,30 @@ fn arrive_row<E: gpui::Styled + IntoElement + 'static>(id: SharedString, rise: f
     .into_any_element()
 }
 
+/// Scroll tracking for expanded step lists so every step container scrolls independently of the
+/// outer transcript and the active streaming step list stays pinned to its bottom while running.
+#[derive(Clone)]
+pub struct LiveStepScroll {
+    /// Scroll handle bound to the active step bar's scrollable list.
+    pub handle: ScrollHandle,
+    /// Per-step-bar scroll handles for finished/historical step bars, created on demand.
+    pub handles: Rc<RefCell<HashMap<usize, ScrollHandle>>>,
+    /// Keeps the active step list pinned to its bottom while new steps arrive.
+    pub pin_to_bottom: bool,
+    /// Snaps immediately instead of easing when reduced motion is enabled.
+    pub reduce_motion: bool,
+}
+
+fn should_consume_nested_scroll(dy: f32, cur_y: f32, max_y: f32) -> bool {
+    if max_y <= 1.0 || dy == 0.0 {
+        return false;
+    }
+    let old_y = cur_y - dy;
+    (dy > 0.0 && old_y < -0.5) || (dy < 0.0 && old_y > -(max_y - 0.5))
+}
+
 /// Callbacks for interactive live conversation turns.
-pub struct TurnActionHandlers<F, C, O, R, H> {
+pub struct TurnActionHandlers<F, C, O, R, H, S, P> {
     /// Toggles a `StepBar` open/closed by index.
     pub on_toggle_step: F,
     /// Copies text to the clipboard under a feedback key.
@@ -53,6 +77,10 @@ pub struct TurnActionHandlers<F, C, O, R, H> {
     pub on_rewind: R,
     /// Tracks hover state over a turn's rewind button (`Some(turn_idx)` or `None`).
     pub on_hover_rewind: H,
+    /// Updates whether the active step list stays pinned to its bottom on scroll.
+    pub on_step_pin: S,
+    /// Opens the attachment preview lightbox for `(user_msg_idx, row_idx, item_idx)`.
+    pub on_preview_attachment: P,
 }
 
 /// Renders an unbounded live conversation flow (for use inside an `overflow_y_scroll` viewport) with
@@ -80,12 +108,15 @@ where
         body_px,
         copied_key,
         None,
+        None,
         TurnActionHandlers {
             on_toggle_step,
             on_copy,
             on_open_file,
             on_rewind: |_: usize, _: Vec<String>, _: &mut Window, _: &mut App| {},
             on_hover_rewind: |_: Option<usize>, _: &mut Window, _: &mut App| {},
+            on_step_pin: |_: bool, _: &mut Window, _: &mut App| {},
+            on_preview_attachment: |_: usize, _: usize, _: usize, _: &mut Window, _: &mut App| {},
         },
         p,
     )
@@ -94,14 +125,15 @@ where
 /// [`render_conversation_interactive`] with per-part entrance animations scoped to `chat_id`,
 /// per-turn rewind action chips, hover tooltips, and timestamps.
 #[allow(clippy::too_many_arguments)]
-pub fn render_conversation_interactive_for_chat<F, C, O, R, H>(
+pub fn render_conversation_interactive_for_chat<F, C, O, R, H, S, P>(
     chat_id: u32,
     items: &[ConversationItem],
     step_overrides: &HashMap<usize, bool>,
     body_px: f32,
     copied_key: Option<&str>,
     hovered_rewind: Option<usize>,
-    handlers: TurnActionHandlers<F, C, O, R, H>,
+    live_step_scroll: Option<&LiveStepScroll>,
+    handlers: TurnActionHandlers<F, C, O, R, H, S, P>,
     p: &Palette,
 ) -> Div
 where
@@ -110,6 +142,8 @@ where
     O: Fn(String, &mut Window, &mut App) + Clone + 'static,
     R: Fn(usize, Vec<String>, &mut Window, &mut App) + Clone + 'static,
     H: Fn(Option<usize>, &mut Window, &mut App) + Clone + 'static,
+    S: Fn(bool, &mut Window, &mut App) + Clone + 'static,
+    P: Fn(usize, usize, usize, &mut Window, &mut App) + Clone + 'static,
 {
     let TurnActionHandlers {
         on_toggle_step,
@@ -117,6 +151,8 @@ where
         on_open_file,
         on_rewind,
         on_hover_rewind,
+        on_step_pin,
+        on_preview_attachment,
     } = handlers;
     let mut col = div()
         .w_full()
@@ -149,7 +185,17 @@ where
                             let mut toggled = bar.clone();
                             toggled.open = step_overrides.get(&idx).copied().unwrap_or(bar.open);
                             let cb = on_toggle_step.clone();
-                            let sb_el = render_step_bar_interactive_keyed(chat_id, &toggled, idx, Some(cb), p);
+                            let is_live = matches!(toggled.state, Status::Working | Status::Needs);
+                            let sb_el = render_step_bar_interactive_keyed(
+                                chat_id,
+                                &toggled,
+                                idx,
+                                is_live,
+                                Some(cb),
+                                live_step_scroll,
+                                Some(on_step_pin.clone()),
+                                p,
+                            );
                             turn = turn.child(arrive_row(
                                 SharedString::from(format!("{turn_key}-sb-{idx}")),
                                 4.0,
@@ -346,13 +392,61 @@ where
                 turn_idx += 1;
                 col = col.child(turn);
             }
-            ConversationItem::UserMessage(_) | ConversationItem::SentMessage { .. } => {
+            ConversationItem::UserMessage(_) => {
                 let anim_id = SharedString::from(format!("c{chat_id}-user-{user_idx}"));
                 user_idx += 1;
                 col = col.child(arrive_row(
                     anim_id,
                     4.0,
                     div().w_full().min_w_0().flex().flex_col().child(render_conversation_item(item, p)),
+                ));
+            }
+            ConversationItem::SentMessage { rows, text, meta } => {
+                let msg_user_idx = user_idx;
+                let anim_id = SharedString::from(format!("c{chat_id}-user-{user_idx}"));
+                user_idx += 1;
+                let mut wrap = div().self_end().max_w(px(680.0)).flex().flex_col().items_end().gap(px(6.0));
+                for (row_idx, row) in rows.iter().enumerate() {
+                    let mut r = div().flex().flex_wrap().gap(px(6.0)).items_end().justify_end();
+                    for (item_idx, sent) in row.iter().enumerate() {
+                        let cb = on_preview_attachment.clone();
+                        let el: Div = match sent {
+                            SentItem::MediaTile { kind, width, height, duration, path } => {
+                                render_media_tile_with_path(*kind, *width, *height, duration, path.as_deref(), p)
+                            }
+                            SentItem::Pill { kind, name, meta, full, hovered } => render_attachment_pill(
+                                *kind,
+                                name,
+                                meta,
+                                false,
+                                Some(180.0),
+                                full,
+                                *hovered,
+                                p,
+                            ),
+                            SentItem::MoreChip { label, open } => render_more_chip(label, *open, p),
+                        };
+                        r = r.child(
+                            el.id(SharedString::from(format!("c{chat_id}-sent-{msg_user_idx}-{row_idx}-{item_idx}")))
+                                .cursor_pointer()
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    cb(msg_user_idx, row_idx, item_idx, window, cx);
+                                }),
+                        );
+                    }
+                    wrap = wrap.child(r);
+                }
+                if !text.is_empty() {
+                    wrap = wrap.child(user_bubble(text, p));
+                }
+                if !meta.is_empty() {
+                    wrap = wrap.child(div().text_size(px(12.0)).text_color(p.faint).child(SharedString::from(meta.clone())));
+                }
+                col = col.child(arrive_row(
+                    anim_id,
+                    4.0,
+                    div().w_full().min_w_0().flex().flex_col().child(wrap),
                 ));
             }
             ConversationItem::RoutingNote { .. } => {
@@ -473,15 +567,16 @@ fn render_conversation_item(item: &ConversationItem, p: &Palette) -> AnyElement 
                 let mut r = div().flex().flex_wrap().gap(px(6.0)).items_end().justify_end();
                 for sent in row {
                     let el: AnyElement = match sent {
-                        SentItem::MediaTile { kind, width, height, duration } => {
-                            render_media_tile(*kind, *width, *height, duration, p).into_any_element()
+                        SentItem::MediaTile { kind, width, height, duration, path } => {
+                            render_media_tile_with_path(*kind, *width, *height, duration, path.as_deref(), p)
+                                .into_any_element()
                         }
                         SentItem::Pill { kind, name, meta, full, hovered } => render_attachment_pill(
                             *kind,
                             name,
                             meta,
                             false,
-                            None,
+                            Some(180.0),
                             full,
                             *hovered,
                             p,
@@ -791,7 +886,7 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
                 .text_color(p.muted)
                 .child(format!("Step {step_shown} of {} ·", bar.total)),
         )
-        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(bar.label.clone())));
+        .child(div().min_w_0().truncate().child(SharedString::from(bar.label.clone())));
     if let Some(t) = tail {
         title_line = title_line.child(div().flex_none().whitespace_nowrap().text_color(cur_color).child(t));
     }
@@ -925,23 +1020,29 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
     card
 }
 
-fn render_step_bar_interactive_keyed<F>(
+#[allow(clippy::too_many_arguments)]
+fn render_step_bar_interactive_keyed<F, S>(
     chat_id: u32,
     bar: &StepBarSpec,
     idx: usize,
+    is_live: bool,
     on_toggle: Option<F>,
+    live_scroll: Option<&LiveStepScroll>,
+    on_step_pin: Option<S>,
     p: &Palette,
 ) -> AnyElement
 where
     F: Fn(usize, bool, &mut Window, &mut App) + 'static,
+    S: Fn(bool, &mut Window, &mut App) + Clone + 'static,
 {
     let done = if bar.state == Status::Done { bar.total } else { bar.step.saturating_sub(1) };
     let cur = u32::from(bar.state != Status::Done);
     let rem = bar.total.saturating_sub(done + cur);
-    let sum = (done + cur + rem).max(1) as f32;
+    let show_rem = bar.state != Status::Done;
+    let effective_rem = if show_rem && rem == 0 { 1 } else { rem };
+    let sum = (done + cur + effective_rem).max(1) as f32;
     let done_f = done as f32;
     let cur_f = cur as f32;
-    let rem_f = rem as f32;
     let cur_color = match bar.state {
         Status::Working => p.text2,
         Status::Needs => p.needs,
@@ -953,9 +1054,16 @@ where
         track = track.child(div().h(px(3.0)).rounded(px(2.0)).bg(p.text).w(gpui::relative(done_f / sum)));
     }
     if cur_f > 0.0 {
-        track = track.child(div().h(px(3.0)).rounded(px(2.0)).bg(cur_color).w(gpui::relative(cur_f / sum)));
+        track = track.child(
+            div()
+                .h(px(3.0))
+                .min_w(px(4.0))
+                .rounded(px(2.0))
+                .bg(cur_color)
+                .w(gpui::relative(cur_f / sum)),
+        );
     }
-    if rem_f > 0.0 && bar.state != Status::Done {
+    if show_rem && effective_rem > 0 {
         track = track.child(div().h(px(3.0)).rounded(px(2.0)).bg(p.window_border).flex_1());
     }
     let step_shown = if bar.state == Status::Done { bar.total } else { bar.step };
@@ -979,18 +1087,27 @@ where
                 .text_color(p.muted)
                 .child(format!("Step {step_shown} of {} ·", bar.total)),
         )
-        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(bar.label.clone())));
+        .child(div().min_w_0().truncate().child(SharedString::from(bar.label.clone())));
     if let Some(t) = tail {
         title_line = title_line.child(div().flex_none().whitespace_nowrap().text_color(cur_color).child(t));
+    }
+    if !bar.detail.is_empty() {
+        title_line = title_line.child(
+            div()
+                .ml(px(6.0))
+                .max_w(px(220.0))
+                .truncate()
+                .font_family(MONO)
+                .text_size(px(12.0))
+                .text_color(p.muted)
+                .child(SharedString::from(bar.detail.clone())),
+        );
     }
     let hover_bg = p.text.opacity(0.06);
     let header_btn = div()
         .id(SharedString::from(format!("step-bar-toggle-{idx}")))
         .w_full()
         .min_w_0()
-        .py(px(2.0))
-        .px(px(4.0))
-        .mx(px(-4.0))
         .rounded(px(6.0))
         .hover(move |s| s.bg(hover_bg))
         .cursor_pointer()
@@ -1036,20 +1153,51 @@ where
         .child(header_btn);
     if bar.open && !bar.items.is_empty() {
         let mut list = div()
-            .id(SharedString::from(format!("step-bar-list-{idx}")))
+            .id(SharedString::from(format!("c{chat_id}-step-bar-list-{idx}")))
             .max_h(px(220.0))
             .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(2.0))
             .pt(px(8.0))
+            .pr(px(12.0))
             .border_t_1()
             .border_color(p.line);
+        let bound_handle = live_scroll.map(|scroll_cfg| {
+            if is_live {
+                scroll_cfg.handle.clone()
+            } else {
+                scroll_cfg.handles.borrow_mut().entry(idx).or_default().clone()
+            }
+        });
+        if let Some(scroll_handle) = &bound_handle {
+            let scroll = scroll_handle.clone();
+            let cb_pin = is_live.then(|| on_step_pin.clone()).flatten();
+            list = list.track_scroll(scroll_handle).on_scroll(move |ev: &gpui::ScrollEvent, window, cx| {
+                let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
+                let max_y = f32::from(scroll.max_offset().y);
+                let cur_y = f32::from(scroll.offset().y);
+                if should_consume_nested_scroll(dy, cur_y, max_y) {
+                    cx.stop_propagation();
+                }
+                if let Some(cb) = &cb_pin {
+                    if dy > 0.0 {
+                        cb(false, window, cx);
+                    } else if dy < 0.0 {
+                        let scrolled = (-cur_y).max(0.0);
+                        if max_y <= 1.0 || scrolled + 16.0 >= max_y {
+                            cb(true, window, cx);
+                        }
+                    }
+                }
+            });
+        }
         for (row_idx, item) in bar.items.iter().enumerate() {
             let row_el: AnyElement = match item {
                 StepListEntry::Summary { text, done } => div()
                     .w_full()
                     .min_w_0()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
@@ -1092,6 +1240,7 @@ where
                     let mut r = div()
                         .w_full()
                         .min_w_0()
+                        .flex_none()
                         .flex()
                         .items_center()
                         .gap(px(8.0))
@@ -1109,7 +1258,22 @@ where
             };
             list = list.child(row_el);
         }
-        card = card.child(list);
+        if let Some(scroll_handle) = &bound_handle {
+            let pin_el = live_scroll
+                .filter(|cfg| is_live && cfg.pin_to_bottom)
+                .map(|cfg| bottom_pin_scroll(scroll_handle, cfg.reduce_motion));
+            card = card.child(
+                div()
+                    .relative()
+                    .w_full()
+                    .min_w_0()
+                    .child(list)
+                    .children(pin_el)
+                    .child(vertical_scrollbar(scroll_handle, p)),
+            );
+        } else {
+            card = card.child(list);
+        }
     }
     card.into_any_element()
 }
@@ -1415,4 +1579,24 @@ fn render_turn_actions(actions: &TurnActionsSpec, p: &Palette) -> Div {
         );
     }
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_consume_nested_scroll;
+
+    #[test]
+    fn nested_scroll_consumes_only_when_container_can_scroll_in_direction() {
+        assert!(!should_consume_nested_scroll(-12.0, -12.0, 0.0));
+        assert!(!should_consume_nested_scroll(0.0, -40.0, 120.0));
+        // Middle of list: consumes both up and down.
+        assert!(should_consume_nested_scroll(10.0, -40.0, 120.0));
+        assert!(should_consume_nested_scroll(-10.0, -60.0, 120.0));
+        // Already at top (old_y = 0): scrolling up chains to outer transcript, down consumes.
+        assert!(!should_consume_nested_scroll(10.0, 10.0, 120.0));
+        assert!(should_consume_nested_scroll(-10.0, -10.0, 120.0));
+        // Already at bottom (old_y = -120): scrolling down chains to outer transcript, up consumes.
+        assert!(!should_consume_nested_scroll(-10.0, -130.0, 120.0));
+        assert!(should_consume_nested_scroll(10.0, -110.0, 120.0));
+    }
 }

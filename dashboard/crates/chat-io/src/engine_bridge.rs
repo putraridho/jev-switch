@@ -489,10 +489,22 @@ pub fn summarize_report(report: &engine::TurnReport) -> TurnSummary {
         .as_ref()
         .map(|cs| cs.files.iter().map(|f| f.path.clone()).collect())
         .unwrap_or_default();
+    let context_window = report
+        .usage
+        .as_ref()
+        .and_then(|u| u.window_tokens.map(u64::from))
+        .or_else(|| {
+            report
+                .provider
+                .zip(report.model.as_deref())
+                .and_then(|(provider, model)| engine::model_context_window(provider, model))
+        });
     let usage = report.usage.as_ref().map(|u| ChatUsage {
         input_tokens: u.input_tokens,
         output_tokens: u.output_tokens,
         cache_read_tokens: u.cached_input_tokens,
+        context_tokens: u.context_tokens,
+        context_window,
     });
     TurnSummary {
         status,

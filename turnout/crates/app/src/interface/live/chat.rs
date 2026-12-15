@@ -175,6 +175,9 @@ impl TurnoutShell {
         if let Some(pending) = &live.pending_rewind {
             root = root.child(self.render_rewind_confirm_modal(pending, p, cx));
         }
+        if let Some(preview) = &live.attachment_preview {
+            root = root.child(self.render_live_attachment_preview(preview, width, height, p, cx));
+        }
         if let Some(msg) = &live.toast {
             root = root.child(
                 div()
@@ -199,21 +202,30 @@ impl TurnoutShell {
 
     fn render_scrollable_transcript(&self, items: &[ConversationItem], p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let empty_map = HashMap::new();
-        let (chat_id, overrides, body_px, copied_key, hovered_rewind) = match &self.live {
+        let reduce_motion = cx.reduce_motion();
+        let (chat_id, overrides, body_px, copied_key, hovered_rewind, live_step_scroll) = match &self.live {
             Some(l) => (
                 l.chat.chat_id,
                 &l.step_overrides,
                 f32::from(l.text_size.px()),
                 l.copied_key.as_deref(),
                 l.hovered_rewind,
+                Some(LiveStepScroll {
+                    handle: l.live_steps_scroll.clone(),
+                    handles: l.step_scrolls.clone(),
+                    pin_to_bottom: l.live_steps_pin_to_bottom,
+                    reduce_motion,
+                }),
             ),
-            None => (0, &empty_map, 13.0, None, None),
+            None => (0, &empty_map, 13.0, None, None, None),
         };
         let entity_step = cx.entity().downgrade();
         let entity_copy = cx.entity().downgrade();
         let entity_file = cx.entity().downgrade();
         let entity_rewind = cx.entity().downgrade();
         let entity_hover = cx.entity().downgrade();
+        let entity_step_pin = cx.entity().downgrade();
+        let entity_preview = cx.entity().downgrade();
         let mut inner = render_conversation_interactive_for_chat(
             chat_id,
             items,
@@ -221,11 +233,15 @@ impl TurnoutShell {
             body_px,
             copied_key,
             hovered_rewind,
+            live_step_scroll.as_ref(),
             TurnActionHandlers {
                 on_toggle_step: move |idx: usize, next_open: bool, _: &mut Window, cx: &mut App| {
                     let _ = entity_step.update(cx, |this, cx| {
                         if let Some(l) = &mut this.live {
                             l.step_overrides.insert(idx, next_open);
+                            if next_open {
+                                l.live_steps_pin_to_bottom = true;
+                            }
                             cx.notify();
                         }
                     });
@@ -306,6 +322,75 @@ impl TurnoutShell {
                         }
                     });
                 },
+                on_step_pin: move |pinned: bool, _: &mut Window, cx: &mut App| {
+                    let _ = entity_step_pin.update(cx, |this, cx| {
+                        if let Some(l) = &mut this.live {
+                            if l.live_steps_pin_to_bottom != pinned {
+                                l.live_steps_pin_to_bottom = pinned;
+                                cx.notify();
+                            }
+                        }
+                    });
+                },
+                on_preview_attachment: move |user_msg_idx: usize, row_idx: usize, item_idx: usize, _: &mut Window, cx: &mut App| {
+                    let _ = entity_preview.update(cx, |this, cx| {
+                        if let Some(l) = &mut this.live {
+                            let user_msg = l
+                                .chat
+                                .messages
+                                .iter()
+                                .filter(|m| m.role == ChatRole::User)
+                                .nth(user_msg_idx);
+                            if let Some(msg) = user_msg {
+                                if msg.attachments.is_empty() {
+                                    return;
+                                }
+                                let mut media = Vec::new();
+                                let mut files = Vec::new();
+                                for a in &msg.attachments {
+                                    let is_folder = a.kind == jev_chat_core::ipc::ChatAttachmentKind::File
+                                        && a.bytes == 0
+                                        && std::path::Path::new(&a.path).is_dir();
+                                    let kind = turnout_conversation::domain::attach_kind_for_name(
+                                        &a.name,
+                                        a.kind == jev_chat_core::ipc::ChatAttachmentKind::Image,
+                                        a.kind == jev_chat_core::ipc::ChatAttachmentKind::Text,
+                                        is_folder,
+                                    );
+                                    if matches!(
+                                        kind,
+                                        turnout_conversation::domain::AttachKind::Image
+                                            | turnout_conversation::domain::AttachKind::Video
+                                    ) {
+                                        media.push(a.clone());
+                                    } else {
+                                        files.push(a.clone());
+                                    }
+                                }
+                                let media_len = media.len();
+                                let files_len = files.len();
+                                let mut ordered = media;
+                                ordered.extend(files);
+                                let selected = if media_len > 0 {
+                                    if row_idx == 0 {
+                                        item_idx.min(media_len.saturating_sub(1))
+                                    } else if item_idx < files_len.min(3) {
+                                        media_len + item_idx
+                                    } else {
+                                        0
+                                    }
+                                } else if item_idx < files_len.min(3) {
+                                    item_idx
+                                } else {
+                                    0
+                                };
+                                l.popup = None;
+                                l.attachment_preview = Some(LiveAttachmentPreview::new(ordered, selected, "sent"));
+                                cx.notify();
+                            }
+                        }
+                    });
+                },
             },
             p,
         );
@@ -340,28 +425,62 @@ impl TurnoutShell {
                 .children(self.hover_sheen("session-more-btn", 8.0, hover_bg));
             inner = inner.relative().child(more_hit);
         }
-        let pin_hook = self.live.as_ref().filter(|l| l.pin_to_bottom).map(|l| {
-            let scroll = l.transcript_scroll.clone();
-            canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
-                    let max_y = f32::from(scroll.max_offset().y);
-                    let scrolled = (-f32::from(scroll.offset().y)).max(0.0);
-                    let gap = max_y - scrolled;
-                    if max_y > 0.5 && gap > 0.5 {
-                        if gap <= 1.5 {
-                            scroll.set_offset(point(px(0.0), px(-max_y)));
-                        } else {
-                            let step = (gap * 0.28).max(1.5).min(gap);
-                            scroll.set_offset(point(px(0.0), px(-(scrolled + step))));
-                            window.request_animation_frame();
+        let pin_hook = self
+            .live
+            .as_ref()
+            .filter(|l| l.pin_to_bottom)
+            .map(|l| bottom_pin_scroll(&l.transcript_scroll, reduce_motion));
+        let show_scroll_bottom = self.live.as_ref().is_some_and(|l| {
+            if l.pin_to_bottom {
+                return false;
+            }
+            let max_y = f32::from(l.transcript_scroll.max_offset().y);
+            let scrolled = (-f32::from(l.transcript_scroll.offset().y)).max(0.0);
+            max_y > 48.0 && (max_y - scrolled) > 48.0
+        });
+        let scroll_bottom_btn = show_scroll_bottom.then(|| {
+            let busy = self.live.as_ref().is_some_and(|l| l.chat.busy);
+            let pill = div()
+                .h(px(30.0))
+                .px(px(12.0))
+                .rounded(px(999.0))
+                .bg(p.raised)
+                .border_1()
+                .border_color(p.line_strong)
+                .shadow_md()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .font_family(SANS)
+                .text_size(px(12.0))
+                .text_color(p.text)
+                .children(busy.then(|| pulsing_status_dot("scroll-bottom-dot", Status::Working, p)))
+                .child(if busy { "Jump to latest" } else { "Scroll to bottom" })
+                .child(turnout_icon(IconName::ChevronDown, 12.0, p.text2));
+            let btn = self
+                .cta_wrap("transcript-scroll-bottom-btn", 999.0, p.text.opacity(0.08), pill, cx)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(l) = &mut this.live {
+                            l.pin_to_bottom = true;
+                            cx.notify();
                         }
-                    }
-                },
-            )
-            .absolute()
-            .inset_0()
-            .into_any_element()
+                    }),
+                )
+                .with_animation("transcript-scroll-bottom", enter_animation(), |el, t| {
+                    el.opacity(t).relative().top(px(6.0 * (1.0 - t)))
+                });
+            div()
+                .absolute()
+                .bottom(px(12.0))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(btn)
+                .into_any_element()
         });
         let scroll_el = div()
             .id("turnout-transcript-scroll")
@@ -370,10 +489,19 @@ impl TurnoutShell {
             .w_full()
             .overflow_y_scroll()
             .when_some(self.live.as_ref(), |el, l| el.track_scroll(&l.transcript_scroll))
-            .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, _| {
-                if ev.delta.pixel_delta(px(20.0)).y > px(0.0) {
-                    if let Some(l) = &mut this.live {
+            .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
+                let dy = ev.delta.pixel_delta(px(20.0)).y;
+                if let Some(l) = &mut this.live {
+                    if dy > px(0.0) {
                         l.pin_to_bottom = false;
+                        cx.notify();
+                    } else if dy < px(0.0) && !l.pin_to_bottom {
+                        let max_y = f32::from(l.transcript_scroll.max_offset().y);
+                        let scrolled = (-f32::from(l.transcript_scroll.offset().y)).max(0.0);
+                        if max_y <= 1.0 || scrolled + 48.0 >= max_y {
+                            l.pin_to_bottom = true;
+                            cx.notify();
+                        }
                     }
                 }
             }))
@@ -387,6 +515,7 @@ impl TurnoutShell {
             .flex_col()
             .child(scroll_el)
             .children(pin_hook)
+            .children(scroll_bottom_btn)
             .children(self.live.as_ref().map(|l| vertical_scrollbar(&l.transcript_scroll, p)))
             .into_any_element()
     }
@@ -412,6 +541,17 @@ impl TurnoutShell {
         } else {
             p.line_strong
         };
+
+        let border_state = if drag_active {
+            "drag"
+        } else if spec.approval.is_some() {
+            "approval"
+        } else if focused {
+            "focus"
+        } else {
+            "idle"
+        };
+        let border_from = p.line_strong;
 
         let mut box_el = div()
             .w_full()
@@ -528,7 +668,12 @@ impl TurnoutShell {
                         }),
                     ),
                 );
-            box_el = box_el.child(bar);
+            let approval_anim_id = SharedString::from(format!("composer-approval-{}", perm.request_id));
+            box_el = box_el.child(
+                bar.with_animation(approval_anim_id, enter_animation(), |el, t| {
+                    el.opacity(t).relative().top(px(4.0 * (1.0 - t)))
+                }),
+            );
         }
 
         if !live.chat.queued.is_empty() {
@@ -613,7 +758,10 @@ impl TurnoutShell {
                                         }
                                     }),
                                 ),
-                        ),
+                        )
+                        .with_animation(SharedString::from(format!("composer-queued-in-{qid}")), enter_animation(), |el, t| {
+                            el.opacity(t).relative().top(px(3.0 * (1.0 - t)))
+                        }),
                 );
             }
             box_el = box_el.child(q_col);
@@ -621,26 +769,273 @@ impl TurnoutShell {
 
         if !live.staged.is_empty() {
             let chips = composer_attachments_from_staged(&live.staged);
-            let mut row = div().pt(px(12.0)).px(px(12.0)).flex().flex_wrap().gap(px(8.0));
-            for (idx, chip) in chips.iter().enumerate() {
-                row = row.child(
-                    render_composer_attachment(chip, p)
-                        .cursor_pointer()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                if let Some(l) = &mut this.live {
-                                    if idx < l.staged.len() {
-                                        l.staged.remove(idx);
+            if chips.len() <= 6 {
+                let mut row = div().pt(px(12.0)).px(px(12.0)).flex().flex_wrap().gap(px(8.0));
+                for (idx, chip) in chips.iter().enumerate() {
+                    let chip_anim_id = SharedString::from(format!(
+                        "composer-att-{idx}-{}",
+                        live.staged.get(idx).map_or("", |a| a.path.as_str())
+                    ));
+                    row = row.child(
+                        render_composer_attachment(chip, p)
+                            .cursor_pointer()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(l) = &mut this.live {
+                                        if idx < l.staged.len() {
+                                            l.popup = None;
+                                            l.attachment_preview = Some(LiveAttachmentPreview::new(
+                                                l.staged.clone(),
+                                                idx,
+                                                "ready to send",
+                                            ));
+                                            cx.notify();
+                                        }
+                                    }
+                                }),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("composer-att-rm-{idx}")))
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right_0()
+                                    .w(px(26.0))
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if let Some(l) = &mut this.live {
+                                                if idx < l.staged.len() {
+                                                    l.staged.remove(idx);
+                                                    cx.notify();
+                                                }
+                                            }
+                                        }),
+                                    ),
+                            )
+                            .with_animation(chip_anim_id, enter_animation(), |el, t| {
+                                el.opacity(t).relative().top(px(3.0 * (1.0 - t)))
+                            }),
+                    );
+                }
+                box_el = box_el.child(row);
+            } else {
+                let total_bytes: u64 = live.staged.iter().map(|a| a.bytes).sum();
+                let summary = if total_bytes > 0 {
+                    format!("{} attachments · {}", chips.len(), format_attachment_size(total_bytes))
+                } else {
+                    format!("{} attachments", chips.len())
+                };
+                if live.attachments_expanded {
+                    let header = div()
+                        .pt(px(10.0))
+                        .px(px(12.0))
+                        .pb(px(6.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .text_size(px(12.0))
+                        .child(div().text_color(p.muted).child(SharedString::from(summary)))
+                        .child(div().flex_1())
+                        .child(
+                            div()
+                                .id("composer-att-remove-all")
+                                .cursor_pointer()
+                                .text_color(p.text2)
+                                .hover(|s| s.text_color(p.text))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if let Some(l) = &mut this.live {
+                                            l.staged.clear();
+                                            l.attachments_expanded = false;
+                                            cx.notify();
+                                        }
+                                    }),
+                                )
+                                .child("Remove all"),
+                        )
+                        .child(
+                            div()
+                                .id("composer-att-show-less")
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .text_color(p.text2)
+                                .hover(|s| s.text_color(p.text))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if let Some(l) = &mut this.live {
+                                            l.attachments_expanded = false;
+                                            cx.notify();
+                                        }
+                                    }),
+                                )
+                                .child("Show less")
+                                .child(turnout_icon(IconName::ChevronUp, 12.0, p.text2)),
+                        );
+                    let mut grid = div()
+                        .id("composer-attachments-scroll")
+                        .max_h(px(100.0))
+                        .overflow_y_scroll()
+                        .track_scroll(&live.attachments_scroll)
+                        .px(px(12.0))
+                        .pr(px(16.0))
+                        .pb(px(4.0))
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.0));
+                    for (idx, chip) in chips.iter().enumerate() {
+                        grid = grid.child(
+                            render_attachment_pill_with_path(
+                                chip.kind,
+                                &chip.name,
+                                "",
+                                chip.path.as_deref(),
+                                true,
+                                Some(180.0),
+                                &chip.name,
+                                false,
+                                p,
+                            )
+                            .cursor_pointer()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(l) = &mut this.live {
+                                        if idx < l.staged.len() {
+                                            l.popup = None;
+                                            l.attachment_preview = Some(LiveAttachmentPreview::new(
+                                                l.staged.clone(),
+                                                idx,
+                                                "ready to send",
+                                            ));
+                                            cx.notify();
+                                        }
+                                    }
+                                }),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("composer-pill-rm-{idx}")))
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right_0()
+                                    .w(px(22.0))
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if let Some(l) = &mut this.live {
+                                                if idx < l.staged.len() {
+                                                    l.staged.remove(idx);
+                                                    if l.staged.len() <= 6 {
+                                                        l.attachments_expanded = false;
+                                                    }
+                                                    cx.notify();
+                                                }
+                                            }
+                                        }),
+                                    ),
+                            ),
+                        );
+                    }
+                    box_el = box_el.child(header).child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .min_w_0()
+                            .child(grid)
+                            .child(vertical_scrollbar(&live.attachments_scroll, p)),
+                    );
+                } else {
+                    let hidden = chips.len().saturating_sub(3);
+                    let mut row = div().pt(px(12.0)).px(px(12.0)).flex().flex_wrap().items_center().gap(px(6.0));
+                    for (idx, chip) in chips.iter().take(3).enumerate() {
+                        row = row.child(
+                            render_attachment_pill_with_path(
+                                chip.kind,
+                                &chip.name,
+                                "",
+                                chip.path.as_deref(),
+                                true,
+                                Some(180.0),
+                                &chip.name,
+                                false,
+                                p,
+                            )
+                            .cursor_pointer()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(l) = &mut this.live {
+                                        if idx < l.staged.len() {
+                                            l.popup = None;
+                                            l.attachment_preview = Some(LiveAttachmentPreview::new(
+                                                l.staged.clone(),
+                                                idx,
+                                                "ready to send",
+                                            ));
+                                            cx.notify();
+                                        }
+                                    }
+                                }),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("composer-folded-rm-{idx}")))
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right_0()
+                                    .w(px(22.0))
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if let Some(l) = &mut this.live {
+                                                if idx < l.staged.len() {
+                                                    l.staged.remove(idx);
+                                                    cx.notify();
+                                                }
+                                            }
+                                        }),
+                                    ),
+                            ),
+                        );
+                    }
+                    row = row.child(
+                        render_more_chip(&format!("+{hidden} more"), true, p)
+                            .id("composer-att-expand")
+                            .cursor_pointer()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(l) = &mut this.live {
+                                        l.attachments_expanded = true;
                                         cx.notify();
                                     }
-                                }
-                            }),
-                        ),
-                );
+                                }),
+                            ),
+                    );
+                    box_el = box_el.child(row);
+                }
             }
-            box_el = box_el.child(row);
         }
 
         let focus = live.focus.clone();
@@ -672,18 +1067,36 @@ impl TurnoutShell {
             .text_color(if has_text { p.text } else { p.muted })
             .child(ime_canvas);
 
+        let caret_alpha = |t: f32| -> f32 {
+            if t < 0.48 {
+                1.0
+            } else if t < 0.56 {
+                1.0 - (t - 0.48) / 0.08
+            } else if t < 0.92 {
+                0.0
+            } else {
+                (t - 0.92) / 0.08
+            }
+        };
+        let caret = live.cursor.min(live.draft.len());
+        let caret_anim_id = SharedString::from(format!("composer-caret-{}-{caret}", live.draft.len()));
+        let caret_h = text_size + 3.0;
         let caret_bar = || {
+            let color = p.text;
             div()
                 .w(px(1.5))
-                .h(px(text_size + 3.0))
+                .h(px(caret_h))
                 .rounded(px(1.0))
-                .bg(p.text)
+                .bg(color)
                 .flex_none()
+                .with_animation(caret_anim_id.clone(), caret_blink_animation(), move |el, t| {
+                    el.opacity(caret_alpha(t))
+                })
+                .into_any_element()
         };
 
         if has_text {
             let sel = live.selection_range();
-            let caret = live.cursor.min(live.draft.len());
             let mut lines_col = div().w_full().min_w_0().flex().flex_col();
             let mut offset = 0_usize;
             for line_str in live.draft.split('\n') {
@@ -725,9 +1138,10 @@ impl TurnoutShell {
             }
             text_inner = text_inner.child(lines_col);
         } else {
-            let mut ph_row = div().flex().items_center().gap(px(2.0));
+            let caret_top = ((line_h - caret_h) / 2.0).max(0.0);
+            let mut ph_row = div().relative().min_h(px(line_h)).flex().items_center();
             if focused {
-                ph_row = ph_row.child(caret_bar());
+                ph_row = ph_row.child(div().absolute().left(px(-1.0)).top(px(caret_top)).child(caret_bar()));
             }
             ph_row = ph_row.child(SharedString::from(spec.placeholder.clone()));
             text_inner = text_inner.child(ph_row);
@@ -826,46 +1240,54 @@ impl TurnoutShell {
             } else {
                 "Queue".to_owned()
             };
-            controls = controls
-                .child(
-                    self.cta_wrap(
-                        "composer-stop",
-                        8.0,
-                        p.text.opacity(0.10),
-                        button("Stop", ButtonVariant::Secondary, Some(IconName::Stop), Some("Esc"), p),
-                        cx,
+            controls = controls.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(
+                        self.cta_wrap(
+                            "composer-stop",
+                            8.0,
+                            p.text.opacity(0.10),
+                            button("Stop", ButtonVariant::Secondary, Some(IconName::Stop), Some("Esc"), p),
+                            cx,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(l) = &mut this.live {
+                                    l.handle.cancel_turn();
+                                    cx.notify();
+                                }
+                            }),
+                        ),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(l) = &mut this.live {
-                                l.handle.cancel_turn();
-                                cx.notify();
-                            }
-                        }),
-                    ),
-                )
-                .child(div().w(px(4.0)))
-                .child(
-                    self.cta_wrap(
-                        "composer-queue",
-                        8.0,
-                        p.bg.opacity(0.14),
-                        button(queue_label, ButtonVariant::Primary, Some(IconName::ArrowRight), None, p),
-                        cx,
+                    .child(
+                        self.cta_wrap(
+                            "composer-queue",
+                            8.0,
+                            p.bg.opacity(0.14),
+                            button(queue_label, ButtonVariant::Primary, Some(IconName::ArrowRight), None, p),
+                            cx,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.submit_live(cx);
+                            }),
+                        ),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.submit_live(cx);
-                        }),
-                    ),
-                );
+                    .with_animation("composer-actions-running", smooth_transition(), |el, t| {
+                        el.opacity(0.5 + 0.5 * t)
+                    }),
+            );
         } else {
             let ready = has_text || !live.staged.is_empty();
             let send_hover = if ready { p.bg.opacity(0.16) } else { p.text.opacity(0.12) };
+            let send_anim_id = if ready { "composer-send-ready" } else { "composer-send-idle" };
             controls = controls.child(
                 self.cta_wrap(
                     "composer-send",
@@ -887,11 +1309,25 @@ impl TurnoutShell {
                         cx.stop_propagation();
                         this.submit_live(cx);
                     }),
-                ),
+                )
+                .with_animation(send_anim_id, smooth_transition(), |el, t| {
+                    el.opacity(0.65 + 0.35 * t)
+                }),
             );
         }
         box_el = box_el.child(controls);
-        div().flex().flex_col().px(px(24.0)).pb(px(16.0)).flex_none().child(box_el)
+        let animated_box = box_el.with_animation(
+            SharedString::from(format!("composer-border-{border_state}")),
+            smooth_transition(),
+            move |el, t| {
+                if border_state == "idle" {
+                    el.border_color(border_from)
+                } else {
+                    el.border_color(border.opacity(0.45 + 0.55 * t))
+                }
+            },
+        );
+        div().flex().flex_col().px(px(24.0)).pb(px(16.0)).flex_none().child(animated_box)
     }
 
     fn render_compact_mode_button(&self, current: &str, p: &Palette, cx: &mut Context<Self>) -> gpui::Stateful<Div> {

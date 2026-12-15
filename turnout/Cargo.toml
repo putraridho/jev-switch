@@ -23,6 +23,7 @@ jev-usage-io = { path = "../dashboard/crates/usage-io" }
 jev-chat-core = { path = "../dashboard/crates/chat-core" }
 jev-chat-io = { path = "../dashboard/crates/chat-io" }
 png = "=0.18.1"
+chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "macros", "signal", "time"] }
 
 [workspace.lints.rust]

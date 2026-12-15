@@ -370,6 +370,8 @@ pub enum SentItem {
         height: f32,
         /// Duration text for video (`0:42`).
         duration: String,
+        /// Optional local filesystem path for rendering a real image preview.
+        path: Option<String>,
     },
     /// Compact one-line attachment pill (`TurnoutAttachmentPill`).
     Pill {
@@ -470,6 +472,8 @@ pub struct ComposerAttachment {
     pub meta: String,
     /// Upload progress percentage (`0..=100`) when `kind == AttachKind::Adding`.
     pub progress: u8,
+    /// Optional local filesystem path for rendering a real thumbnail.
+    pub path: Option<String>,
 }
 
 /// Compact single-line attachment pill (`TurnoutAttachmentPill`).

@@ -27,7 +27,7 @@ pub use jev_turn::infrastructure::audit::record_report as record_turn_in_audit_l
 pub use jev_turn::domain::failover::{Failover, NoRouteInfo};
 pub use jev_turn::domain::route_facts::RouteFacts;
 pub use jev_turn::infrastructure::desktop_engine::{
-    build_desktop_engine, catalog_models, provider_readiness, DesktopEngine, ProviderReadiness,
+    build_desktop_engine, catalog_models, model_context_window, provider_readiness, DesktopEngine, ProviderReadiness,
 };
 pub use jev_turn::infrastructure::desktop_history::{
     archived_page, chat_page, mark_chat, name_session, saved_chat, saved_turns, search_page,
