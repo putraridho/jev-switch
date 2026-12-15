@@ -1,4 +1,4 @@
-name: release
+name: release-jev-code
 
 # Builds jev-code for each platform and publishes a GitHub release that `/update` and
 # scripts/install-release.sh download. Two ways to start it:
