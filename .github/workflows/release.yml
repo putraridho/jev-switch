@@ -121,11 +121,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
+      - name: Runner cores
+        run: |
+          getconf _NPROCESSORS_ONLN || nproc || sysctl -n hw.ncpu
+          rustc -vV
       - name: Build
         env:
           # Marks the binary as a downloaded release: `/update` then updates from releases.
           JEV_RELEASE_BUILD: "1"
-        run: cargo build --release --locked --target "$TARGET" --bin code --bin ask --bin chat --bin gateway --bin delegate_mcp
+        run: cargo build --release --locked --timings --target "$TARGET" --bin code --bin ask --bin chat --bin gateway --bin delegate_mcp
+      - name: Keep the build timings
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: timings-${{ matrix.platform }}
+          path: target/cargo-timings/cargo-timing.html
       - name: The programs start on Ubuntu 24.04's glibc
         if: runner.os == 'Linux'
         run: |
