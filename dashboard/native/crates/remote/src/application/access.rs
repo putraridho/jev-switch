@@ -129,17 +129,19 @@ impl Access {
                 return Err(PairRefused::Over);
             }
         }
-        state.pairing = None;
         let mut bytes = [0_u8; TOKEN_BYTES];
         if !self.random.fill(&mut bytes) {
             return Err(PairRefused::Broken);
         }
         let token = encode(&bytes);
-        state.phones.add(phone_name(user_agent), TokenHash::of(&token), now);
-        let saved = self.store.save(state.phones.list());
+        let mut next_phones = state.phones.clone();
+        next_phones.add(phone_name(user_agent), TokenHash::of(&token), now);
+        self.store.save(next_phones.list()).map_err(|_| PairRefused::Broken)?;
+        state.phones = next_phones;
+        state.pairing = None;
         drop(state);
         self.changed();
-        saved.map(|()| token).map_err(|_| PairRefused::Broken)
+        Ok(token)
     }
 
     /// The paired phone `token` belongs to.
@@ -301,5 +303,24 @@ mod tests {
         }
         assert_eq!(access.phone("guess"), Err(Denied::Throttled));
         assert!(access.phone(&token).is_ok());
+    }
+
+    #[test]
+    fn failed_store_save_leaves_phones_and_generation_unchanged() {
+        struct FailingStore;
+        impl PhoneStore for FailingStore {
+            fn load(&self) -> Vec<Phone> {
+                Vec::new()
+            }
+            fn save(&self, _phones: &[Phone]) -> std::io::Result<()> {
+                Err(std::io::Error::other("disk full"))
+            }
+        }
+        let access = Access::new(Box::new(FailingStore), Box::new(Counting::default()), Box::new(Still::default()));
+        let shown = access.offer().unwrap();
+        let gen_before = access.generation();
+        assert_eq!(access.pair(&Offer::Code(shown.code), "iPhone Safari"), Err(PairRefused::Broken));
+        assert!(access.phones().is_empty());
+        assert_eq!(access.generation(), gen_before);
     }
 }

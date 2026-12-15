@@ -3,21 +3,22 @@
 pub mod clipboard;
 
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
 use gpui::{font, point, px, PlatformTextSystem, RenderGlyphParams};
 use jev_chat_core::ipc::{
-    ChatAttachResult, ChatAttachment, ChatDecision, ChatEvent, ChatMode, ChatPermissionReply, ChatPin,
-    ChatSessionState,
+    ChatAttachResult, ChatAttachment, ChatDecision, ChatEvent, ChatMessage, ChatMode, ChatPermissionReply, ChatPin,
+    ChatRole, ChatSessionState,
 };
-use jev_chat_io::service::ChatServiceHandle;
+use jev_chat_io::engine_bridge::{RewindPreview, RewindRefused, RewindReport};
+use jev_chat_io::service::{ChatServiceHandle, RewindFailed};
 use jev_chat_io::settings::MemoryChoices;
 use jev_usage_io::localtime::SystemLocalTime;
 use jev_usage_io::notifier::{DesktopNotifier, NotifyRustSink};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 use turnout_conversation::application::ConversationSource;
 use turnout_conversation::domain::VerifyMode;
 use turnout_conversation::infrastructure::center_from_live_chat;
@@ -209,6 +210,7 @@ pub struct LiveHandle {
     rt: Arc<tokio::runtime::Runtime>,
     chat: ChatServiceHandle,
     usage: Option<jev_usage_io::service::ServiceHandle>,
+    _watch: Arc<Option<jev_usage_io::watch::WatchGuard>>,
     home: Option<PathBuf>,
 }
 
@@ -223,7 +225,7 @@ impl LiveHandle {
         let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
         let workspace = jev_chat_io::service::default_workspace(std::env::current_dir().ok(), home.clone());
 
-        let (usage, signal) = Self::start_usage(rt.handle());
+        let (usage, signal, watch) = Self::start_usage(rt.handle());
         let chat = ChatServiceHandle::start(
             workspace,
             Arc::new(MemoryChoices::default()),
@@ -234,6 +236,7 @@ impl LiveHandle {
             rt: Arc::new(rt),
             chat,
             usage,
+            _watch: Arc::new(watch),
             home,
         })
     }
@@ -243,13 +246,14 @@ impl LiveHandle {
     ) -> (
         Option<jev_usage_io::service::ServiceHandle>,
         Option<tokio::sync::mpsc::Sender<jev_usage_core::port::SourceId>>,
+        Option<jev_usage_io::watch::WatchGuard>,
     ) {
         let Some(base) = jev_usage_io::wiring::app_dir() else {
-            return (None, None);
+            return (None, None, None);
         };
         let dir = base.join("turnout");
         if std::fs::create_dir_all(&dir).is_err() {
-            return (None, None);
+            return (None, None, None);
         }
         let clock: Arc<dyn jev_usage_core::time::Clock> = Arc::new(jev_usage_io::clock::SystemClock);
         let notifier = Arc::new(DesktopNotifier::new(
@@ -258,10 +262,9 @@ impl LiveHandle {
             Arc::new(NotifyRustSink),
         ));
         let Some(started) = jev_usage_io::wiring::start(&dir, notifier, handle) else {
-            return (None, None);
+            return (None, None, None);
         };
-        std::mem::forget(started.watch);
-        (Some(started.handle), Some(started.signal))
+        (Some(started.handle), Some(started.signal), started.watch)
     }
 
     /// Latest `ChatSessionState` snapshot.
@@ -465,10 +468,49 @@ impl LiveHandle {
         });
     }
 
+    /// Previews rewinding the active chat to just before `message_id`.
+    pub fn rewind_preview(&self, message_id: u64) -> Option<Result<RewindPreview, RewindRefused>> {
+        self.chat.rewind_preview(message_id)
+    }
+
+    /// Rewinds the active chat and its workspace files to the checkpoint before `message_id`.
+    pub fn rewind(&self, message_id: u64) -> oneshot::Receiver<Result<RewindReport, RewindFailed>> {
+        let chat = self.chat.clone();
+        let (tx, rx) = oneshot::channel();
+        self.rt.spawn(async move {
+            let _ = tx.send(chat.rewind(message_id).await);
+        });
+        rx
+    }
+
     /// Computes uncommitted git diff statistics and unified hunks for `workspace`.
     pub fn read_workspace_diff(&self, workspace: &str) -> WorkspaceDiff {
         read_git_diff(Path::new(workspace))
     }
+
+    /// Returns an empty `WorkspaceDiff` placeholder while an async diff refresh runs.
+    pub fn empty_workspace_diff(&self, workspace: &str) -> WorkspaceDiff {
+        empty_workspace_diff(Path::new(workspace))
+    }
+}
+
+/// Resolves the initiating `ChatRole::User` message ID for the `turn_idx`-th assistant turn.
+pub fn user_message_id_for_turn(messages: &[ChatMessage], turn_idx: usize) -> Option<u64> {
+    let mut last_user: Option<u64> = None;
+    let mut seen_turns = 0_usize;
+    for msg in messages {
+        match msg.role {
+            ChatRole::User => last_user = Some(msg.id),
+            ChatRole::Assistant => {
+                if seen_turns == turn_idx {
+                    return last_user;
+                }
+                seen_turns += 1;
+            }
+            ChatRole::System => {}
+        }
+    }
+    None
 }
 
 /// Reads uncommitted changes in `workspace` via `git diff HEAD` and maps them to `WorkspaceDiff`.
@@ -684,31 +726,9 @@ fn parse_unified_git_diff(workspace: &Path, raw: &str) -> WorkspaceDiff {
                     continue;
                 }
                 let full = workspace.join(rel);
-                let Ok(bytes) = std::fs::read(&full) else {
+                let Some((items, add_count)) = read_untracked_preview(&full) else {
                     continue;
                 };
-                let is_binary = bytes.iter().take(1024).any(|&b| b == 0);
-                let mut items = Vec::new();
-                let mut add_count = 0_u32;
-                if is_binary {
-                    items.push(DiffItem::More("New binary file".into()));
-                } else {
-                    let text = String::from_utf8_lossy(&bytes);
-                    for (i, ln) in text.lines().enumerate() {
-                        add_count += 1;
-                        if i < 120 {
-                            items.push(DiffItem::Line {
-                                kind: DiffLineKind::Add,
-                                old_no: String::new(),
-                                new_no: (i + 1).to_string(),
-                                text: ln.to_owned(),
-                                marked: false,
-                            });
-                        } else if i == 120 {
-                            items.push(DiffItem::More("More lines in new file…".into()));
-                        }
-                    }
-                }
                 total_add += add_count;
                 flush(
                     Some(rel.to_owned()),
@@ -915,24 +935,61 @@ pub fn open_in_terminal(workspace: &str) {
     {
         let _ = Command::new("open").args(["-a", "Terminal", workspace]).spawn();
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("cmd")
+            .args(["/C", "start", "", "/D", workspace, "cmd"])
+            .spawn();
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let term = std::env::var("TERMINAL").unwrap_or_else(|_| "x-terminal-emulator".into());
         let _ = Command::new(term).current_dir(workspace).spawn();
     }
 }
 
-/// Restores `files` in `workspace` back to `HEAD` using `git checkout`.
-pub fn restore_files_to_head(workspace: &str, files: &[String]) -> bool {
-    if files.is_empty() {
-        return false;
+/// Maximum byte size read for an untracked file preview in Changes.
+const MAX_UNTRACKED_DIFF_BYTES: u64 = 512 * 1024;
+
+fn read_untracked_preview(full: &Path) -> Option<(Vec<DiffItem>, u32)> {
+    let meta = std::fs::metadata(full).ok()?;
+    if !meta.is_file() {
+        return None;
     }
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(workspace).args(["checkout", "HEAD", "--"]);
-    for f in files {
-        cmd.arg(f);
+    if meta.len() > MAX_UNTRACKED_DIFF_BYTES {
+        let kb = meta.len().div_ceil(1024);
+        return Some((vec![DiffItem::More(format!("New file too large to preview ({kb} KB)"))], 0));
     }
-    cmd.output().is_ok_and(|o| o.status.success())
+    let file = File::open(full).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_UNTRACKED_DIFF_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_UNTRACKED_DIFF_BYTES {
+        let kb = (bytes.len() as u64).div_ceil(1024);
+        return Some((vec![DiffItem::More(format!("New file too large to preview ({kb} KB)"))], 0));
+    }
+    let is_binary = bytes.iter().take(1024).any(|&b| b == 0);
+    let mut items = Vec::new();
+    let mut add_count = 0_u32;
+    if is_binary {
+        items.push(DiffItem::More("New binary file".into()));
+    } else {
+        let text = String::from_utf8_lossy(&bytes);
+        for (i, ln) in text.lines().enumerate() {
+            add_count += 1;
+            if i < 120 {
+                items.push(DiffItem::Line {
+                    kind: DiffLineKind::Add,
+                    old_no: String::new(),
+                    new_no: (i + 1).to_string(),
+                    text: ln.to_owned(),
+                    marked: false,
+                });
+            } else if i == 120 {
+                items.push(DiffItem::More("More lines in new file…".into()));
+            }
+        }
+    }
+    Some((items, add_count))
 }
 
 /// Writes exported session Markdown to `path`.
@@ -941,4 +998,61 @@ pub fn write_markdown_file(path: &Path, markdown: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(path, markdown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jev_chat_core::ipc::ChatTurnStatus;
+
+    fn msg(id: u64, role: ChatRole) -> ChatMessage {
+        ChatMessage {
+            id,
+            role,
+            content: String::new(),
+            thinking: None,
+            provider: None,
+            model: None,
+            route_reason: None,
+            usage: None,
+            took_ms: None,
+            at_ms: None,
+            status: ChatTurnStatus::Answered,
+            tool_calls: Vec::new(),
+            changed_files: Vec::new(),
+            attachments: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn user_message_id_for_turn_maps_assistant_turn_to_preceding_user_prompt() {
+        let msgs = vec![
+            msg(10, ChatRole::User),
+            msg(11, ChatRole::Assistant),
+            msg(12, ChatRole::System),
+            msg(20, ChatRole::User),
+            msg(21, ChatRole::Assistant),
+        ];
+        assert_eq!(user_message_id_for_turn(&msgs, 0), Some(10));
+        assert_eq!(user_message_id_for_turn(&msgs, 1), Some(20));
+        assert_eq!(user_message_id_for_turn(&msgs, 2), None);
+    }
+
+    #[test]
+    fn untracked_preview_caps_large_files_without_reading_them() {
+        let dir = std::env::temp_dir().join(format!("turnout-diff-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let big = dir.join("huge.log");
+        let file = File::create(&big).expect("create big file");
+        file.set_len(MAX_UNTRACKED_DIFF_BYTES + 4096).expect("set len");
+
+        let (items, add_count) = read_untracked_preview(&big).expect("preview");
+        assert_eq!(add_count, 0);
+        assert!(matches!(
+            items.as_slice(),
+            [DiffItem::More(msg)] if msg.contains("too large to preview")
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

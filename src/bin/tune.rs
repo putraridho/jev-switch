@@ -37,35 +37,7 @@ struct Scored {
     cheap_was_fine: bool,
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let path = std::env::args().nth(1).unwrap_or_else(|| "eval/cases.json".into());
-    let miss_budget: f64 = std::env::var("MISS_BUDGET")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0.05);
-
-    let raw = fs::read_to_string(&path).with_context(|| format!("read {}", path))?;
-    let cases: Vec<Case> = serde_json::from_str(&raw).context("parse cases json")?;
-    anyhow::ensure!(!cases.is_empty(), "no cases in {}", path);
-
-    let router = Router::new(TypeSafe::from_env()?, 0.0).with_jev_timeout_from(&jev_router::shared::infrastructure::system_host::SystemHost);
-
-    eprintln!("classifying {} cases via Jev…", cases.len());
-    let mut scored = Vec::with_capacity(cases.len());
-    for (i, c) in cases.iter().enumerate() {
-        let ans = router.classify(&c.request, "").await?;
-        eprintln!(
-            "  {:>3}. {:<10} conf {:.2}  cheap_ok={}  {}",
-            i + 1,
-            ans.choice,
-            ans.confidence,
-            c.cheap_was_fine,
-            if c.note.is_empty() { &c.request } else { &c.note }
-        );
-        scored.push(Scored { choice: ans.choice, confidence: ans.confidence, cheap_was_fine: c.cheap_was_fine });
-    }
-
+fn print_cutoff_table(scored: &[Scored], miss_budget: f64) {
     let total = scored.len() as f64;
     println!("\n  cutoff | routed_cheap | savings% | miss_rate | missed");
     println!("  -------+--------------+----------+-----------+-------");
@@ -101,5 +73,37 @@ async fn main() -> Result<()> {
         ),
     }
     println!("  Set it:  CHEAP_THRESHOLD=<value> cargo run --bin chat");
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let path = std::env::args().nth(1).unwrap_or_else(|| "eval/cases.json".into());
+    let miss_budget: f64 = std::env::var("MISS_BUDGET")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0.05);
+
+    let raw = fs::read_to_string(&path).with_context(|| format!("read {}", path))?;
+    let cases: Vec<Case> = serde_json::from_str(&raw).context("parse cases json")?;
+    anyhow::ensure!(!cases.is_empty(), "no cases in {}", path);
+
+    let router = Router::new(TypeSafe::from_env()?, 0.0).with_jev_timeout_from(&jev_router::shared::infrastructure::system_host::SystemHost);
+
+    eprintln!("classifying {} cases via Jev…", cases.len());
+    let mut scored = Vec::with_capacity(cases.len());
+    for (i, c) in cases.iter().enumerate() {
+        let ans = router.classify(&c.request, "").await?;
+        eprintln!(
+            "  {:>3}. {:<10} conf {:.2}  cheap_ok={}  {}",
+            i + 1,
+            ans.choice,
+            ans.confidence,
+            c.cheap_was_fine,
+            if c.note.is_empty() { &c.request } else { &c.note }
+        );
+        scored.push(Scored { choice: ans.choice, confidence: ans.confidence, cheap_was_fine: c.cheap_was_fine });
+    }
+
+    print_cutoff_table(&scored, miss_budget);
     Ok(())
 }

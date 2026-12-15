@@ -20,6 +20,7 @@
 //! trust (by path) also lets Claude Code load the project's own `.claude/settings.json`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -27,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::application::extensions::Places;
 use jev_shared::domain::sha256;
 
-use runner::{clip, run_command, Ran};
+use runner::{clip, HookCommandRunner, NoopHookRunner, Ran};
 use trust::{claude_settings_preview, claude_settings_trusted, has_hash, is_trusted, trusted_file};
 
 pub mod runner;
@@ -108,7 +109,7 @@ pub struct Outcome {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Hooks {
     defs: Vec<HookDef>,
     dir: PathBuf,
@@ -116,6 +117,7 @@ pub struct Hooks {
     project_hash: Option<String>,
     untrusted_defs: Vec<HookDef>,
     untrusted_settings: Vec<(String, String)>,
+    runner: Arc<dyn HookCommandRunner>,
     /// The project was trusted before, but its `.claude/settings.json` is new or changed since
     /// (or was trusted by a version that did not record it), so Claude Code does not load it.
     pub settings_changed: bool,
@@ -123,6 +125,23 @@ pub struct Hooks {
     pub skipped_untrusted: usize,
     /// Problems reading the files, one line each.
     pub problems: Vec<String>,
+}
+
+impl Default for Hooks {
+    fn default() -> Self {
+        Self {
+            defs: Vec::new(),
+            dir: PathBuf::new(),
+            project_start: 0,
+            project_hash: None,
+            untrusted_defs: Vec::new(),
+            untrusted_settings: Vec::new(),
+            runner: Arc::new(NoopHookRunner),
+            settings_changed: false,
+            skipped_untrusted: 0,
+            problems: Vec::new(),
+        }
+    }
 }
 
 fn read_defs(path: &Path, problems: &mut Vec<String>) -> Vec<HookDef> {
@@ -146,7 +165,11 @@ impl Hooks {
     }
 
     pub fn load(places: &Places) -> Self {
-        let mut hooks = Self::none(&places.project);
+        Self::load_with_runner(places, Arc::new(NoopHookRunner))
+    }
+
+    pub fn load_with_runner(places: &Places, runner: Arc<dyn HookCommandRunner>) -> Self {
+        let mut hooks = Self { runner, ..Self::none(&places.project) };
         if let Some(user) = &places.user {
             let defs = read_defs(&user.join("hooks.json"), &mut hooks.problems);
             hooks.defs.extend(defs);
@@ -208,7 +231,7 @@ impl Hooks {
                 break;
             }
             let timeout = Duration::from_secs(def.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS));
-            match run_command(&def.run, &self.dir, &input, event, tool, timeout) {
+            match self.runner.run(&def.run, &self.dir, &input, event, tool, timeout) {
                 Ran::Exited { code: 0, .. } => {}
                 Ran::Exited { code: 2, stderr } if event == Event::PreTool => {
                     let said = stderr.trim();

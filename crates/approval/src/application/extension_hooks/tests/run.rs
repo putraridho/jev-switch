@@ -1,5 +1,6 @@
 use super::*;
-use crate::application::extension_hooks::runner::{kept_text, run_command, refusal_for, Ran, STDERR_LIMIT};
+use crate::application::extension_hooks::runner::{kept_text, refusal_for, Ran, STDERR_LIMIT};
+use crate::infrastructure::hook_runner::run_command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

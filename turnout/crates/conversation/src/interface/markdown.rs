@@ -124,7 +124,7 @@ where
                 .into_any_element(),
             MarkdownBlock::CodeBlock { lang, code } => {
                 let code_to_copy = code.clone();
-                let copy_id = SharedString::from(format!("code-copy-{idx}-{}", code.len()));
+                let copy_id = code_copy_element_id(turn_key, idx, code.len());
                 let is_copied = copied_key == Some(copy_id.as_ref());
                 let hover_bg = p.text.opacity(0.08);
                 let cb = on_copy.clone();
@@ -288,4 +288,23 @@ fn styled_spans(
     }
 
     StyledText::new(SharedString::from(text)).with_runs(runs)
+}
+
+fn code_copy_element_id(turn_key: Option<&str>, idx: usize, code_len: usize) -> SharedString {
+    match turn_key {
+        Some(tk) => SharedString::from(format!("{tk}-code-copy-{idx}-{code_len}")),
+        None => SharedString::from(format!("code-copy-{idx}-{code_len}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_copy_element_id;
+
+    #[test]
+    fn code_copy_ids_do_not_collide_across_turns() {
+        let first = code_copy_element_id(Some("c1-turn-0"), 1, 42);
+        let second = code_copy_element_id(Some("c1-turn-1"), 1, 42);
+        assert_ne!(first, second);
+    }
 }

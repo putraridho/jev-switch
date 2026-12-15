@@ -120,7 +120,7 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
     let routing = saved.routing.unwrap_or_else(|| commands::typo::routing_enabled(envfile::lookup("JEV_PROVIDERS").as_deref()));
     let orchestrate = orchestrate::start(saved.orchestrate, envfile::lookup("JEV_ORCHESTRATE").as_deref(), is_session);
     let verify = saved.verify.clone().unwrap_or_else(|| jev_turn::domain::verify_mode::VerifyMode::from_env(envfile::lookup("JEV_VERIFY").as_deref()));
-    let hooks = std::sync::Arc::new(jev_approval::application::extension_hooks::Hooks::load(&jev_approval::application::extensions::Places::from_env(&dir)));
+    let hooks = std::sync::Arc::new(jev_approval::infrastructure::hook_runner::load_hooks(&jev_approval::application::extensions::Places::from_env(&dir)));
     let checks = std::sync::Arc::new(jev_orchestration::infrastructure::worker_check::ProjectChecks { timeout: VERIFY_TIMEOUT });
     let mut engine = Engine::new(runtime, router, dir, jev_turn::infrastructure::engine_adapters::real())
         .with_working_tree(std::sync::Arc::new(jev_changes::infrastructure::git_tree::GitWorkingTree))

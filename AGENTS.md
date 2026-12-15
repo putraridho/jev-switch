@@ -11,6 +11,7 @@ jev-router: a Rust workspace (edition 2021, Rust 1.83+) with two products. `jev-
 - `scripts/`: `install.sh`, `cached-test.sh`, `check.sh`, `land.sh` and the release shell scripts.
 - `xtask/`: the repository's own tooling in Rust, its own small Cargo workspace (not a root-workspace member), run as `cargo xtask <command>` (`cargo xtask help` lists them): `gate-scope`, `pty` (terminal UX suite), `drive`, `acp-test`, `budget`, `move-check`, `parity`, `comment-policy`, `feature-map`, `arch-ratchet`, `check-dmg`, `bench`, `baseline`, `orch-report`, `provider-eval`, `task-type-accuracy`. Each command's tests are unit tests in its module. The repository needs no Python.
 - `dashboard/`: Flashboard, the desktop app, `flashboard` 1.0.1. `dashboard/native` is its own Cargo workspace (GPUI 0.3.0, its own `rust-toolchain.toml`): `crates/waffle` (design system), `depth` (3D), `agents`, `usage`, `settings`, `chat`, `changes`, `command` (keyboard model) and `app` (the `flashboard` binary: shell, window, tray, services), each with the same domain/application/infrastructure/interface layers. It builds on the shared backends in `dashboard/crates` (`usage-core`, `usage-io`, `chat-core`, `chat-io`, which are in the root workspace). `dashboard/native/design/` holds the design frames (PNG) and `frames.txt`; `dashboard/e2e/smoke` is the real-binary smoke test; `dashboard/packaging` and `dashboard/native/packaging` build the installers.
+- `turnout/`: Turnout, the standalone GPUI desktop window for `jev-code`, its own Cargo workspace (GPUI 0.3.0, its own `rust-toolchain.toml`) sharing `dashboard/crates/*` by path: `crates/kit`, `sessions`, `conversation`, `details`, `settings` and `app` (the `turnout` binary), each with the same domain/application/infrastructure/interface layers. `turnout/design/` holds the design frames and `frames.txt`.
 - `mods/jev-orchestrate`: mod loaded by jev-claude. `eval/`: routing eval cases. `docs/`: guide, shortcuts, `architecture/DDD.md` (the architecture plan; the layout above follows it).
 
 ## Commands
@@ -24,6 +25,7 @@ cargo xtask parity [rev]           # compare binaries against a revision
 cargo xtask pty [name]             # the terminal UX suite (build `--bin code` first)
 cargo build --all-targets
 (cd dashboard/native && cargo test)  # Flashboard native: its own workspace and toolchain
+(cd turnout && cargo test --locked)  # Turnout desktop app: its own workspace and toolchain
 dashboard/e2e/smoke/smoke.sh <flashboard binary>  # real app on Xvfb, private bus, stub provider CLIs
 scripts/cached-test.sh changed     # quick check: lib tests for files changed since HEAD
 scripts/cached-test.sh             # full cargo test (skipped if inputs unchanged since last pass)

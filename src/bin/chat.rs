@@ -33,34 +33,66 @@ access: for work in a project, use jev-code.";
 const SYSTEM: &str =
     "You are a concise engineering assistant. Keep continuity across the conversation.";
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    jev_router::shared::infrastructure::platform::ensure_home();
+fn parse_flag() -> Result<bool> {
     if let Some(flag) = std::env::args().nth(1) {
         match flag.as_str() {
             "-h" | "--help" => {
                 println!("{HELP}");
-                return Ok(());
+                return Ok(true);
             }
             "-V" | "--version" => {
                 println!("jev-chat {}", env!("CARGO_PKG_VERSION"));
-                return Ok(());
+                return Ok(true);
             }
             other => anyhow::bail!("unknown argument {other} (try --help)"),
         }
     }
-    let threshold: f64 = std::env::var("CHEAP_THRESHOLD")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0.50); // calibrated: `tune` + 1000-prompt run
+    Ok(false)
+}
 
-    let strong: f64 = std::env::var("STRONG_THRESHOLD")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0.85);
+async fn run_turn(
+    router: &Router,
+    claude: &Anthropic,
+    tx: &mut Transcript,
+    prev_model: &mut Option<&'static str>,
+    prompt: &str,
+) {
+    let (model, label) = match router.route_turn(prompt, &tx.recent_context(6), *prev_model).await {
+        Ok(d) => (d.model, format!("{} ({}, conf {:.2}) — {}", d.model, d.kind, d.confidence, d.reason)),
+        Err(e) => (MODEL_MID, format!("{MODEL_MID} — jev unavailable ({e:#}), using the fallback")),
+    };
+    eprintln!("  [route] {label}");
 
+    tx.push_user(prompt);
+    let (reply, usage) = match claude.complete(model, Some(&tx.system), &tx.messages, 1024).await {
+        Ok(r) => r,
+        Err(e) => {
+            tx.messages.pop();
+            eprintln!("  [error] {e:#}\n  (conversation kept; send the message again to retry)\n");
+            return;
+        }
+    };
+    *prev_model = Some(model);
+    tx.push_assistant(&reply);
+    println!("{}\n", reply.trim());
+    eprintln!(
+        "  [usage] in {} out {} cached {}\n",
+        usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens
+    );
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    jev_router::shared::infrastructure::platform::ensure_home();
+    if parse_flag()? {
+        return Ok(());
+    }
+    let threshold: f64 = std::env::var("CHEAP_THRESHOLD").ok().and_then(|s| s.parse().ok()).unwrap_or(0.50);
+    let strong: f64 = std::env::var("STRONG_THRESHOLD").ok().and_then(|s| s.parse().ok()).unwrap_or(0.85);
     let claude = Anthropic::from_env()?;
-    let router = Router::new(TypeSafe::from_env()?, threshold).with_jev_timeout_from(&jev_router::shared::infrastructure::system_host::SystemHost).with_strong_threshold(strong);
+    let router = Router::new(TypeSafe::from_env()?, threshold)
+        .with_jev_timeout_from(&jev_router::shared::infrastructure::system_host::SystemHost)
+        .with_strong_threshold(strong);
     let mut tx = Transcript::new(SYSTEM);
     let mut prev_model: Option<&'static str> = None;
 
@@ -75,7 +107,7 @@ async fn main() -> Result<()> {
         io::stdout().flush()?;
         let mut line = String::new();
         if stdin.read_line(&mut line)? == 0 {
-            break; // EOF
+            break;
         }
         let prompt = line.trim();
         match prompt {
@@ -87,32 +119,8 @@ async fn main() -> Result<()> {
                 println!("  conversation cleared\n");
                 continue;
             }
-            _ => {}
+            _ => run_turn(&router, &claude, &mut tx, &mut prev_model, prompt).await,
         }
-
-        let (model, label) = match router.route_turn(prompt, &tx.recent_context(6), prev_model).await {
-            Ok(d) => (d.model, format!("{} ({}, conf {:.2}) — {}", d.model, d.kind, d.confidence, d.reason)),
-            Err(e) => (MODEL_MID, format!("{MODEL_MID} — jev unavailable ({e:#}), using the fallback")),
-        };
-        eprintln!("  [route] {label}");
-
-        tx.push_user(prompt);
-        let (reply, usage) = match claude.complete(model, Some(&tx.system), &tx.messages, 1024).await {
-            Ok(r) => r,
-            Err(e) => {
-                tx.messages.pop();
-                eprintln!("  [error] {e:#}\n  (conversation kept; send the message again to retry)\n");
-                continue;
-            }
-        };
-        prev_model = Some(model);
-        tx.push_assistant(&reply);
-
-        println!("{}\n", reply.trim());
-        eprintln!(
-            "  [usage] in {} out {} cached {}\n",
-            usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens
-        );
     }
     Ok(())
 }

@@ -153,3 +153,5 @@ inherits = "release"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[lints]

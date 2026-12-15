@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jev_approval::application::extension_hooks::Hooks;
 use jev_approval::application::extensions::Places;
 use jev_approval::domain::mode::Mode;
 use jev_catalog::domain::model_table;
@@ -76,7 +75,7 @@ pub async fn build_desktop_engine(
         .with_jev_timeout_from(&jev_shared::infrastructure::system_host::SystemHost)
         .with_strong_threshold(envfile::lookup_f64("CODE_STRONG_THRESHOLD", CODE_STRONG_THRESHOLD));
 
-    let hooks = Arc::new(Hooks::load(&Places::from_env(&dir)));
+    let hooks = Arc::new(jev_approval::infrastructure::hook_runner::load_hooks(&Places::from_env(&dir)));
     let checks = Arc::new(ProjectChecks { timeout: VERIFY_TIMEOUT });
     let state = log::state_dir();
     let entries = state

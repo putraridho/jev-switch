@@ -165,8 +165,7 @@ impl Services {
         let clock: Arc<dyn jev_usage_core::time::Clock> = Arc::new(jev_usage_io::clock::SystemClock);
         let notifier = Arc::new(DesktopNotifier::new(Arc::new(SystemLocalTime), clock, Arc::new(NotifyRustSink)));
         let started = jev_usage_io::wiring::start(&dir, notifier, runtime)?;
-        // The gateway-log watch lives as long as the app.
-        std::mem::forget(started.watch);
+        let watch = started.watch;
         let service = started.handle.clone();
         let usage = LiveUsage::new(started.handle, runtime.clone());
         // jev-code's turns and workers, followed in its state folder. Desktop chats join when
@@ -180,7 +179,7 @@ impl Services {
         let (chat, chat_service) = LiveChat::start(runtime, Some(&dir), Some(started.signal), Rc::new(usage.clone()));
         let chat_folder = chat.folder_reader();
         // Quitting stops the chat's turns and the service.
-        crate::exit::arm(runtime.clone(), service.clone(), chat_service.clone());
+        crate::exit::arm(runtime.clone(), service.clone(), chat_service.clone(), watch);
         let agents = LiveAgents::start(jev_usage_io::engine_bridge::state_dir(), Some(Arc::new(ServiceChats::new(chat_service, runtime.clone()))));
         // Phone answers keep their paired phones beside the settings; the server starts only
         // when the switch is on.

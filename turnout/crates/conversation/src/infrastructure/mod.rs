@@ -719,23 +719,27 @@ fn local_utc_offset_secs() -> i64 {
             return 0;
         }
         let raw = String::from_utf8_lossy(&out.stdout);
-        let s = raw.trim();
-        if s.len() < 5 {
-            return 0;
-        }
-        let sign = match s.as_bytes()[0] {
-            b'+' => 1_i64,
-            b'-' => -1_i64,
-            _ => return 0,
-        };
-        let Ok(hours) = s[1..3].parse::<i64>() else {
-            return 0;
-        };
-        let Ok(mins) = s[3..5].parse::<i64>() else {
-            return 0;
-        };
-        sign * (hours * 3_600 + mins * 60)
+        parse_utc_offset_secs(&raw)
     })
+}
+
+fn parse_utc_offset_secs(raw: &str) -> i64 {
+    let s = raw.trim();
+    if s.len() < 5 || !s.is_ascii() {
+        return 0;
+    }
+    let sign = match s.as_bytes()[0] {
+        b'+' => 1_i64,
+        b'-' => -1_i64,
+        _ => return 0,
+    };
+    let Some(Ok(hours)) = s.get(1..3).map(str::parse::<i64>) else {
+        return 0;
+    };
+    let Some(Ok(mins)) = s.get(3..5).map(str::parse::<i64>) else {
+        return 0;
+    };
+    sign * (hours * 3_600 + mins * 60)
 }
 
 /// Maps a live `jev-chat-core` transcript (`messages`), composer mode, busy flag, pending approval
@@ -1361,5 +1365,13 @@ mod tests {
         assert_eq!(bars.len(), 2);
         assert!(!bars[0].open, "completed turn steps should default closed");
         assert!(bars[1].open, "in-flight turn steps should default open");
+    }
+
+    #[test]
+    fn parse_utc_offset_handles_valid_and_non_ascii_inputs() {
+        assert_eq!(parse_utc_offset_secs("+0700\n"), 7 * 3600);
+        assert_eq!(parse_utc_offset_secs("-0530"), -(5 * 3600 + 30 * 60));
+        assert_eq!(parse_utc_offset_secs("+日本語"), 0);
+        assert_eq!(parse_utc_offset_secs(""), 0);
     }
 }

@@ -286,7 +286,7 @@ impl Repl {
         };
         match hooks::trust::trust_project_full(user, &places.project) {
             Ok((newly, approved, settings_lines)) => {
-                let loaded = Hooks::load(places);
+                let loaded = jev_approval::infrastructure::hook_runner::load_hooks(places);
                 self.page_out(&view::approved_hooks_text(&approved, style, width));
                 let settings = view::approved_settings_text(&settings_lines, style, width);
                 if !settings.is_empty() {

@@ -204,7 +204,13 @@ fn safe_skill_path(skill_dir: &Path, rel: &str) -> Option<PathBuf> {
     }
     let mut out = skill_dir.to_path_buf();
     for part in rel.split('/') {
-        if part.is_empty() || part == "." || part == ".." || part.contains('\\') || part.contains('\0') {
+        if part.is_empty()
+            || part == "."
+            || part == ".."
+            || part.contains('\\')
+            || part.contains(':')
+            || part.contains('\0')
+        {
             return None;
         }
         out.push(part);
@@ -601,7 +607,7 @@ mod tests {
         install_skill_files(&root, "ship", &ok).unwrap();
         assert!(install_skill_files(&root, "ship", &ok).unwrap_err().contains("already a skill"), "never overwrites");
         assert!(install_skill_files(&root, "bad name", &ok).unwrap_err().contains("not a usable skill name"));
-        for evil in ["../escape.md", "/abs.md", "..", "a/../../x.md", "a\\win.md"] {
+        for evil in ["../escape.md", "/abs.md", "..", "a/../../x.md", "a\\win.md", "C:evil.md", "a/b:stream"] {
             let files = vec![(evil.to_string(), "x".to_string())];
             assert!(install_skill_files(&root, "evil", &files).unwrap_err().contains("not a safe file path"), "{evil}");
         }

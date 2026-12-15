@@ -12,11 +12,14 @@
 //! the infrastructure adapter's job; this module compares fingerprints.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 /// Earlier requests remembered per session and class. Parallel subagents interleave,
 /// so one chain is not enough; more than this and the match gets slow and noisy.
 const KEEP: usize = 12;
+
+/// Maximum distinct `session|class` keys retained by a long-lived gateway process.
+const MAX_KEYS: usize = 256;
 
 /// One message of a request: its hash and the hash of each of its content blocks.
 pub struct MessageFp {
@@ -61,8 +64,30 @@ struct Fp {
 }
 
 #[derive(Default)]
+struct RecentState {
+    entries: HashMap<String, VecDeque<Fp>>,
+    order: VecDeque<String>,
+}
+
+impl RecentState {
+    fn touch(&mut self, key: &str) {
+        if let Some(pos) = self.order.iter().position(|existing| existing == key) {
+            self.order.remove(pos);
+        }
+        self.order.push_back(key.to_owned());
+        while self.entries.len() > MAX_KEYS {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct PrefixWatch {
-    recent: Mutex<HashMap<String, VecDeque<Fp>>>,
+    recent: Mutex<RecentState>,
 }
 
 fn describe_message(message: usize, blocks: Option<&Vec<u64>>, old_blocks: Option<&Vec<u64>>) -> Option<Divergence> {
@@ -83,8 +108,8 @@ impl PrefixWatch {
         let (msgs, blocks) = req.msgs.into_iter().map(|m| (m.hash, m.blocks)).unzip();
         let fp = Fp { system: req.system, tools: req.tools, msgs, blocks };
         let key = format!("{session}|{class}");
-        let mut all = self.recent.lock().unwrap();
-        let list = all.entry(key).or_default();
+        let mut state = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
+        let list = state.entries.entry(key.clone()).or_default();
 
         let common = |p: &Fp| p.msgs.iter().zip(&fp.msgs).take_while(|(a, b)| a == b).count();
         let best = list.iter().enumerate().max_by_key(|(i, p)| ((p.system == fp.system) as u8 + (p.tools == fp.tools) as u8, common(p), *i));
@@ -113,6 +138,28 @@ impl PrefixWatch {
         if list.len() > KEEP {
             list.pop_front();
         }
+        state.touch(&key);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(system: u64) -> RequestFp {
+        RequestFp { system, tools: 1, msgs: vec![MessageFp { hash: 10, blocks: vec![1] }] }
+    }
+
+    #[test]
+    fn evicts_oldest_session_keys_past_max_keys() {
+        let watch = PrefixWatch::new();
+        for i in 0..(MAX_KEYS + 16) {
+            assert!(watch.observe(&format!("s{i}"), "main", req(i as u64)).is_none());
+        }
+        let state = watch.recent.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(state.entries.len(), MAX_KEYS);
+        assert!(!state.entries.contains_key("s0|main"));
+        assert!(state.entries.contains_key(&format!("s{}|main", MAX_KEYS + 15)));
     }
 }

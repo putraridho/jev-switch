@@ -845,7 +845,12 @@ fn render_step_bar(bar: &StepBarSpec, p: &Palette) -> Div {
         .child(header_row);
     if bar.open && !bar.items.is_empty() {
         let mut list = div()
-            .id(SharedString::from(format!("step-list-{step_shown}-{}", bar.total)))
+            .id(SharedString::from(format!(
+                "step-list-{step_shown}-{}-{}-{}",
+                bar.total,
+                bar.items.len(),
+                bar.label.len()
+            )))
             .max_h(px(220.0))
             .overflow_y_scroll()
             .flex()
