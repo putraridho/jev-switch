@@ -300,22 +300,24 @@ jobs:
           path: ${{ runner.temp }}/smoke-logs
 
   macos:
-    # Build and lint only: macOS runners are slow and often queued, and the full suite
-    # (tests and PTY scenarios) runs on Linux. Run scripts/check.sh on a Mac before a release.
+    # Cross-check Apple Silicon on the same Intel runner image as release.yml so this
+    # compile-only job doesn't depend on the Apple Silicon runner queue.
+    # Keep the check name used by the main branch ruleset.
     name: build and check (macos-latest)
     needs: scope
     if: needs.scope.outputs.full == '1'
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
           components: clippy
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name == 'push' }}
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --target aarch64-apple-darwin -- -D warnings
 
   windows:
     # Releases ship 64-bit and 32-bit Windows builds; both must compile cleanly.
