@@ -82,6 +82,7 @@ All code must follow Domain-Driven Design. The architecture is in `docs/architec
 
 ## Conventions
 
+- Every change reaches `main` through a pull request, one topic per pull request, on its own branch cut from `origin/main` (never from an unrelated feature branch such as `feat/turnout`, and never a direct push). Fill in `.github/PULL_REQUEST_TEMPLATE.md` (What, Why, Scope, Tests, Checklist) with what the change does and why, how it was verified, and what it leaves out; an empty body is not a pull request. Name the branch for its topic (`fix/...`, `feat/...`, `docs/...`, `release/X.Y.Z`). A release is its own pull request: the version bump and the `CHANGELOG.md` section only, plus nothing that belongs to another topic.
 - Add a bullet under `## Unreleased` in `CHANGELOG.md` for every user-visible change, written for humans (no review-round labels). Format and release steps: `docs/changelog-guide.md`.
 - Bins in `Cargo.toml` with no tests set `test = false`; keep it that way to avoid empty harnesses. No doc-tests (every crate sets `doctest = false`).
 - The version lives in two places in the root `Cargo.toml`, `[package]` and `[workspace.package]`; a release bumps both (a test checks they agree).
