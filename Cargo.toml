@@ -1,7 +1,7 @@
 [workspace]
-members = [".", "crates/*", "dashboard/crates/usage-core", "dashboard/crates/usage-io", "dashboard/crates/chat-core", "dashboard/crates/chat-io"]
+members = [".", "crates/*"]
 default-members = [".", "crates/*"]
-exclude = [".claude", "dashboard/fuzz"]
+exclude = [".claude"]
 resolver = "2"
 
 [workspace.package]
@@ -145,11 +145,3 @@ inherits = "release"
 lto = false
 incremental = true
 codegen-units = 256
-
-# Used only by the Flashboard release build (docs/dashboard/DESIGN.md 5). `panic` stays
-# "unwind" on purpose: a panic in one fetch task must end that task, not the tray.
-[profile.dist]
-inherits = "release"
-lto = "thin"
-codegen-units = 1
-strip = true

@@ -3,7 +3,7 @@
 #
 #   scripts/release-downloads.sh <dist-dir> <release-tag>
 #
-# Used by release.yml (jev-code) and release-flashboard.yml (Flashboard): every installer and
+# Used by release.yml (jev-code): every installer and
 # archive in <dist-dir> gets a row naming the system and architecture it is for, linked to the
 # release's download URL. Checksum files (.sha256) are not listed; the note under the table
 # says each file has one.

@@ -6,8 +6,6 @@
 //!     engine="..."     engine packages to clippy and test (touched crates and their dependents)
 //!     pty=1            the terminal UX suite has to run
 //!
-//! Flashboard (everything under dashboard/) is no longer checked: its files and packages are left out.
-//!
 //! With --ci it scopes a pull request's CI run (.github/workflows/ci.yml) by whole areas: any
 //! engine change runs the whole gate.
 //!
@@ -25,9 +23,6 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-/// Flashboard's folder: no longer checked, so its files and packages bring in no step.
-const UNCHECKED_PREFIX: &str = "dashboard/";
 
 const FULL_PREFIXES: &[&str] = &[
     "Cargo.toml",
@@ -142,9 +137,8 @@ fn scope(files: &[String], ws: &Workspace) -> Assignments {
     if files.is_empty() || files.iter().any(full_file) {
         return vec![("full", "1".to_string())];
     }
-    let checked = |name: &String| ws.folders.get(name).is_some_and(|folder| !folder.starts_with(UNCHECKED_PREFIX));
     let touched: BTreeSet<String> = files.iter().filter_map(|f| owner(f, &ws.folders)).map(str::to_string).collect();
-    let mut engine: BTreeSet<String> = with_dependents(touched, &ws.dependents).into_iter().filter(checked).collect();
+    let mut engine: BTreeSet<String> = with_dependents(touched, &ws.dependents);
     if !engine.is_empty() {
         engine.insert("jev-router".to_string());
     }
@@ -192,16 +186,12 @@ mod tests {
             ("jev-shared", "crates/shared/"),
             ("jev-turn", "crates/turn/"),
             ("jev-embed", "crates/embed/"),
-            ("jev-chat-core", "dashboard/crates/chat-core/"),
-            ("jev-chat-io", "dashboard/crates/chat-io/"),
         ];
         let dependents = [
             ("jev-router", vec![]),
             ("jev-shared", vec!["jev-turn", "jev-router"]),
             ("jev-turn", vec!["jev-embed", "jev-router"]),
-            ("jev-embed", vec!["jev-chat-io", "jev-router"]),
-            ("jev-chat-core", vec!["jev-chat-io"]),
-            ("jev-chat-io", vec![]),
+            ("jev-embed", vec!["jev-router"]),
         ];
         Workspace {
             folders: folders.iter().map(|(n, f)| (n.to_string(), f.to_string())).collect(),
@@ -257,23 +247,8 @@ mod tests {
     #[test]
     fn an_engine_crate_brings_its_dependents() {
         let got = run(&["crates/turn/src/lib.rs"]);
-        assert_eq!(get(&got, "engine"), "jev-embed jev-router jev-turn", "a Flashboard dependent is not checked");
+        assert_eq!(get(&got, "engine"), "jev-embed jev-router jev-turn");
         assert_eq!(get(&got, "pty"), "1");
-    }
-
-    #[test]
-    fn flashboard_files_run_no_step() {
-        for path in [
-            "dashboard/crates/chat-core/src/lib.rs",
-            "dashboard/native/crates/agents/src/interface/chat.rs",
-            "dashboard/e2e/smoke/smoke.sh",
-            "dashboard/fixtures/claude-gateway/sample.jsonl",
-            "dashboard/packaging/dmg/background.svg",
-            "dashboard/README.md",
-        ] {
-            let got = run(&[path]);
-            assert_eq!(["full", "engine", "pty"].map(|k| get(&got, k)), ["0", "", "0"], "{path}");
-        }
     }
 
     fn ci(files: &[&str]) -> Assignments {
@@ -290,12 +265,6 @@ mod tests {
     #[test]
     fn ci_docs_only_run_nothing_heavy() {
         let got = ci(&["docs/guide.md", "README.md"]);
-        assert_eq!(["full", "engine", "pty"].map(|k| get(&got, k)), ["0", "", "0"]);
-    }
-
-    #[test]
-    fn ci_a_flashboard_change_runs_nothing_heavy() {
-        let got = ci(&["dashboard/crates/chat-core/src/lib.rs", "dashboard/native/Cargo.lock"]);
         assert_eq!(["full", "engine", "pty"].map(|k| get(&got, k)), ["0", "", "0"]);
     }
 

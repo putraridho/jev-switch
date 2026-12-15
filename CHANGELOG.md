@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Flashboard has been removed from the repository.** The desktop app and its installers are no longer maintained or released. jev-code and jev-claude remain available.
+
 ## 1.53.0
 
 Automatic, meaningful session names everywhere, and richer orchestration MCP tools.

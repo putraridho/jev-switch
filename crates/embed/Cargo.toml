@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "The engine's one stable surface for other programs (Flashboard): re-exports only."
+description = "The engine's one stable surface for other programs: re-exports only."
 
 [lib]
 doctest = false

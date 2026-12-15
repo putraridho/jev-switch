@@ -513,8 +513,7 @@ terminal's own scrollback. `JEV_CODE_GUTTER=1` puts the speaker (`opus`, `codex`
 column beside answers printed outside the interactive screen too. Providers are named, never
 coloured.
 
-Every session is named on its own, the same way in the terminal, `-c -p`, Flashboard and
-Turnout. Sending the first message gives it a name at once, read from the message without a
+Every session is named on its own, the same way in the terminal, `-c -p` and Turnout. Sending the first message gives it a name at once, read from the message without a
 model: a link becomes what it points at (`jitera-boost PR #1171`, `CORE-426`, `Slack thread`), a
 pasted chat line drops its `Name [time]` header, pasted JSON or a stack trace is passed over for
 the first line of prose, and a greeting (`hi`, `yo`) or a `/compact` summary gives no name. After
@@ -738,8 +737,7 @@ sources; `/config` shows current session values and the paths to settings files.
 #### Saved sessions
 
 Sessions are saved after every turn in one database, `sessions.db` in the state folder
-(`~/.local/state/jev-router`, or `$XDG_STATE_HOME/jev-router`), shared by `jev-code` and
-Flashboard's Chat: one history, read and written by both, safely at the same time. A new
+(`~/.local/state/jev-router`, or `$XDG_STATE_HOME/jev-router`). A new
 session never touches an older one; the last 200 per folder are kept, and `/resume` lists them
 at any age. Replies are kept whole, and every word said is searchable. If two programs
 continue the same session at once, the later save becomes a new session rather than overwrite
@@ -1051,7 +1049,7 @@ it gets a hint naming the setting. Plan mode stays read-only and closed either w
 
 Codex's persistent mode lets GPT-6.3 Astra keep working on one request for hours, sometimes more
 than a day (up to a 24-hour budget). `/persistent on` turns it on for the session and
-`CODEX_PERSISTENT=on` makes it the default, in jev-code, Flashboard and orchestration workers
+`CODEX_PERSISTENT=on` makes it the default, in jev-code and orchestration workers
 alike. It is a Codex reasoning effort, so on Codex turns it replaces the `/effort` level; other
 providers are unaffected, and a Codex model without the mode falls back to its default effort.
 A persistent turn may stay quiet for up to 24 hours before it counts as stalled, instead of
@@ -1207,8 +1205,7 @@ conversation whose planner started it (its saved session's name), and reloaded a
 by that conversation only. `/agents`, `/workflows` and the worker rows above the box list only
 this conversation's workers, so jev-code in another terminal, even in the same folder, never
 shows or adopts them. Checkouts older than 24 hours and unlisted worker checkouts under `worktrees/` are removed at
-startup (only folders named like a worker's own, `w<tag>-<n>`: Flashboard's session worktrees
-there are never touched) and `git worktree prune` runs. **Automatic worker selection by default, with optional explicit targeting:** omitting `provider`, `model`, and `effort` on `delegate` lets Jev choose the worker model automatically using hard rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs never go to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls read-only may use Light only if Jev agrees it does not edit), workers are spread across providers by plan usage and by workers already running, a provider whose plan window is fully used (as it last reported) is not a worker option until the window resets, and a worker that hits a limit, a login or an entitlement failure is retried once on the next pick. When the planner wants a specific harness or model (for example, a multi-model review), it can call `list_models` to see ready providers and pass optional `provider`, `model`, and/or `effort` (`low`, `medium`, `high`) on `delegate`; explicit targets still enforce readiness, spent-plan exclusion, and security rules. `wait` also accepts `any: true` to return as soon as at least one worker finishes instead of waiting for every running task. Planners can be claude, codex,
+startup (only folders named like a worker's own, `w<tag>-<n>`) and `git worktree prune` runs. **Automatic worker selection by default, with optional explicit targeting:** omitting `provider`, `model`, and `effort` on `delegate` lets Jev choose the worker model automatically using hard rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs never go to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls read-only may use Light only if Jev agrees it does not edit), workers are spread across providers by plan usage and by workers already running, a provider whose plan window is fully used (as it last reported) is not a worker option until the window resets, and a worker that hits a limit, a login or an entitlement failure is retried once on the next pick. When the planner wants a specific harness or model (for example, a multi-model review), it can call `list_models` to see ready providers and pass optional `provider`, `model`, and/or `effort` (`low`, `medium`, `high`) on `delegate`; explicit targets still enforce readiness, spent-plan exclusion, and security rules. `wait` also accepts `any: true` to return as soon as at least one worker finishes instead of waiting for every running task. Planners can be claude, codex,
 and deepseek: gemini and grok cannot take the tool yet, so they are never chosen as
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
@@ -1385,35 +1382,6 @@ yet inside a real editor:
 
 Automatic routing uses every ready provider CLI. It has been tested against a fake `claude`, not yet inside a real editor.
 
-## Flashboard (the desktop app)
-
-Flashboard is a native app (`flashboard`, in `dashboard/native`, drawn with GPUI). Install it
-with `dashboard/scripts/install-flashboard.sh` (Linux and macOS) or `install-flashboard.ps1`
-(Windows); `flashboard --check-update` and `flashboard --update` update it from a terminal.
-Its pages are Usage, Chat, Agents and Settings. Chat shares `sessions.db` with jev-code (see
-Saved sessions) and runs the same routing; Agents lists every running chat and worker.
-
-Keys: Mod is ⌘ on a Mac and Ctrl elsewhere. Mod K opens a palette with every command, Mod P goes
-to an agent or session, Mod J opens the next agent waiting for you, and Mod / shows every key.
-Settings › Keyboard remaps them (saved in `keymap.json` in Flashboard's state folder). The list
-is in [shortcuts.md](shortcuts.md#flashboard-the-desktop-app).
-
-To build it from a clone (Rust 1.100, pinned by `dashboard/native/rust-toolchain.toml`; on Linux
-also the X11, Wayland and Vulkan development files):
-
-```sh
-cd dashboard/native
-cargo build --profile dist -p flashboard-native
-target/dist/flashboard --sample --theme dark --page chat   # the design's sample data
-cd ../.. && dashboard/scripts/install.sh                    # installs target/dist/flashboard
-```
-
-`--sample` shows the design's sample data instead of your own; a wrong option prints the usage.
-`crates/app/src/main.rs` lists every option. To compare a screen with its design frame, run
-`scripts/capture.sh` and `design-tools compare` (`cargo run -p flashboard-design-tools`) (they read `design/frames.txt`). Whether the real
-app starts, draws, fetches and exits cleanly is checked by `dashboard/e2e/smoke/smoke.sh`; it
-needs `dbus-run-session`, and starts Xvfb when no display is set.
-
 ## Develop in Docker
 
 `compose.yaml` gives a Linux environment with the repo's Rust version, for
@@ -1425,7 +1393,6 @@ docker compose run --rm dev          # a shell with every toolchain
 docker compose run --rm dev scripts/check.sh
 ```
 
-- Flashboard (a window and a tray) needs a display, so build and run it on the host.
 - Builds are Linux builds: they say nothing about macOS-only behaviour.
 - The `claude` and `codex` provider CLIs and their host logins are not in the
   container; your `~/.jev-router.env` is mounted read-only into `/home/dev/.jev-router.env`
