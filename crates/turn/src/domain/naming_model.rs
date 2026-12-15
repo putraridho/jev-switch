@@ -2,6 +2,9 @@
 
 use jev_catalog::domain::model_table::{tier_ladder, ModelSpec, Tier, Usable};
 
+/// The reason a naming request is logged under in the turn log.
+pub const NAMING_REASON: &str = "naming the session";
+
 /// The tiers a name may come from, cheapest first. Naming is a few words; a top model is never
 /// spent on it.
 const NAMING_TIERS: [Tier; 2] = [Tier::Light, Tier::Everyday];

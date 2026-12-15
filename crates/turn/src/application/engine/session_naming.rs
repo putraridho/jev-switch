@@ -17,7 +17,7 @@ use jev_session::domain::session_name::{clean_generated_name, naming_request, pr
 use jev_shared::{Measurement, Usage};
 
 use crate::application::guards::TurnFacts;
-use crate::domain::naming_model::naming_candidates;
+use crate::domain::naming_model::{naming_candidates, NAMING_REASON};
 use super::Engine;
 
 /// A naming attempt that has not answered by then is dropped and the next model is tried.
@@ -174,6 +174,3 @@ impl Engine {
         self.turn_log_writer.append(path, &row);
     }
 }
-
-/// The reason a naming request is logged under.
-pub const NAMING_REASON: &str = "naming the session";

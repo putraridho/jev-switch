@@ -62,8 +62,15 @@ fn string_list(args: &Value, key: &str) -> Result<Option<Vec<String>>, String> {
     }
 }
 
+/// What a `wait` call asks for: which tasks, for how long, and whether the first to finish is enough.
+struct WaitArguments {
+    task_ids: Option<Vec<String>>,
+    timeout: Option<Duration>,
+    any: bool,
+}
+
 /// `wait`'s optional `task_ids`, `timeout_seconds`, and `any`.
-fn parse_wait(args: &Value) -> Result<(Option<Vec<String>>, Option<Duration>, bool), String> {
+fn parse_wait(args: &Value) -> Result<WaitArguments, String> {
     let ids = string_list(args, "task_ids")?;
     let timeout = match args.get("timeout_seconds") {
         None | Some(Value::Null) => None,
@@ -73,7 +80,7 @@ fn parse_wait(args: &Value) -> Result<(Option<Vec<String>>, Option<Duration>, bo
         None | Some(Value::Null) => false,
         Some(v) => v.as_bool().ok_or("`any` must be a boolean")?,
     };
-    Ok((ids, timeout, any))
+    Ok(WaitArguments { task_ids: ids, timeout, any })
 }
 
 /// What the planner reads after starting a task.
@@ -115,8 +122,8 @@ pub(super) async fn call_tool(server: &Server, params: &Value) -> Result<Value, 
         "list_models" => Ok(outcome(server.api.list_models().await)),
         "delegate" => Ok(outcome(server.api.start(parse_delegate(args)?).await.map(|id| started_text(&id)))),
         "wait" => {
-            let (ids, timeout, any) = parse_wait(args)?;
-            Ok(outcome(server.api.wait(ids, timeout, any).await))
+            let wait = parse_wait(args)?;
+            Ok(outcome(server.api.wait(wait.task_ids, wait.timeout, wait.any).await))
         }
         "show_diff" => {
             let (file, offset) = parse_show_diff(args)?;
