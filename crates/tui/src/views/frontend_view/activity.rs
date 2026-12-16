@@ -101,12 +101,11 @@ fn stop_hint(watching: bool, lk: &Look) -> String {
 
 /// The working row across the live area: [`working_line`] on the left; who is working and the
 /// stop keycap on the right. Who goes first when the row is short: what runs and how to stop it
-/// stay.
+/// stay. A running job's command is left out here when [`working_line`] already shows it as
+/// the row's main text, so it is not named twice.
 pub(super) fn working_row(work: &Working, elapsed: Duration, watching: bool, w: usize, style: Style) -> String {
     let lk = Look::new(style);
     let hint = stop_hint(watching, &lk);
-    // A running job's command is already the row's main text ([`working_line`]); naming it
-    // again here would repeat it.
     let who = if work.label == "thinking" || running_job(&work.label).is_some() { String::new() } else { format!("{}   ", lk.faint(&work.label)) };
     let full = display_width(&working_line(work, elapsed, usize::MAX, style)) + 2;
     let right = if full + display_width(&who) + display_width(&hint) + 2 <= w { format!("{who}{hint}") } else { hint };
