@@ -20,7 +20,7 @@ impl Console {
         front.send(FrontMsg::Questions { request: req.clone(), reply });
         let console = self.clone();
         Box::pin(async move {
-            let answers = answers.await.unwrap_or_else(|_| vec![Answer::Declined]);
+            let answers = answers.await.unwrap_or_else(|_| vec![Answer::Cancelled]);
             console.lock().asking = None;
             answers
         })

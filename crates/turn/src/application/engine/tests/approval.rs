@@ -43,8 +43,8 @@ impl Backend for AskFake {
             Some(("QUESTIONS", id)) => vec![Event::QuestionRequest(jev_approval::domain::question::QuestionRequest {
                 id: id.into(),
                 questions: vec![jev_approval::domain::question::Question {
-                    header: "H".into(), text: "Which?".into(), multi_select: false,
-                    options: ["A", "B"].map(|l| jev_approval::domain::question::QuestionOption { label: l.into(), description: String::new() }).to_vec(),
+                    id: "which".into(), allow_other: true, header: "H".into(), text: "Which?".into(), multi_select: false,
+                    options: ["A", "B"].map(|l| jev_approval::domain::question::QuestionOption { value: l.into(), label: l.into(), description: String::new() }).to_vec(),
                 }],
                 input: Default::default(),
             })],

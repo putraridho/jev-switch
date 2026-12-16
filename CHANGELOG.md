@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Agent questions preserve IDs and structured answers across providers.** Option values remain separate from labels, cancellation differs from decline or unavailable input, and Codex's free-text availability is respected. Claude retains its original wire format and explicitly rejects duplicate text keys that cannot be represented safely.
+
 - **Backend capabilities carry explicit support evidence.** Routing reads MCP and additional-directory requirements through a shared typed model, while unverified features remain unknown. Runtime observations can distinguish negotiated support from adapter defaults.
 - **Codex agent questions reach the interactive UI.** Native app-server questions now wait for the person and return answers under the original question IDs. Skipped and headless questions return an empty answer map; malformed requests and secret input fail explicitly.
 
