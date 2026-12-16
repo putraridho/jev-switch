@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.54.1
+
+- **More accurate cache estimates when switching models.** jev-code caps the estimate at the latest request’s context size when available, so cached input summed across requests no longer inflates the estimate beyond that size.
+
 ## 1.54.0
 
 Cross-provider agent questions, standard ACP elicitation, multi-select MCP forms, and typed backend capabilities.
