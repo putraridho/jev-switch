@@ -4,15 +4,16 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.54.0
+
+Cross-provider agent questions, standard ACP elicitation, multi-select MCP forms, and typed backend capabilities.
+
+- **Codex agent questions reach the interactive UI.** Native app-server questions (`item/tool/requestUserInput`) now wait for the person and return answers under the original question IDs. Skipped and headless questions return an empty answer map; malformed requests and secret input fail explicitly.
+- **ACP agents can request forms and URL confirmation.** Antigravity, Grok and DeepSeek Harness share standard ACP elicitation handling (`elicitation/create` and `$/cancel_request`), advertised during initialization and kept separate from tool approvals. Session scope and request IDs are checked before the interactive UI is opened.
+- **MCP forms support labeled and multiple choices.** Enum values remain separate from display labels, multiple selections return arrays (including canonical MCP 2025-11-25 `anyOf` multi-select schemas), and selection limits and defaults are preserved. Unsupported composition produces an explicit unsupported-form card.
 - **Agent questions preserve IDs and structured answers across providers.** Option values remain separate from labels, cancellation differs from decline or unavailable input, and Codex's free-text availability is respected. Claude retains its original wire format and explicitly rejects duplicate text keys that cannot be represented safely.
 - **Backend capabilities carry explicit support evidence.** Routing reads MCP and additional-directory requirements through a shared typed model, while unverified features remain unknown. Claude and Codex report configured features, and ACP image, directory, resume and MCP observations carry runtime evidence that resets between turns. Persistent reasoning does not imply a persistent process.
-- **Codex agent questions reach the interactive UI.** Native app-server questions now wait for the person and return answers under the original question IDs. Skipped and headless questions return an empty answer map; malformed requests and secret input fail explicitly.
-
-- **MCP forms support labeled and multiple choices.** Enum values remain separate from display labels, multiple selections return arrays, and selection limits and defaults are preserved. Unsupported composition produces an explicit unsupported-form card.
-
 - **A `!command`'s working row names it at once, not "thinking".** A quiet shell command (`sleep`, a silent build) left the working row saying "thinking" for its whole run, with only a small faint label naming it; the big word now says `running <command>` from the first frame, until the command prints a line, whose text then takes over as before. Esc and Ctrl-C already stopped it; this only fixes what the row says while it runs.
-
-- **ACP agents can request forms and URL confirmation.** Antigravity, Grok and DeepSeek Harness share standard ACP elicitation handling, advertised during initialization and kept separate from tool approvals. Session scope and request IDs are checked before the interactive UI is opened.
 
 ## 1.53.1
 
