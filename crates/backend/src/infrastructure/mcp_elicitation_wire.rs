@@ -43,7 +43,7 @@ fn form(schema: &Value, order: &Value) -> Result<Vec<ElicitationField>, String> 
         if p.get("oneOf").is_some() && p["type"] != "string" {
             return Err(format!("The field {name} uses unsupported composition"));
         }
-        if ["anyOf", "allOf", "$ref", "pattern", "not", "if"].iter().any(|key| p.get(key).is_some()) {
+        if ["anyOf", "allOf", "$ref", "pattern", "not", "if", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"].iter().any(|key| p.get(key).is_some()) {
             return Err(format!("The field {name} uses an unsupported schema"));
         }
         let kind = match p["type"].as_str() {
@@ -119,8 +119,8 @@ fn default_text(value: Option<&Value>, kind: &FieldKind) -> Result<String, Strin
         (FieldKind::MultiChoice { choices, .. }, Value::Array(values)) => values.iter().map(|v| {
             choices.iter().position(|c| v.as_str() == Some(&c.value)).map(|n| (n + 1).to_string()).ok_or("Invalid default choice".to_string())
         }).collect::<Result<Vec<_>, _>>().map(|v| v.join(" ")),
-        (_, Value::String(s)) => Ok(s.clone()),
-        (_, Value::Bool(_) | Value::Number(_)) => Ok(value.to_string()),
+        (FieldKind::Text | FieldKind::Choice(_) | FieldKind::LabeledChoice(_), Value::String(s)) => Ok(s.clone()),
+        (FieldKind::Boolean, Value::Bool(_)) | (FieldKind::Integer | FieldKind::Number, Value::Number(_)) => Ok(value.to_string()),
         _ => Err("Unsupported default value".into()),
     }
 }
@@ -181,7 +181,10 @@ mod tests {
         for schema in [json!({"type":"string","oneOf":[{"const":"a","minLength":2}]}),
             json!({"type":"string","enum":["a"],"enumNames":[]}),
             json!({"type":"array","items":{"type":"object"}}),
-            json!({"type":"boolean","oneOf":[]})] {
+            json!({"type":"boolean","oneOf":[]}),
+            json!({"type":"boolean","default":"false"}),
+            json!({"type":"array","items":{"type":"string","enum":["a"]},"default":"1"}),
+            json!({"type":"number","exclusiveMinimum":1})] {
             assert!(matches!(kind("form", &json!({"type":"object","properties":{"x":schema}}), &Value::Null, None), ElicitationKind::Unsupported(_)));
         }
     }
