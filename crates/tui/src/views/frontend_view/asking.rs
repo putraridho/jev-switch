@@ -48,7 +48,9 @@ fn card_in(a: &Asking, width: usize, t: Tight, th: &Theme, lk: &Look) -> (Vec<St
     }
     let other = a.other_row();
     let typed = if a.other.is_empty() { String::new() } else { format!(": {}", visible(&a.other)) };
-    rows.push(choice(&row_text(a, other, &format!("{OTHER}{typed}")), a.cursor == other, width, th));
+    if q.allow_other {
+        rows.push(choice(&row_text(a, other, &format!("{OTHER}{typed}")), a.cursor == other, width, th));
+    }
     let mut cursor = None;
     if a.typing {
         let (text, at) = a.editor.layout(inner.saturating_sub(1));

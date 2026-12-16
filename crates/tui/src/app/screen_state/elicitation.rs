@@ -93,6 +93,7 @@ impl Elicitation {
         let choices = match &self.fields()[self.field].kind {
             FieldKind::Boolean => vec!["false".into(), "true".into()],
             FieldKind::Choice(v) => v.clone(),
+            FieldKind::LabeledChoice(v) => v.iter().map(|c| c.value.clone()).collect(),
             _ => return,
         };
         let at = choices.iter().position(|c| c == self.editor.text());

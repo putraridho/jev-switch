@@ -177,3 +177,21 @@ fn malformed_duplicate_and_secret_questions_fail_without_opening_a_prompt() {
         assert_eq!(answer(b.take_responses()[0].trim())["error"]["code"], -32602);
     }
 }
+
+#[test]
+fn native_question_ids_and_free_text_constraints_enter_the_domain() {
+    use jev_approval::domain::question::Answer;
+    let b = backend();
+    open_thread(&b, &req(None));
+    let events = ask(&b, json!(24), "item/tool/requestUserInput", json!({"questions":[
+        {"id":"q-id","header":"Pick","question":"Which?","isOther":false,
+         "isSecret":false,"options":[{"label":"A","description":"First"}]}
+    ]}));
+    let [Event::QuestionRequest(req)] = events.as_slice() else { panic!() };
+    assert_eq!(req.questions[0].id, "q-id");
+    assert!(!req.questions[0].allow_other);
+    assert_eq!(req.questions[0].options[0].value, "A");
+    assert_eq!(answer(&b.question_response(req, &[Answer::other("unsupported")]).unwrap())["result"], json!({"answers":{}}));
+    let Event::QuestionRequest(req) = agent_questions(&b, json!(25)) else { panic!() };
+    assert_eq!(answer(&b.question_response(&req, &[Answer::Cancelled]).unwrap())["result"], json!({"answers":{}}));
+}

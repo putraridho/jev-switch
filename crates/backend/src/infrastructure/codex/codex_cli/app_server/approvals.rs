@@ -108,7 +108,8 @@ impl CodexBackend {
         let mut state = self.state();
         if state.pending.get(&req.id)?.method != USER_INPUT { return None; }
         let pending = state.pending.remove(&req.id)?;
-        Some(reply(&pending.id, super::user_input::result(&pending.params, answers)))
+        let original = super::user_input::request(req.id.clone(), &pending.params)?;
+        Some(reply(&pending.id, super::user_input::result(&original, answers)))
     }
 
     /// A patch: one file is an `Edit` of it, judged by the edit rules; several are one
