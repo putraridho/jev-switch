@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Backend capabilities carry explicit support evidence.** Routing reads MCP and additional-directory requirements through a shared typed model, while unverified features remain unknown. Runtime observations can distinguish negotiated support from adapter defaults.
+
 - **A `!command`'s working row names it at once, not "thinking".** A quiet shell command (`sleep`, a silent build) left the working row saying "thinking" for its whole run, with only a small faint label naming it; the big word now says `running <command>` from the first frame, until the command prints a line, whose text then takes over as before. Esc and Ctrl-C already stopped it; this only fixes what the row says while it runs.
 
 ## 1.53.1
