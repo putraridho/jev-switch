@@ -43,6 +43,22 @@ fn a_running_turn_shows_the_working_row_the_queue_and_the_keys_for_now() {
 }
 
 #[test]
+fn a_bang_commands_working_row_names_it_at_once_even_before_it_prints_a_line() {
+    let mut a = app();
+    a.on_front(FrontMsg::TurnStarted);
+    a.on_front(FrontMsg::Label("running sleep 300".into()));
+    let s = screen(&a, 80);
+    let work = s.lines().nth(1).unwrap_or_default();
+    assert!(work.starts_with("  ● running sleep 300  ●●●○○  0s"), "named at once, with no activity line yet: {work}");
+    assert_eq!(work.matches("sleep 300").count(), 1, "not repeated on the right once it is the row's main text: {work}");
+    assert!(work.ends_with("[esc] stop"), "{work}");
+    a.on_front(FrontMsg::Activity("partial output".into()));
+    let s = screen(&a, 80);
+    let work = s.lines().nth(1).unwrap_or_default();
+    assert!(work.starts_with("  ● partial output  ●●●○○  0s"), "once it has printed a line, that line takes over as before: {work}");
+}
+
+#[test]
 fn the_working_row_says_what_is_happening_as_an_action() {
     assert_eq!(doing(None), "Thinking");
     assert_eq!(doing(Some("Bash cargo test")), "Running cargo test");
