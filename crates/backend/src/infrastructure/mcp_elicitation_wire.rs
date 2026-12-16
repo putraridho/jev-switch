@@ -57,7 +57,7 @@ fn form(schema: &Value, order: &Value) -> Result<Vec<ElicitationField>, String> 
             Some("boolean") => FieldKind::Boolean,
             Some("integer") => FieldKind::Integer,
             Some("number") => FieldKind::Number,
-            Some("array") if p["items"]["type"] == "string" => FieldKind::MultiChoice { choices: choices(&p["items"])?,
+            Some("array") if valid_multi_items(&p["items"]) => FieldKind::MultiChoice { choices: choices(&p["items"])?,
                 min: count(p, "minItems")?, max: count(p, "maxItems")? },
             _ => return Err(format!("The field {name} uses an unsupported type")),
         };
@@ -87,7 +87,19 @@ fn count(schema: &Value, key: &str) -> Result<Option<usize>, String> {
         .ok_or_else(|| format!("Invalid {key}"))).transpose()
 }
 
+fn valid_multi_items(items: &Value) -> bool {
+    let Some(obj) = items.as_object() else { return false };
+    if obj.keys().any(|k| !matches!(k.as_str(), "type" | "enum" | "enumNames" | "anyOf" | "oneOf")) {
+        return false;
+    }
+    items["type"] == "string" || (items.get("type").is_none() && items.get("anyOf").is_some())
+}
+
 fn choices(schema: &Value) -> Result<Vec<ElicitationChoice>, String> {
+    let modes = usize::from(schema.get("enum").is_some())
+        + usize::from(schema.get("oneOf").is_some())
+        + usize::from(schema.get("anyOf").is_some());
+    if modes != 1 { return Err("Unsupported choice composition".into()); }
     let result = if let Some(values) = schema.get("enum") {
         let values = values.as_array().ok_or("Invalid choices")?;
         let labels = schema.get("enumNames").map(|l| l.as_array().ok_or("Invalid choice labels")).transpose()?;
@@ -174,13 +186,18 @@ mod tests {
         let mut optional = f;
         optional.required = false;
         assert_eq!(optional.parse(""), Ok(None));
+        let canonical = field(json!({"type":"array","items":{"anyOf":[{"const":"red","title":"Red"},{"const":"blue","title":"Blue"}]},"minItems":1,"maxItems":2,"default":["red"]}));
+        assert_eq!(canonical.default, "1");
+        assert_eq!(canonical.parse("1 2"), Ok(Some(ElicitationValue::Texts(vec!["red".into(), "blue".into()]))));
     }
 
     #[test]
     fn unsupported_composition_and_invalid_choice_labels_are_explicit() {
         for schema in [json!({"type":"string","oneOf":[{"const":"a","minLength":2}]}),
+            json!({"type":"string","enum":["a"],"oneOf":[{"const":"a","title":"A"}]}),
             json!({"type":"string","enum":["a"],"enumNames":[]}),
             json!({"type":"array","items":{"type":"object"}}),
+            json!({"type":"array","items":{"anyOf":[{"const":"a","title":"A"}],"minLength":2}}),
             json!({"type":"boolean","oneOf":[]}),
             json!({"type":"boolean","default":"false"}),
             json!({"type":"array","items":{"type":"string","enum":["a"]},"default":"1"}),
