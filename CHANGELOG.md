@@ -9,6 +9,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 - **A `!command`'s working row names it at once, not "thinking".** A quiet shell command (`sleep`, a silent build) left the working row saying "thinking" for its whole run, with only a small faint label naming it; the big word now says `running <command>` from the first frame, until the command prints a line, whose text then takes over as before. Esc and Ctrl-C already stopped it; this only fixes what the row says while it runs.
 
+- **ACP agents can request forms and URL confirmation.** Antigravity, Grok and DeepSeek Harness share standard ACP elicitation handling, advertised during initialization and kept separate from tool approvals. Session scope and request IDs are checked before the interactive UI is opened.
+
 ## 1.53.1
 
 - **`/thinking on` and a worker's reasoning read better.** The full reasoning trace used to stop at 3 lines and count the rest; it now shows every line, only cutting a single line that wraps past 5 rows (with a trailing `…`), and a reasoning summary's `**title**` line (Codex writes these) heads the thought instead of appearing as a stray bold line in the body. Every line hangs from a quiet left rule, with a blank rule marking a paragraph break, so a long thought reads as one aside instead of a wall of italic text. A delegated worker's own reasoning, watched with `/worker`, used to cap at 3 rows and silently drop the rest with no `…` or count; it now follows the same 5-row cut.
