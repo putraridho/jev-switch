@@ -92,7 +92,7 @@ impl Engine {
             backend.set_persistent(on);
         }
         backend.set_streaming(self.stream_text);
-        if let Some(mcp) = chosen.mcp.as_ref().filter(|_| backend.supports_mcp()) {
+        if let Some(mcp) = chosen.mcp.as_ref().filter(|_| backend.capabilities().mcp.is_supported()) {
             match (self.write_mcp)(mcp) {
                 Ok(()) => {
                     backend.attach_mcp(mcp);

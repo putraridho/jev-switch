@@ -13,7 +13,7 @@ impl Engine {
     /// Providers whose CLI can have the delegate tool attached. A backend is cheap to
     /// build and says it itself, so no list of providers is kept here to drift.
     fn mcp_providers(&self) -> Vec<ProviderId> {
-        jev_shared::ALL_PROVIDERS.into_iter().filter(|p| (self.backend_factory)(*p).supports_mcp()).collect()
+        jev_shared::ALL_PROVIDERS.into_iter().filter(|p| (self.backend_factory)(*p).capabilities().mcp.is_supported()).collect()
     }
 
     /// Whether this turn may have a planner at all. Plan mode changes nothing, and the

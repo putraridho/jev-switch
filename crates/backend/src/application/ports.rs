@@ -81,6 +81,17 @@ impl Approver for NoApprover {
 pub trait Backend: Send + Sync {
     fn provider(&self) -> ProviderId;
 
+    /// Capability evidence known for this configured backend.
+    fn capabilities(&self) -> crate::Capabilities {
+        crate::Capabilities {
+            steering: crate::Capability::from_legacy(self.steerable()),
+            approvals: crate::Capability::from_legacy(self.interactive()),
+            mcp: crate::Capability::from_legacy(self.supports_mcp()),
+            extra_dirs: crate::Capability::from_legacy(self.reaches_extra_dirs()),
+            ..Default::default()
+        }
+    }
+
     /// Fully configured command (program, args, env, `current_dir = req.dir`).
     /// Stdin, stdout and stderr are NOT set; the runner pipes all three.
     fn command(&self, req: &TurnRequest) -> Command;
