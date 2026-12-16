@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- Wrap long links and paths in terminal output so their full text remains visible.
+
 ## 1.54.1
 
 - **More accurate cache estimates when switching models.** jev-code caps the estimate at the latest request’s context size when available, so cached input summed across requests no longer inflates the estimate beyond that size.
