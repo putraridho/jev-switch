@@ -163,6 +163,10 @@ impl Backend for GeminiBackend {
             .map(|line| line.trim_end_matches('\n').to_string())
     }
 
+    fn elicitation_response(&self, req: &crate::ElicitationRequest, answer: &crate::ElicitationAnswer) -> Option<String> {
+        self.acp.lock().unwrap_or_else(PoisonError::into_inner).elicitation_answer(req, answer)
+    }
+
     /// Antigravity sets it over ACP when its session advertises an effort option; Gemini CLI has
     /// no effort control, so its turns keep the CLI's default.
     fn set_effort(&mut self, effort: crate::Effort) {

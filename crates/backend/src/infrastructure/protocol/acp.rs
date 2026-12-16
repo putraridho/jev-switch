@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 mod permission;
+mod elicitation;
 mod prompt_usage;
 mod tool_row;
 #[cfg(test)]
@@ -97,6 +98,7 @@ pub(crate) struct Acp {
     /// Thinking streamed since the last other event, sent as one block before it.
     thought: String,
     permissions: HashMap<String, Value>,
+    elicitations: HashMap<String, Value>,
     mode: String,
     active: bool,
     /// Set as a session config option before the prompt. Grok: its `reasoning_effort` (`grok
@@ -141,7 +143,7 @@ pub fn initialize_request() -> String {
     rpc(
         1,
         "initialize",
-        json!({"protocolVersion":1, "clientCapabilities":{},
+        json!({"protocolVersion":1, "clientCapabilities":{"elicitation":{"form":{},"url":{}}},
         "clientInfo":{"name":"jev-code", "version":env!("CARGO_PKG_VERSION")}}),
     )
 }
@@ -228,6 +230,8 @@ impl Acp {
             return match method {
                 "session/update" => self.update(&ev["params"]),
                 "session/request_permission" => self.permission(ev),
+                "elicitation/create" if ev.get("id").is_some() => self.elicit(ev),
+                "$/cancel_request" => self.cancel_elicitation(&ev["params"]["requestId"]),
                 _ if ev.get("id").is_some() => {
                     self.outbound.push(format!(
                         "{}\n",
@@ -415,6 +419,8 @@ impl Acp {
     /// The finished prompt: a non-`end_turn` stop is a failure; otherwise report the running
     /// calls, the consumption, and the answer.
     fn finish_prompt(&mut self, result: &Value) -> Vec<Event> {
+        self.active = false;
+        self.elicitations.clear();
         if result["stopReason"] != "end_turn" {
             return vec![Event::Failed {
                 message: format!("{} stopped: {}", self.agent.label(), result["stopReason"].as_str().unwrap_or("unknown reason")),

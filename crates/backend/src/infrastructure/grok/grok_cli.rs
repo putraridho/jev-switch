@@ -140,6 +140,10 @@ impl Backend for GrokBackend {
         self.acp()?.answer(req, decision).map(|line| line.trim_end_matches('\n').to_string())
     }
 
+    fn elicitation_response(&self, req: &crate::ElicitationRequest, answer: &crate::ElicitationAnswer) -> Option<String> {
+        self.acp()?.elicitation_answer(req, answer)
+    }
+
     fn classify_error(&self, message: &str) -> ErrorKind {
         errors::classify(message)
     }
