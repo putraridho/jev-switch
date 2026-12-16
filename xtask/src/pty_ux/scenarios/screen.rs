@@ -126,7 +126,7 @@ fn thinking_shows_the_whole_reasoning_when_turned_on_and_the_choice_is_kept(w: &
     p.expect("thinking: on", 10, "the confirmation")?;
     p.send("realistic please\r")?;
     p.expect("The user reports empty input", 20, "the whole reasoning")?;
-    p.expect("… 1 more line of thinking", 10, "the rest of the reasoning counted")?;
+    p.expect("Check the callers too", 10, "every line of the reasoning, none counted away")?;
     p.expect("Fixed: an empty input", 20, "the answer")?;
     p.expect("✓ claude", 20, "the end of the turn")?;
     wait_prompt(&mut p, 10, "the next prompt")?;
