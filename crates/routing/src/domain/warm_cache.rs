@@ -66,7 +66,8 @@ impl WarmCache {
             (
                 read
                     .saturating_add(u64::from(usage.cache_written_tokens.unwrap_or(0)))
-                    .min(usage.input_tokens),
+                    .min(usage.input_tokens)
+                    .min(usage.context_tokens.unwrap_or(u64::MAX)),
                 Basis::Observed,
             )
         } else {
@@ -231,6 +232,13 @@ mod tests {
         };
         let guess = WarmCache::after_turn(&key(ProviderId::Codex), &unreported, 0, None);
         assert_eq!((guess.tokens, guess.tokens_basis), (30_000, Basis::Assumed), "a guess says so");
+    }
+
+    #[test]
+    fn cumulative_reads_do_not_inflate_a_single_cached_prefix() {
+        let usage = Usage { context_tokens: Some(100_000), ..usage(2_000_000, 1_500_000) };
+        let cache = WarmCache::after_turn(&key(ProviderId::Codex), &usage, 0, None);
+        assert_eq!(cache.tokens, 100_000);
     }
 
     #[test]

@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Model switch estimates use the current context size.** Cached tokens summed across multiple requests could make the estimated rebuild much larger than the conversation's current context.
+
 ## 1.54.0
 
 Cross-provider agent questions, standard ACP elicitation, multi-select MCP forms, and typed backend capabilities.
