@@ -16,7 +16,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tokio::process::Command;
 
-use crate::infrastructure::gemini::acp::{Acp, Agent};
+use crate::infrastructure::protocol::acp::{Acp, Agent};
 use crate::{Backend, Decision, ErrorKind, Event, PermissionRequest, PromptFiles, ProviderId, TurnRequest};
 
 mod command;

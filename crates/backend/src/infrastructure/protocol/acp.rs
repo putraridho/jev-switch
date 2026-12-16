@@ -14,8 +14,8 @@ mod tool_row;
 mod tests;
 mod update;
 
-use super::gemini_cli::errors::inline_quota_notice;
-use super::gemini_cli::stream_events::finish_or_empty;
+use crate::infrastructure::gemini::gemini_cli::errors::inline_quota_notice;
+use crate::infrastructure::gemini::gemini_cli::stream_events::finish_or_empty;
 use crate::infrastructure::image_file::inline_images;
 use crate::{Event, Measurement, McpAttachment, TurnRequest, Usage};
 use jev_approval::domain::mode::Mode;

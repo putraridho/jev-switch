@@ -16,8 +16,8 @@ use crate::{classify_common, Backend, Decision, ErrorKind, Event, PermissionRequ
 
 pub mod auth;
 mod command;
-pub(super) mod errors;
-pub(super) mod stream_events;
+pub(in crate::infrastructure) mod errors;
+pub(in crate::infrastructure) mod stream_events;
 
 use command::{bin_from_env, gemini_args};
 use errors::{classify_text, is_third_party_quota, reset_after};
@@ -58,7 +58,7 @@ pub struct GeminiBackend {
     pub flavor: Flavor,
     pub bin: String,
     pending: Mutex<Pending>,
-    acp: Mutex<super::acp::Acp>,
+    acp: Mutex<crate::infrastructure::protocol::acp::Acp>,
     /// Variables the child needs that may live only in `~/.jev-router.env` (an API key),
     /// which the child process would not otherwise see.
     extra_env: Vec<(String, String)>,

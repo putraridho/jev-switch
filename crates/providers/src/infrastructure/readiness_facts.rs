@@ -132,7 +132,7 @@ pub async fn handshake(provider: ProviderId, dir: PathBuf) -> Handshake {
         return Handshake::unverified("the CLI is not installed (or is a lazy wrapper that is not run here)");
     }
     let protocol = match acp_args(provider, &bin) {
-        Some(args) => decide_acp(first_line(&bin, args, &dir, &jev_backend::infrastructure::gemini::acp::initialize_request()).await.as_deref()),
+        Some(args) => decide_acp(first_line(&bin, args, &dir, &jev_backend::infrastructure::protocol::acp::initialize_request()).await.as_deref()),
         None => {
             let version = capture(&bin, &["--version"]).await.map(|t| t.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string());
             let help = capture(&bin, &["--help"]).await;
