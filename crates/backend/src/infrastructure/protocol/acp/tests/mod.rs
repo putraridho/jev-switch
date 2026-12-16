@@ -8,6 +8,7 @@ use crate::{Event, TurnRequest};
 
 mod deepseek;
 mod effort;
+mod elicitation;
 mod grok;
 mod inputs;
 mod permission;
