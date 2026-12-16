@@ -9,7 +9,7 @@
 //!   judged as `mcp__<server>__<tool>` like Claude's MCP tools; any other elicitation is the
 //!   server asking the person for information.
 //!
-//! Anything else (`item/tool/requestUserInput`, dynamic tools, auth refresh) is refused, as
+//! Anything else (dynamic tools, auth refresh) is refused, as
 //! `codex exec` refuses it.
 
 use serde_json::{json, Value};
@@ -23,6 +23,7 @@ const COMMAND: &str = "item/commandExecution/requestApproval";
 const FILE_CHANGE: &str = "item/fileChange/requestApproval";
 const PERMISSIONS: &str = "item/permissions/requestApproval";
 const ELICITATION: &str = "mcpServer/elicitation/request";
+const USER_INPUT: &str = "item/tool/requestUserInput";
 
 /// The `_meta` key and value Codex marks an MCP tool approval with.
 const APPROVAL_KIND_KEY: &str = "codex_approval_kind";
@@ -43,6 +44,14 @@ impl CodexBackend {
             FILE_CHANGE => Some((FILE_CHANGE, Event::PermissionRequest(self.file_change_request(key.clone(), params)))),
             PERMISSIONS => Some((PERMISSIONS, Event::PermissionRequest(permissions_request(key.clone(), params)))),
             ELICITATION => Some((ELICITATION, elicitation(key.clone(), params))),
+            USER_INPUT => {
+                let Some(req) = super::user_input::request(key.clone(), params) else {
+                    self.state().outbound.push(line(json!({"id": id, "error": {"code": -32602,
+                        "message": "Malformed or unsupported agent questions (secret input is unavailable)"}})));
+                    return vec![];
+                };
+                Some((USER_INPUT, Event::QuestionRequest(req)))
+            }
             _ => None,
         };
         let mut state = self.state();
@@ -93,6 +102,13 @@ impl CodexBackend {
     pub(in super::super) fn elicitation_answer(&self, req: &ElicitationRequest, answer: &ElicitationAnswer) -> Option<String> {
         let pending = self.state().pending.remove(&req.id)?;
         Some(reply(&pending.id, mcp_elicitation_wire::result(&req.kind, answer)))
+    }
+
+    pub(in super::super) fn question_answer(&self, req: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) -> Option<String> {
+        let mut state = self.state();
+        if state.pending.get(&req.id)?.method != USER_INPUT { return None; }
+        let pending = state.pending.remove(&req.id)?;
+        Some(reply(&pending.id, super::user_input::result(&pending.params, answers)))
     }
 
     /// A patch: one file is an `Edit` of it, judged by the edit rules; several are one

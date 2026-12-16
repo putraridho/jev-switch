@@ -18,6 +18,7 @@ use crate::{Event, Finish, TurnRequest, Usage};
 
 pub(super) mod approvals;
 mod items;
+mod user_input;
 
 /// The ids of jev's own requests, one of each per turn.
 const INITIALIZE: u64 = 1;
