@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.53.1
+
 - **`/thinking on` and a worker's reasoning read better.** The full reasoning trace used to stop at 3 lines and count the rest; it now shows every line, only cutting a single line that wraps past 5 rows (with a trailing `…`), and a reasoning summary's `**title**` line (Codex writes these) heads the thought instead of appearing as a stray bold line in the body. Every line hangs from a quiet left rule, with a blank rule marking a paragraph break, so a long thought reads as one aside instead of a wall of italic text. A delegated worker's own reasoning, watched with `/worker`, used to cap at 3 rows and silently drop the rest with no `…` or count; it now follows the same 5-row cut.
 - **Flashboard has been removed from the repository.** The desktop app and its installers are no longer maintained or released. jev-code and jev-claude remain available.
 
