@@ -5,6 +5,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 ## Unreleased
 
 - **MCP forms support labeled and multiple choices.** Enum values remain separate from display labels, multiple selections return arrays, and selection limits and defaults are preserved. Unsupported composition produces an explicit unsupported-form card.
+- **Codex agent questions reach the interactive UI.** Native app-server questions now wait for the person and return answers under the original question IDs. Skipped and headless questions return an empty answer map; malformed requests and secret input fail explicitly.
 
 - **A `!command`'s working row names it at once, not "thinking".** A quiet shell command (`sleep`, a silent build) left the working row saying "thinking" for its whole run, with only a small faint label naming it; the big word now says `running <command>` from the first frame, until the command prints a line, whose text then takes over as before. Esc and Ctrl-C already stopped it; this only fixes what the row says while it runs.
 
