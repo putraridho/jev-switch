@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 mod permission;
+mod capabilities;
 mod elicitation;
 mod prompt_usage;
 mod tool_row;
@@ -113,14 +114,9 @@ pub(crate) struct Acp {
     /// `session/new` (and `session/resume` / `session/load`) params carry. Empty for agents that
     /// take no MCP (Antigravity, Grok); DeepSeek mounts the delegate tool here.
     mcp_servers: Vec<Value>,
-    /// Whether the agent's `initialize` answer advertised `sessionCapabilities.additionalDirectories`:
-    /// only then may a session carry the turn's extra folders (the ACP spec says a client
-    /// must not send them otherwise).
-    takes_dirs: bool,
-    /// Whether the agent's `initialize` answer advertised `promptCapabilities.image`: only then
-    /// do attached images go as ACP image blocks (the spec says a client must not send them
-    /// otherwise); else the prompt lists their paths for the agent to open.
-    takes_images: bool,
+    /// The capabilities from this turn's initialize response. Missing before the handshake;
+    /// absent optional wire capabilities become unsupported only after initialization.
+    negotiated: Option<capabilities::Negotiated>,
     /// Set when the agent refused to open a session with the MCP servers attached: the session
     /// was opened again without them, and the prompt says so.
     mcp_refused: Option<String>,
@@ -197,7 +193,7 @@ impl Acp {
     fn session_params(&self, req: &TurnRequest) -> Value {
         let servers = if self.mcp_refused.is_some() { Vec::new() } else { self.mcp_servers.clone() };
         let mut params = json!({"cwd": req.dir, "mcpServers": servers});
-        if self.takes_dirs && !req.extra_dirs.is_empty() {
+        if self.takes_dirs() && !req.extra_dirs.is_empty() {
             params["additionalDirectories"] = json!(req.extra_dirs);
         }
         params
@@ -207,10 +203,8 @@ impl Acp {
     /// turn that has extra folders fails on an agent that doesn't take them, so it fails over
     /// to one that can reach them instead of working without them.
     fn read_capabilities(&mut self, req: &TurnRequest, initialized: &Value) -> Option<Vec<Event>> {
-        let caps = &initialized["agentCapabilities"]["sessionCapabilities"]["additionalDirectories"];
-        self.takes_dirs = !(caps.is_null() || caps == &json!(false));
-        self.takes_images = initialized["agentCapabilities"]["promptCapabilities"]["image"] == true;
-        (!self.takes_dirs && !req.extra_dirs.is_empty()).then(|| vec![Event::Failed { message: format!("{} can't reach the session's other folders", self.agent.label()) }])
+        self.negotiated = Some(capabilities::Negotiated::read(self.agent, initialized));
+        (!self.takes_dirs() && !req.extra_dirs.is_empty()).then(|| vec![Event::Failed { message: format!("{} can't reach the session's other folders", self.agent.label()) }])
     }
 
     pub fn drain(&mut self) -> Vec<String> {
@@ -403,7 +397,7 @@ impl Acp {
     /// takes them (else their paths in the text), then the text, with a note when the
     /// delegate tool could not be attached.
     fn prompt_blocks(&self, req: &TurnRequest) -> Vec<Value> {
-        let (images, mut text) = if self.takes_images && !req.images.is_empty() {
+        let (images, mut text) = if self.takes_images() && !req.images.is_empty() {
             inline_images(req)
         } else {
             (Vec::new(), crate::prompt_with_images(req))

@@ -154,6 +154,12 @@ impl Backend for GeminiBackend {
         self.flavor == Flavor::Antigravity
     }
 
+    fn refine_capabilities(&self, capabilities: &mut crate::Capabilities) {
+        if self.flavor == Flavor::Antigravity {
+            self.acp.lock().unwrap_or_else(PoisonError::into_inner).refine_capabilities(capabilities);
+        }
+    }
+
     fn take_responses(&self) -> Vec<String> {
         self.acp.lock().unwrap_or_else(PoisonError::into_inner).drain()
     }

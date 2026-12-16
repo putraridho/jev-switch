@@ -82,6 +82,10 @@ impl Backend for DeepSeekBackend {
         true
     }
 
+    fn refine_capabilities(&self, capabilities: &mut crate::Capabilities) {
+        self.acp().refine_capabilities(capabilities);
+    }
+
     /// `dsh --profile acp` mounts the delegate tool from `session/new`'s `mcpServers`, so the
     /// DeepSeek planner can delegate like Claude and Codex can.
     /// Through ACP's `additionalDirectories`, when `dsh` advertises it.
