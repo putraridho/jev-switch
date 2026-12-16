@@ -83,6 +83,8 @@ fn card_in(e: &Elicitation, width: usize, t: Tight, th: &Theme, lk: &Look) -> (V
         let hint = match &field.kind {
             FieldKind::Boolean => "true / false · ↑↓ to choose".into(),
             FieldKind::Choice(choices) => format!("{} · ↑↓ to choose", choices.iter().map(|c| visible(c)).collect::<Vec<_>>().join(" / ")),
+            FieldKind::LabeledChoice(choices) => format!("{} · ↑↓ to choose", choices.iter().map(|c| format!("{} ({})", visible(&c.label), visible(&c.value))).collect::<Vec<_>>().join(" / ")),
+            FieldKind::MultiChoice { choices, .. } => format!("{} · enter numbers separated by spaces", choices.iter().enumerate().map(|(i, c)| format!("{}: {}", i + 1, visible(&c.label))).collect::<Vec<_>>().join(" / ")),
             FieldKind::Number => "Enter a number".into(), FieldKind::Integer => "Enter a whole number".into(),
             FieldKind::Text => String::new(),
         };
