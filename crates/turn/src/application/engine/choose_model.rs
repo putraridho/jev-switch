@@ -72,7 +72,7 @@ impl Engine {
     /// Whether `provider` can reach the session's other repositories; every provider can
     /// when there are none.
     fn reaches_session_dirs(&self, provider: ProviderId) -> bool {
-        self.session_dirs.is_empty() || (self.backend_factory)(provider).reaches_extra_dirs()
+        self.session_dirs.is_empty() || (self.backend_factory)(provider).capabilities().extra_dirs.is_supported()
     }
 
     /// Whether `model` sees this turn's attached images; every model does when none are attached.
