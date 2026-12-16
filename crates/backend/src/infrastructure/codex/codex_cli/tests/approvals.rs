@@ -117,9 +117,63 @@ fn a_question_the_server_settled_itself_is_withdrawn_once() {
 fn a_question_jev_cannot_answer_is_refused_at_once_rather_than_left_hanging() {
     let b = backend();
     open_thread(&b, &req(None));
-    assert!(ask(&b, json!(12), "item/tool/requestUserInput", json!({"itemId": "q", "questions": [], "isBlocking": true})).is_empty());
+    assert!(ask(&b, json!(12), "item/tool/unknown", json!({"itemId": "q"})).is_empty());
     let sent = b.take_responses();
     assert_eq!(sent.len(), 1, "{sent:?}");
     let refusal = answer(sent[0].trim_end());
     assert_eq!((refusal["id"].as_i64(), refusal["error"]["code"].as_i64()), (Some(12), Some(-32601)));
+}
+
+fn agent_questions(b: &CodexBackend, id: serde_json::Value) -> crate::Event {
+    ask(b, id, "item/tool/requestUserInput", json!({"questions": [
+        {"id": "strategy", "header": "Pick", "question": "Which?", "isOther": true,
+         "isSecret": false, "options": [{"label": "A, B", "description": "One option"}]},
+        {"id": "details", "header": "Details", "question": "Which?", "isOther": true,
+         "isSecret": false, "options": null}
+    ]})).remove(0)
+}
+
+#[test]
+fn agent_answers_use_ids_and_arrays_even_when_question_text_is_identical() {
+    use jev_approval::domain::question::Answer;
+    let b = backend();
+    open_thread(&b, &req(None));
+    let Event::QuestionRequest(req) = agent_questions(&b, json!("ask-1")) else { panic!() };
+    let line = b.question_response(&req, &[Answer::label("A, B"), Answer::other("some, text")]).unwrap();
+    assert_eq!(answer(&line), json!({"id":"ask-1", "result":{"answers":{
+        "strategy":{"answers":["A, B"]}, "details":{"answers":["some, text"]}
+    }}}));
+    assert!(b.question_response(&req, &[Answer::label("A")]).is_none());
+}
+
+#[test]
+fn skipped_headless_and_incomplete_agent_answers_are_empty_maps() {
+    use jev_approval::domain::question::Answer;
+    for answers in [vec![Answer::NobodyThere], vec![Answer::Declined], vec![Answer::label("A")]] {
+        let b = backend();
+        open_thread(&b, &req(None));
+        let Event::QuestionRequest(req) = agent_questions(&b, json!(21)) else { panic!() };
+        assert_eq!(answer(&b.question_response(&req, &answers).unwrap()), json!({"id":21,"result":{"answers":{}}}));
+    }
+}
+
+#[test]
+fn resolved_agent_questions_cannot_send_a_late_answer() {
+    let b = backend();
+    open_thread(&b, &req(None));
+    let Event::QuestionRequest(req) = agent_questions(&b, json!(22)) else { panic!() };
+    assert_eq!(b.parse_line(&note("serverRequest/resolved", json!({"requestId":22}))),
+        vec![Event::PermissionWithdrawn { id:"22".into() }]);
+    assert!(b.question_response(&req, &[]).is_none());
+}
+
+#[test]
+fn malformed_duplicate_and_secret_questions_fail_without_opening_a_prompt() {
+    for questions in [json!([]), json!([{"id":"q","question":"Secret?","isSecret":true}]),
+        json!([{"id":"q","question":"One?"},{"id":"q","question":"Two?"}])] {
+        let b = backend();
+        open_thread(&b, &req(None));
+        assert!(ask(&b, json!(23), "item/tool/requestUserInput", json!({"questions":questions})).is_empty());
+        assert_eq!(answer(b.take_responses()[0].trim())["error"]["code"], -32602);
+    }
 }

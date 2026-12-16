@@ -178,6 +178,10 @@ impl Backend for CodexBackend {
         self.elicitation_answer(req, answer)
     }
 
+    fn question_response(&self, req: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) -> Option<String> {
+        self.question_answer(req, answers)
+    }
+
     fn take_responses(&self) -> Vec<String> {
         std::mem::take(&mut self.state().outbound)
     }
