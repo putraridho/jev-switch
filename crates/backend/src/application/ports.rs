@@ -47,7 +47,7 @@ pub trait Approver: Send + Sync {
     }
 }
 
-/// Whoever answers the questions the model asks (Claude's `AskUserQuestion`), one [`Answer`]
+/// Whoever answers the questions the model asks, one [`Answer`]
 /// per question in the order asked. Waits for a person without an idle timeout, and can be
 /// abandoned like [`Approver::decide`]: the future is dropped and [`Questioner::withdrawn`]
 /// follows.

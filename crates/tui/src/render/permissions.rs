@@ -192,7 +192,7 @@ pub fn questions_answered_elsewhere(answers: &[jev_approval::domain::question::A
         .iter()
         .map(|a| match a {
             Answer::Picked { labels, other } => labels.iter().cloned().chain(other.clone()).collect::<Vec<_>>().join(", "),
-            Answer::Declined | Answer::NobodyThere => "skipped".to_string(),
+            Answer::Declined | Answer::NobodyThere | Answer::Cancelled => "skipped".to_string(),
         })
         .collect();
     format!("{} {}", lk.added("\u{2713}"), lk.secondary(&format!("{} \u{b7} {}", one_line(&said.join("; ")), jev_turn::domain::open_ask::FROM_FLASHBOARD)))
