@@ -170,6 +170,20 @@ impl Backend for CodexBackend {
         true
     }
 
+    fn refine_capabilities(&self, capabilities: &mut crate::Capabilities) {
+        let supported = crate::Capability::from_legacy(true);
+        capabilities.streaming = supported;
+        capabilities.questions = supported;
+        capabilities.elicitation = supported;
+        capabilities.session_create = supported;
+        capabilities.session_resume = supported;
+        capabilities.images = supported;
+        capabilities.effort = supported;
+        capabilities.models = supported;
+        capabilities.usage = supported;
+        capabilities.persistent_execution = crate::Capability::from_legacy(false);
+    }
+
     fn permission_response(&self, req: &PermissionRequest, decision: &Decision) -> Option<String> {
         self.permission_answer(req, decision)
     }

@@ -83,14 +83,20 @@ pub trait Backend: Send + Sync {
 
     /// Capability evidence known for this configured backend.
     fn capabilities(&self) -> crate::Capabilities {
-        crate::Capabilities {
+        let mut capabilities = crate::Capabilities {
             steering: crate::Capability::from_legacy(self.steerable()),
             approvals: crate::Capability::from_legacy(self.interactive()),
             mcp: crate::Capability::from_legacy(self.supports_mcp()),
             extra_dirs: crate::Capability::from_legacy(self.reaches_extra_dirs()),
             ..Default::default()
-        }
+        };
+        self.refine_capabilities(&mut capabilities);
+        capabilities
     }
+
+    /// Refine the legacy-compatible snapshot with adapter configuration or negotiated
+    /// evidence. Must not perform IO or change the backend's state.
+    fn refine_capabilities(&self, _capabilities: &mut crate::Capabilities) {}
 
     /// Fully configured command (program, args, env, `current_dir = req.dir`).
     /// Stdin, stdout and stderr are NOT set; the runner pipes all three.

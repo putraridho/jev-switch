@@ -132,6 +132,10 @@ impl Backend for GrokBackend {
         self.acp.is_some()
     }
 
+    fn refine_capabilities(&self, capabilities: &mut crate::Capabilities) {
+        if let Some(acp) = self.acp() { acp.refine_capabilities(capabilities); }
+    }
+
     fn take_responses(&self) -> Vec<String> {
         self.acp().map(|mut acp| acp.drain()).unwrap_or_default()
     }

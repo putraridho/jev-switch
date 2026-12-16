@@ -152,6 +152,21 @@ impl Backend for ClaudeBackend {
         self.interactive
     }
 
+    fn refine_capabilities(&self, capabilities: &mut crate::Capabilities) {
+        let supported = crate::Capability::from_legacy(true);
+        capabilities.streaming = supported;
+        capabilities.questions = crate::Capability::from_legacy(self.interactive && self.questions);
+        capabilities.elicitation = crate::Capability::from_legacy(self.interactive);
+        capabilities.multiselect = capabilities.questions;
+        capabilities.session_create = supported;
+        capabilities.session_resume = supported;
+        capabilities.effort = supported;
+        capabilities.models = supported;
+        capabilities.usage = supported;
+        capabilities.persistent_execution = crate::Capability::from_legacy(false);
+        if self.provider == ProviderId::Claude { capabilities.images = supported; }
+    }
+
     fn steer_line(&self, text: &str) -> Option<String> {
         if !self.interactive {
             return None;
