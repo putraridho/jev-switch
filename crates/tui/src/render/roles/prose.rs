@@ -4,7 +4,7 @@
 //! short name (`opus`, `codex`), narration and reasoning under an empty gutter, faint, so the
 //! answer is what reads first.
 
-use super::tool::plural;
+use crate::render::{display_width, truncate_to_width};
 use crate::render::width::clean;
 use crate::render::look::{self, Look, GUTTER};
 use crate::render::style::Style;
@@ -50,30 +50,64 @@ pub fn narration(text: &str, style: Style, width: usize) -> String {
     look::gutter("", &rows, width, &lk).join("\n")
 }
 
-/// The most lines of the model's reasoning shown; the rest are counted.
-pub const THINKING_LINES: usize = 3;
-
 /// The word reasoning is shown under.
 const THOUGHT: &str = "thought";
 
-/// The model's reasoning, when asked for in full (`/thinking on`; otherwise its latest line
-/// is on the working row and the turn's closing row counts it): `thought` under an empty speaker column,
-/// then its first lines faint italic under it, the rest counted.
+/// The rule reasoning hangs from, so a long thought reads as one aside.
+const THOUGHT_RULE: &str = "│ ";
+
+/// The most rows one line of reasoning wraps to; the last row shown ends with `…`.
+pub const THOUGHT_LINE_ROWS: usize = 5;
+
+/// A reasoning summary's title (`**Inspecting the renderer**`, as Codex writes them), if the
+/// line is one.
+fn thought_title(line: &str) -> Option<&str> {
+    let title = line.trim().strip_prefix("**")?.strip_suffix("**")?.trim();
+    (!title.is_empty() && !title.contains("**")).then_some(title)
+}
+
+/// The model's reasoning in full, when asked for (`/thinking on`; otherwise its latest line
+/// is on the working row and the turn's closing row counts it): `thought` under an empty
+/// speaker column, the summary's title beside it when there is one, then every line faint
+/// italic behind a faint rule (a line wrapping past [`THOUGHT_LINE_ROWS`] rows is cut there),
+/// paragraphs kept apart. Markdown bold markers are dropped.
 pub fn thinking_block(text: &str, style: Style, width: usize) -> String {
     let width = look::turn_width(clamp_width(width));
     let lk = Look::new(style);
-    let mut lines: Vec<String> = Vec::new();
-    for line in clean(text).trim().lines().filter(|l| !l.trim().is_empty()) {
-        lines.extend(wrap_to_width(line.trim(), width.saturating_sub(GUTTER + 2)));
+    let cleaned = clean(text);
+    let mut source: Vec<&str> = cleaned.trim().lines().map(str::trim).collect();
+    let title = source.first().and_then(|l| thought_title(l)).map(str::to_string);
+    if title.is_some() {
+        source.remove(0);
     }
-    let total = lines.len();
-    let mut rows = vec![lk.faint(THOUGHT)];
-    for line in lines.into_iter().take(THINKING_LINES) {
-        rows.push(format!("  {}", lk.faint(&style.italic(&line))));
+    let mut header = lk.faint(THOUGHT);
+    if let Some(title) = &title {
+        header.push_str(&lk.faint(" · "));
+        header.push_str(&lk.secondary(title));
     }
-    if total > THINKING_LINES {
-        let more = total - THINKING_LINES;
-        rows.push(format!("  {}", lk.faint(&format!("… {} of thinking", plural(more, "more line", "more lines")))));
+    let mut rows = vec![header];
+    let rule = lk.rule_ink(THOUGHT_RULE);
+    let bare_rule = lk.rule_ink(THOUGHT_RULE.trim_end());
+    let body = width.saturating_sub(GUTTER + display_width(THOUGHT_RULE));
+    let mut gap = false;
+    for line in source.into_iter().skip_while(|l| l.is_empty()) {
+        if line.is_empty() {
+            gap = true;
+            continue;
+        }
+        if std::mem::take(&mut gap) {
+            rows.push(bare_rule.clone());
+        }
+        let mut parts = wrap_to_width(&line.replace("**", ""), body);
+        if parts.len() > THOUGHT_LINE_ROWS {
+            parts.truncate(THOUGHT_LINE_ROWS);
+            if let Some(last) = parts.last_mut() {
+                *last = truncate_to_width(&format!("{last}…"), body);
+            }
+        }
+        for part in parts {
+            rows.push(format!("{rule}{}", lk.faint(&style.italic(&part))));
+        }
     }
     look::gutter("", &rows, usize::MAX / 2, &lk).join("\n")
 }

@@ -13,8 +13,8 @@ use super::layout::spread;
 
 /// Rows of a tool's output shown under its call.
 const RESULT_ROWS: usize = 6;
-/// Rows of reasoning shown for one thought.
-const THOUGHT_ROWS: usize = 3;
+/// The most rows one line of reasoning wraps to; the last row shown ends with `…`.
+const THOUGHT_LINE_ROWS: usize = crate::render::THOUGHT_LINE_ROWS;
 /// Where a step's argument (and what the tool returned) starts: the arrow, then the
 /// seven-column tool word of [`step_row`].
 const ARG: usize = 9;
@@ -136,8 +136,17 @@ fn step_lines(id: &str, steps: &[WorkerStep], width: usize, lk: &Look) -> Vec<St
                 }
             }
             WorkerStep::Thought(t) => {
-                for l in wrap_to_width(clean(t).trim(), thought_w).into_iter().take(THOUGHT_ROWS) {
-                    out.push(truncate_to_width(&format!("  {}", lk.faint(&lk.style.italic(&l))), width));
+                for l in clean(t).trim().lines().filter(|l| !l.trim().is_empty()) {
+                    let mut rows = wrap_to_width(l.trim(), thought_w);
+                    if rows.len() > THOUGHT_LINE_ROWS {
+                        rows.truncate(THOUGHT_LINE_ROWS);
+                        if let Some(last) = rows.last_mut() {
+                            *last = truncate_to_width(&format!("{last}…"), thought_w);
+                        }
+                    }
+                    for l in rows {
+                        out.push(truncate_to_width(&format!("  {}", lk.faint(&lk.style.italic(&l))), width));
+                    }
                 }
             }
             WorkerStep::Said(t) => {
@@ -191,6 +200,16 @@ mod tests {
         let on = worker_log_text("w1", &steps, 60, Style::on());
         assert_eq!(crate::render::strip_ansi(&on), worker_log_text("w1", &steps, 60, Style::off()));
         assert!(on.contains('\x1b'));
+    }
+
+    #[test]
+    fn a_long_line_of_thought_is_cut_at_its_fifth_row_and_shorter_ones_are_not() {
+        let steps = vec![WorkerStep::Thought(format!("{}\nstill shows", "word ".repeat(100)))];
+        let text = worker_log_text("w1", &steps, 60, Style::off());
+        let rows: Vec<&str> = text.lines().skip(1).collect();
+        assert_eq!(rows.len(), THOUGHT_LINE_ROWS + 1, "{text}");
+        assert!(rows[THOUGHT_LINE_ROWS - 1].ends_with('…'), "{text}");
+        assert!(rows.last().is_some_and(|l| l.ends_with("still shows")), "the next line is untouched: {text}");
     }
 
     #[test]

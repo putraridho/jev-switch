@@ -78,7 +78,7 @@ pub use provider_view::{provider_glyphs, providers_table, AvailRow, ProviderStat
 pub use roles::edit::{edit_preview, edit_preview_at, EDIT_PREVIEW_LINES};
 pub use roles::group::{tool_group_live_row, tool_group_row, ToolGroup, ToolKind};
 pub use roles::shell::{folded_kind, shell_row, shell_row_unfinished, took_label};
-pub use roles::prose::{answer_block, answer_panel, answer_row, narration, thinking_block, THINKING_LINES};
+pub use roles::prose::{answer_block, answer_panel, answer_row, narration, thinking_block, THOUGHT_LINE_ROWS};
 pub use roles::result::{tool_failed, tool_failure_rows, tool_output_fold, tool_result_row, FOLD_KEEP};
 pub use roles::sent::{route_row, sent_block};
 pub use roles::tool::{display_tool, tool_name, tool_row};
