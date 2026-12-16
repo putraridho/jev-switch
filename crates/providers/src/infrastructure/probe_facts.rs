@@ -132,7 +132,7 @@ async fn probe_agy_models(env: &[(String, String)]) -> Option<Vec<String>> {
     );
 
     let fetch = async {
-        stdin.write_all(jev_backend::infrastructure::gemini::acp::initialize_request().as_bytes()).await.ok()?;
+        stdin.write_all(jev_backend::infrastructure::protocol::acp::initialize_request().as_bytes()).await.ok()?;
         stdin.flush().await.ok()?;
         while let Ok(Some(line)) = lines.next_line().await {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
