@@ -8,7 +8,7 @@ use crate::render::look::Look;
         assert_eq!(long.lines().count(), 6, "nothing is cut: {long}");
         assert_eq!(thinking_block("one\n\n\ntwo", OFF, 80), "       thought\n       │ one\n       │\n       │ two", "paragraphs stay apart");
         let wide = thinking_block(&"word ".repeat(60), OFF, 200);
-        assert!(wide.lines().all(|r| crate::render::display_width(r) <= 107), "capped at the prose width on a wide screen: {wide}");
+        assert!(wide.lines().all(|r| crate::render::display_width(r) <= 200), "uses the full terminal width: {wide}");
     }
 
     #[test]
@@ -32,9 +32,9 @@ use crate::render::look::Look;
     }
 
     #[test]
-    fn narration_is_faint_and_the_answer_sits_under_its_speaker() {
+    fn narration_is_secondary_and_the_answer_sits_under_its_speaker() {
         assert_eq!(narration("Let me look.\n", OFF, 80), "       Let me look.");
-        assert!(narration("x", ON, 80).contains(&Look::new(ON).faint("x")), "faint: the answer is what reads first");
+        assert!(narration("x", ON, 80).contains(&Look::new(ON).secondary("x")), "secondary: legible without competing with the answer");
         assert_eq!(answer_panel("One.\n\nTwo.\n", "codex", OFF, 80), "\ncodex  One.\n\n       Two.");
         assert_eq!(answer_panel("One.", "", OFF, 80), "\n       One.");
         assert!(answer_panel("One.", "opus", ON, 80).contains(&Look::new(ON).strong("opus")), "the speaker in bold ink");

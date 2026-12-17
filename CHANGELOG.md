@@ -4,6 +4,12 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.54.3
+
+- **Full-width conversation layout.** Assistant prose, user messages, narration and grouped tool rows use the
+  available terminal width instead of a fixed 100-column cap. Narration and grouped tool details use secondary
+  ink, keeping them legible without competing with the answer.
+
 ## 1.54.2
 
 - **Codex's own sub-agents (`spawn_agent`) show one row per agent, with its name and its own final reply.** A planner's six near-identical `» you are a READ-ONLY auditor…` rows read alike because every call fell back to the same generic tool-call label, and `wait`'s own completed report (an agent's full findings) was dropped entirely: Codex sends it as `agentsStates[id].message`, not the `result`/`output` fields other tool calls use. Each call is now its own `»` row, apart from jev's `⇉` delegate mark (Codex's sub-agents are not jev's tracked, worktree-based workers: no merge, undo or cost tracking), named by the agent's resolved nickname once `thread/read` answers (its short id until then), with `spawned`/`running`/`done`/`stopped` and the agent's own reply or brief. The full-screen panel lists spawned agents in their own AGENTS section, marked not jev-tracked, apart from the TEAM section's own workers.

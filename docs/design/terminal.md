@@ -25,9 +25,10 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   16 colours or with colour off), with the time it was sent faint and flush right.
 - **Step rows** sit under an empty gutter: a faint `→`, the verb in bold ink in a 7-column verb column, the
   detail in ink and meta faint: `→ route  codex · gpt-6.1-sol   review · first turn`. A run of tool calls
-  prints as one row (`→ read   9 files · searched 1 · ran 1 command`) with its status flush right where the
-  prose ends: `● reading 1` (faint) while calls are out, then `✓ all exit 0` (added) when commands ran, or
-  `· 1 failed` (alert) when a call failed. While it runs the row is drawn under the chat (inline: above the
+  prints as one row (`→ read   9 files · searched 1 · ran 1 command`): the verb is bold, grouped action
+  details are secondary, and its status sits flush right at the full chat width: `● reading 1` (faint)
+  while calls are out, then `✓ all exit 0` (added) when commands ran, or `· 1 failed` (alert) when a
+  call failed. While it runs the row is drawn under the chat (inline: above the
   working row) and enters the transcript once the run is over. Hand-offs are `⇉ tests for the empty case`
   with the worker under them (`w1 codex · done`, `· took over from w2 agy` on a retry).
 - **Shell commands the model runs.** Commands that only look (`sed`, `nl`, `cat`, `head`, `tail`, `wc`, `rg`,
@@ -36,6 +37,8 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   `$ cargo test -p watch   ✗ exit 101 · 2.3s`, a faint `$`, the command in ink cut to fit, the real exit status
   right (`✓ exit 0 · 0.1s` added; `✗ exit N · time` bold alert, only when the command as a whole exited
   non-zero). No output in the chat; it goes to the model.
+- **Narration between tool calls** sits under an empty gutter in secondary ink: readable, but quieter
+  than the answer that follows.
 - **Thoughts** stay out of the transcript: the latest shows faint italic on the working row
   (`● thinking · …`), and the closing row counts them: `Worked for 3m 04s · ✓ codex · 8 thoughts in /thinking`.
   `/thinking on` prints them in full instead.
@@ -43,8 +46,8 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   `https://` links, backticked words that look like files), step rows, the changed-files list, the side
   panel and the startup line.
 - **Answers**: headings, `**labels**` and list numbers bold; code spans keep the raised tint. Prose, your
-  messages and thoughts wrap at `min(width, 100)` columns (`look::PROSE_MAX`; `look::turn_width` adds the
-  gutter); the chat column keeps its width. Answer prose is painted in ink, never the terminal's own
+  messages and thoughts wrap to the full available chat width; there is no fixed reading-width
+  cap. The speaker gutter is included in that width. Answer prose is painted in ink, never the terminal's own
   foreground.
 - **A `!command`** prints as one block once it ends: its head on the raised band, `$ cmd ┄┄┄ ✓ exit 0 · 0.1s`
   (or a solid rule and a bold alert `✗ exit 101 · 48s`), `⋮ N lines above` when only the tail is kept, the
@@ -101,7 +104,7 @@ Use these, don't re-implement them:
 - `Look::new(style)`, with painters: `ink`, `secondary`, `faint`, `empty`, `rule_ink`, `alert`, `decide`,
   `added`, `strong`, `strong_alert`, `link` (italic underline), `keycap`, `on_raised`, `on_panel`,
   `band(row, width, bg)` (a row on a tint across the width), `del_line`, `add_line`.
-- `PROSE_MAX`, `turn_width(width)`.
+- `turn_width(width)` (the full available chat width).
 - Turn rows: `render::roles` (`sent`, `tool`, `group`, `shell`, `prose`, `result`).
 - `header(brand, parts, right, width, lk)`.
 - `section(label, right, width, lk)`.
