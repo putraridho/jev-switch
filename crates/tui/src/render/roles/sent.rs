@@ -13,7 +13,7 @@ pub const YOU: &str = "you";
 /// column and your text beside it in ink (links and paths italic and underlined), on a faint
 /// `panel` band across the whole chat width where a background can be painted; with colour,
 /// the time it was sent (`stamp`, `6:27 PM`) faint and flush right where a turn's rows end.
-/// The text wraps at [`look::PROSE_MAX`] columns at most. A blank row sets it apart from the
+/// The text wraps to the full available chat width. A blank row sets it apart from the
 /// turn above; `first` leaves that out.
 pub fn sent_block(text: &str, first: bool, stamp: Option<&str>, style: Style, width: usize) -> String {
     let lk = Look::new(style);

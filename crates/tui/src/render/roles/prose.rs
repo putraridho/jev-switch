@@ -1,8 +1,8 @@
 //! What the model says: narration, reasoning and the answer.
 //!
 //! Every block sits in the speaker column ([`look::gutter`]): the answer under the model's
-//! short name (`opus`, `codex`), narration and reasoning under an empty gutter, faint, so the
-//! answer is what reads first.
+//! short name (`opus`, `codex`), narration and reasoning under an empty gutter in secondary
+//! ink, so they stay legible while the answer reads first.
 
 use crate::render::{display_width, truncate_to_width};
 use crate::render::width::clean;
@@ -36,15 +36,15 @@ pub fn speaker_from_label(label: &str) -> String {
     }
 }
 
-/// What the model says between tool calls: faint, under an empty speaker column, so the
-/// answer that follows is what stands out.
+/// What the model says between tool calls: secondary ink under an empty speaker column, so
+/// it stays legible without competing with the answer that follows.
 pub fn narration(text: &str, style: Style, width: usize) -> String {
     let width = look::turn_width(clamp_width(width));
     let lk = Look::new(style);
     let mut rows = Vec::new();
     for line in clean(text).trim().lines() {
         for part in wrap_to_width(line, width.saturating_sub(GUTTER)) {
-            rows.push(lk.faint(&part));
+            rows.push(lk.secondary(&part));
         }
     }
     look::gutter("", &rows, width, &lk).join("\n")
@@ -68,7 +68,7 @@ fn thought_title(line: &str) -> Option<&str> {
 
 /// The model's reasoning in full, when asked for (`/thinking on`; otherwise its latest line
 /// is on the working row and the turn's closing row counts it): `thought` under an empty
-/// speaker column, the summary's title beside it when there is one, then every line faint
+/// speaker column, the summary's title beside it when there is one, then every line secondary
 /// italic behind a faint rule (a line wrapping past [`THOUGHT_LINE_ROWS`] rows is cut there),
 /// paragraphs kept apart. Markdown bold markers are dropped.
 pub fn thinking_block(text: &str, style: Style, width: usize) -> String {
@@ -106,7 +106,7 @@ pub fn thinking_block(text: &str, style: Style, width: usize) -> String {
             }
         }
         for part in parts {
-            rows.push(format!("{rule}{}", lk.faint(&style.italic(&part))));
+            rows.push(format!("{rule}{}", lk.secondary(&style.italic(&part))));
         }
     }
     look::gutter("", &rows, usize::MAX / 2, &lk).join("\n")

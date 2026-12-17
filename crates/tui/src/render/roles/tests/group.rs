@@ -23,13 +23,13 @@ use crate::render::ColorDepth;
         assert!(row.starts_with("       → create README.md · ran 1 command   +3") && row.ends_with("· 1 failed"), "file names keep their case: {row:?}");
         let lk = Look::with(ON, ColorDepth::TrueColor, crate::render::look::DARK);
         let on = tool_group_row_in(&new, None, &lk, 80);
-        assert!(on.contains(&lk.strong("create")) && on.contains(&lk.faint("→")) && on.contains(&lk.added("+3")) && on.contains(&lk.alert("· 1 failed")), "{on:?}");
+        assert!(on.contains(&lk.strong("create")) && on.contains(&lk.secondary("README.md")) && on.contains(&lk.faint("→")) && on.contains(&lk.added("+3")) && on.contains(&lk.alert("· 1 failed")), "{on:?}");
         assert_eq!(strip_ansi(&tool_group_row(&new, ON, 80)), tool_group_row(&new, OFF, 80));
         let mut reads = ToolGroup::default();
         reads.call("Read");
         assert_eq!(tool_group_row(&reads, OFF, 80), "       → read   1 file", "no commands, nothing to say on the right");
         let live = tool_group_live_row(&reads, Some((ToolKind::File, 1)), OFF, 200);
-        assert!(live.ends_with("● reading 1") && crate::render::display_width(&live) == 107, "flush right where the prose ends: {live:?}");
+        assert!(live.ends_with("● reading 1") && crate::render::display_width(&live) == 200, "flush right where the full-width row ends: {live:?}");
         let mut many = ToolGroup::default();
         for f in ["a.rs", "b.rs", "c.rs"] {
             many.call("Edit");
