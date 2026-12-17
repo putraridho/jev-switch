@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.54.3
+
 - **Full-width conversation layout.** Assistant prose, user messages, narration and grouped tool rows use the
   available terminal width instead of a fixed 100-column cap. Narration and grouped tool details use secondary
   ink, keeping them legible without competing with the answer.
