@@ -47,6 +47,11 @@ impl Ui for Console {
                 let line = steered_line(text, g.cfg.err_style);
                 g.emit_err(&line);
             }
+            Event::SubAgent(step) => {
+                let (style, width) = (g.cfg.err_style, g.width());
+                let line = uifmt::sub_agent_row(step, style, width);
+                g.emit_err(&line);
+            }
             _ => {}
         }
     }

@@ -256,6 +256,26 @@ pub(super) fn workers_rows(app: &App, w: usize, now: Instant, style: Style) -> V
     rows
 }
 
+/// One line per agent a CLI's own native multi-agent feature has spawned this turn: a faint
+/// `»` (not jev's worker marks: these are not jev's tracked workers), its name, its state
+/// word, and its brief or final reply when it has one. Nothing when none has spawned.
+pub(super) fn sub_agents_rows(app: &App, w: usize, style: Style) -> Vec<String> {
+    if app.sub_agents.is_empty() {
+        return Vec::new();
+    }
+    let lk = Look::new(style);
+    let title = section("agents", &format!("{} not jev-tracked", app.sub_agents.len()), w.saturating_sub(2), &lk);
+    let mut rows = vec![truncate_to_width(&format!("  {title}"), w)];
+    rows.extend(app.sub_agents.iter().take(WORKER_ROWS).map(|c| {
+        let step = jev_backend::SubAgentStep { agent_id: c.agent_id.clone(), nickname: c.nickname.clone(), model: c.model.clone(), prompt: c.prompt.clone(), kind: c.kind.clone() };
+        truncate_to_width(&format!("  {}", crate::render::sub_agent_row(&step, style, w.saturating_sub(2)).trim_start()), w)
+    }));
+    if app.sub_agents.len() > WORKER_ROWS {
+        rows.push(truncate_to_width(&format!("    {}", lk.faint(&format!("… and {} more", app.sub_agents.len() - WORKER_ROWS))), w));
+    }
+    rows
+}
+
 use crate::render::text::elapsed_clock as clock;
 
 #[cfg(test)]
@@ -316,5 +336,30 @@ mod tests {
         app.set_workers(vec![chip("w1", true, 0)], t0 + Duration::from_secs(2));
         app.set_workers(vec![chip("w1", false, 0)], t0 + Duration::from_secs(3));
         assert_eq!(app.ready_since.get("w1"), Some(&(t0 + Duration::from_secs(3))), "running again, then ready: it blinks again");
+    }
+
+    fn sub_chip(agent_id: &str, nickname: Option<&str>, kind: jev_backend::SubAgentKind) -> crate::app::screen_state::SubAgentChip {
+        crate::app::screen_state::SubAgentChip { agent_id: agent_id.into(), nickname: nickname.map(String::from), model: None, prompt: None, kind }
+    }
+
+    #[test]
+    fn sub_agents_rows_are_apart_from_the_team_and_say_they_are_not_jev_tracked() {
+        let mut app = App::new(std::path::PathBuf::from("/p"), crate::input::history::History::from_entries(&[]), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
+        assert!(sub_agents_rows(&app, 80, Style::off()).is_empty(), "nothing spawned, nothing shown");
+        app.sub_agents.push(sub_chip("sub1", Some("Jason"), jev_backend::SubAgentKind::Running));
+        let rows = sub_agents_rows(&app, 80, Style::off());
+        assert!(strip_ansi(&rows[0]).contains("AGENTS") && strip_ansi(&rows[0]).contains("NOT JEV-TRACKED"), "{:?}", rows[0]);
+        assert!(rows[1].contains('»') && rows[1].contains("Jason") && rows[1].contains("running"), "{:?}", rows[1]);
+    }
+
+    #[test]
+    fn a_second_step_of_the_same_agent_updates_its_row_instead_of_adding_one() {
+        let mut app = App::new(std::path::PathBuf::from("/p"), crate::input::history::History::from_entries(&[]), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
+        app.on_front(crate::console::front::FrontMsg::SubAgent(sub_chip("sub1", None, jev_backend::SubAgentKind::Spawned)));
+        app.on_front(crate::console::front::FrontMsg::SubAgent(sub_chip("sub1", Some("Jason"), jev_backend::SubAgentKind::Running)));
+        assert_eq!(app.sub_agents.len(), 1, "one row per agent, not per call");
+        assert_eq!(app.sub_agents[0].nickname.as_deref(), Some("Jason"));
+        app.on_front(crate::console::front::FrontMsg::TurnEnded);
+        assert!(app.sub_agents.is_empty(), "a finished turn's own agents do not leak into the next");
     }
 }

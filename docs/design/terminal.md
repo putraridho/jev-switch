@@ -67,7 +67,8 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   waits THIS TURN reads `◆ waiting for you · 0:06` (amber); the planner row is `● planner  claude` (`✓` once
   its turn ended); a provider cooling down is a full alert meter with `cools in 1h 12m`; the plan row is the
   turn's share (`+2% of codex 5h`) when a reading from before the turn exists.
-- **Marks** (never colour alone): `→` step (`→ route` for where a turn went), `⇉` handed to a worker, `●` working, `▶` worker running,
+- **Marks** (never colour alone): `→` step (`→ route` for where a turn went), `⇉` handed to a worker, `»` a CLI's own native sub-agent
+  (not jev's tracked worker: no worktree, merge or cost tracking), `●` working, `▶` worker running,
   `◆` ready to review / needs you (`◆ waiting for you`), `✓` done, `✗` failed, `■` limit/stopped, `↻` retrying, `◌` needs login,
   `○` off, not checked or a note.
 - **Motion**: under a third of a second, only on change, whole cells only (colour steps empty → faint →

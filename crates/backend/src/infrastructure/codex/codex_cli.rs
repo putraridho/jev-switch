@@ -48,6 +48,19 @@ struct TurnState {
     file_changes: std::collections::HashMap<String, Vec<String>>,
     /// The server's questions waiting for an answer, by the id jev's request carries.
     pending: std::collections::HashMap<String, app_server::approvals::Pending>,
+    /// A spawned sub-agent's name, once `thread/read` resolved it, by its agent (thread) id.
+    /// Codex gives the nickname only on the agent's own thread, not on the `collabAgentToolCall`
+    /// item, so the backend asks for it once per agent id and keeps the answer (`None` once
+    /// asked and not yet back, or when the agent has none) for every later row of that agent.
+    agent_nicknames: std::collections::HashMap<String, Option<String>>,
+    /// A `thread/read` lookup in flight: jev's request id to the agent id it asks about, so the
+    /// matching response (routed by id, not by shape) can be told from `initialize`/`thread/
+    /// start`/`turn/start`'s own responses and stored under the right agent.
+    agent_lookups: std::collections::HashMap<u64, String>,
+    /// How many `thread/read` lookups this turn has sent; added to
+    /// [`app_server::FIRST_LOOKUP_ID`] for each one's id, so it never collides with jev's own
+    /// fixed-id requests.
+    next_lookup_id: u64,
 }
 
 /// `on`, `true`, `yes` or `1`, in any case.

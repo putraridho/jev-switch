@@ -5,7 +5,7 @@ pub use jev_approval::domain::always_plan::{Offer, Settled};
 pub use jev_approval::domain::mode::Mode;
 pub use jev_backend::{
     Decision, ElicitationAnswer, ElicitationField, ElicitationKind, ElicitationRequest, ElicitationValue, Event, FieldKind,
-    Finish, PermissionRequest, PlanUsage,
+    Finish, PermissionRequest, PlanUsage, SubAgentKind, SubAgentStep,
 };
 pub use jev_providers::domain::availability::codex::parse_codex_login;
 pub use jev_providers::domain::login_hints::login_command;

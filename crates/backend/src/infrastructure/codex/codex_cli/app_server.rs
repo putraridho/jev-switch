@@ -24,6 +24,9 @@ mod user_input;
 const INITIALIZE: u64 = 1;
 const THREAD: u64 = 2;
 const TURN: u64 = 3;
+/// The first id a `thread/read` nickname lookup may use (see [`CodexBackend::lookup_nickname`]);
+/// every fixed id above is free for jev's own per-turn requests, which never repeat.
+pub(super) const FIRST_LOOKUP_ID: u64 = 1000;
 
 /// One framed message for the server's stdin.
 fn line(message: Value) -> String {
@@ -61,7 +64,13 @@ impl CodexBackend {
     }
 
     fn response(&self, id: &Value, message: &Value) -> Vec<Event> {
-        let Some(id) = id.as_u64().filter(|id| (INITIALIZE..=TURN).contains(id)) else { return vec![] };
+        let Some(id) = id.as_u64() else { return vec![] };
+        if id >= FIRST_LOOKUP_ID {
+            return self.lookup_response(id, message);
+        }
+        if !(INITIALIZE..=TURN).contains(&id) {
+            return vec![];
+        }
         if let Some(error) = message.get("error") {
             let text = error["message"].as_str().filter(|m| !m.trim().is_empty()).unwrap_or("request failed");
             return vec![Event::Failed { message: format!("codex app-server: {text}") }];
@@ -84,6 +93,31 @@ impl CodexBackend {
             }
             _ => state.turn_id = result["turn"]["id"].as_str().map(String::from),
         }
+        vec![]
+    }
+
+    /// A spawned agent's name, once seen as a `collabAgentToolCall`'s `receiverThreadIds`, is
+    /// not on that item: only on the agent's own thread. Ask for it once per agent id with
+    /// `thread/read` (metadata only: `includeTurns` stays unset, so this never hydrates or pages
+    /// the agent's own history). A failed or malformed response leaves the id unresolved
+    /// (`agent_nicknames` keeps no entry for it), so the row falls back to its short agent id
+    /// rather than wait forever or show a wrong name.
+    pub(super) fn lookup_nickname(&self, agent_id: &str) {
+        let mut state = self.state();
+        if state.agent_nicknames.contains_key(agent_id) || state.agent_lookups.values().any(|a| a == agent_id) {
+            return;
+        }
+        let id = FIRST_LOOKUP_ID + state.next_lookup_id;
+        state.next_lookup_id += 1;
+        state.agent_lookups.insert(id, agent_id.to_string());
+        state.outbound.push(request(id, "thread/read", json!({"threadId": agent_id})));
+    }
+
+    fn lookup_response(&self, id: u64, message: &Value) -> Vec<Event> {
+        let mut state = self.state();
+        let Some(agent_id) = state.agent_lookups.remove(&id) else { return vec![] };
+        let nickname = message["result"]["thread"]["agentNickname"].as_str().map(String::from);
+        state.agent_nicknames.insert(agent_id, nickname);
         vec![]
     }
 
@@ -119,9 +153,13 @@ impl CodexBackend {
         match method {
             "item/started" => {
                 self.remember_item(&params["item"]);
-                started_events(&items::exec_item(&params["item"]))
+                started_events(&self.exec_item(&params["item"]))
             }
-            "item/completed" => self.completed_events(&items::exec_item(&params["item"])),
+            "item/completed" => {
+                self.remember_item(&params["item"]);
+                let item = self.exec_item(&params["item"]);
+                self.completed_events(&item)
+            }
             "thread/tokenUsage/updated" => {
                 self.state().token_usage = params["tokenUsage"].clone();
                 vec![]
@@ -171,15 +209,39 @@ impl CodexBackend {
         usage_of(&usage, last_request, window)
     }
 
-    /// Keep what a later approval question needs to say what it is about: the files a patch
-    /// changes.
+    /// Keep what a later question or row needs and this item alone does not carry: the files a
+    /// patch changes (for its approval question), and a lookup sent for a sub-agent's nickname
+    /// the first time its id is seen (started or completed: `spawnAgent`'s own id appears only
+    /// once it completes, while `wait`/`closeAgent` already carry it when they start).
     fn remember_item(&self, item: &Value) {
-        if item["type"] != "fileChange" {
-            return;
+        match item["type"].as_str() {
+            Some("fileChange") => {
+                let Some(id) = item["id"].as_str() else { return };
+                let paths = item["changes"].as_array().into_iter().flatten().filter_map(|c| c["path"].as_str()).map(String::from).collect();
+                self.state().file_changes.insert(id.to_string(), paths);
+            }
+            Some("collabAgentToolCall") => {
+                if let Some(agent_id) = item["receiverThreadIds"][0].as_str() {
+                    self.lookup_nickname(agent_id);
+                }
+            }
+            _ => {}
         }
-        let Some(id) = item["id"].as_str() else { return };
-        let paths = item["changes"].as_array().into_iter().flatten().filter_map(|c| c["path"].as_str()).map(String::from).collect();
-        self.state().file_changes.insert(id.to_string(), paths);
+    }
+
+    /// [`items::exec_item`], with a sub-agent's `nickname` filled in from the cache
+    /// [`CodexBackend::lookup_nickname`] fills ([`items::collab_agent_item`] alone has no
+    /// access to it: the nickname lives on the agent's own thread, read separately).
+    fn exec_item(&self, item: &Value) -> Value {
+        let mut exec = items::exec_item(item);
+        if exec["type"] == "collab_agent_tool_call" {
+            if let Some(agent_id) = exec["agent_id"].as_str() {
+                if let Some(nickname) = self.state().agent_nicknames.get(agent_id).cloned().flatten() {
+                    exec["nickname"] = json!(nickname);
+                }
+            }
+        }
+        exec
     }
 }
 

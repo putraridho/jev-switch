@@ -95,3 +95,26 @@ fn the_recorded_first_turn_streams_tools_text_and_finishes_with_the_thread_id() 
     assert_eq!(f.session_id.as_deref(), Some("01a1e5a6-9f98-7c21-99f5-6468805d7543"));
     assert!(b.take_responses().iter().any(|l| l.contains("turn/start")), "the handshake ran to the turn");
 }
+
+/// A spawned agent's name is not on its own `collabAgentToolCall` item (VERIFIED against
+/// installed codex-cli 0.177.4: only the agent's own thread carries `agentNickname`), so the
+/// backend asks `thread/read` for it once the agent's id is known, and later rows of the same
+/// agent show the resolved name once the answer is back.
+#[test]
+fn a_new_agents_name_is_looked_up_once_and_then_shown_on_its_later_rows() {
+    use crate::{SubAgentKind, SubAgentStep};
+    let b = backend();
+    open_thread(&b, &req(None));
+    let started = b.parse_line(&note("item/started", json!({"item": {"type": "collabAgentToolCall", "id": "c1", "tool": "spawnAgent", "receiverThreadIds": [], "prompt": "audit", "status": "inProgress"}})));
+    assert_eq!(started, Vec::<Event>::new(), "no agent named yet");
+    let completed = b.parse_line(&note("item/completed", json!({"item": {"type": "collabAgentToolCall", "id": "c1", "tool": "spawnAgent", "receiverThreadIds": ["sub1"], "model": "jitera", "prompt": "audit", "status": "completed", "agentsStates": {"sub1": {"status": "pendingInit"}}}})));
+    assert_eq!(completed, vec![Event::SubAgent(SubAgentStep { agent_id: "sub1".into(), nickname: None, model: Some("jitera".into()), prompt: Some("audit".into()), kind: SubAgentKind::Spawned })], "not resolved yet");
+    let lookup = b.take_responses().into_iter().find(|l| l.contains("thread/read")).unwrap_or_else(|| panic!("no thread/read sent"));
+    let lookup: serde_json::Value = serde_json::from_str(&lookup).unwrap();
+    assert_eq!(lookup["params"]["threadId"], "sub1");
+    let lookup_id = lookup["id"].as_u64().unwrap();
+    assert!(b.parse_line(&format!(r#"{{"id":{lookup_id},"result":{{"thread":{{"agentNickname":"Ptolemy"}}}}}}"#)).is_empty(), "a lookup answer is not shown");
+    let waited = b.parse_line(&note("item/completed", json!({"item": {"type": "collabAgentToolCall", "id": "c2", "tool": "wait", "receiverThreadIds": ["sub1"], "status": "completed", "agentsStates": {"sub1": {"status": "completed", "message": "done"}}}})));
+    assert_eq!(waited, vec![Event::SubAgent(SubAgentStep { agent_id: "sub1".into(), nickname: Some("Ptolemy".into()), model: None, prompt: None, kind: SubAgentKind::Done { message: "done".into() } })]);
+    assert!(!b.take_responses().iter().any(|l| l.contains("thread/read")), "a resolved agent is not looked up again");
+}

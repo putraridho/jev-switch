@@ -104,6 +104,18 @@ impl Inner {
                     front.send(FrontMsg::AnswerDelta(t.clone()));
                 }
             }
+            Event::SubAgent(step) => {
+                self.flush_text(true);
+                self.flush_run();
+                let who = step.nickname.as_deref().unwrap_or(&step.agent_id);
+                self.set_activity(&format!("spawn_agent {who} {}", uifmt::roles::sub_agent::activity_word(&step.kind)));
+                self.fresh_turn = false;
+                let row = uifmt::sub_agent_row(step, style, width);
+                self.emit_err(&row);
+                if let Some(front) = &self.front {
+                    front.send(FrontMsg::SubAgent(crate::app::screen_state::SubAgentChip::from_step(step)));
+                }
+            }
             _ => {}
         }
     }

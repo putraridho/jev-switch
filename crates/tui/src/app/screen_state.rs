@@ -207,6 +207,31 @@ impl WorkerChip {
 
 pub use crate::render::text::short_worker_id;
 
+/// One agent of a CLI's own native multi-agent feature (Codex's `spawn_agent`), as the rows
+/// above the box show it, built fresh from this turn's [`jev_backend::Event::SubAgent`] steps
+/// (not read from disk: unlike [`WorkerChip`], the CLI alone keeps this agent's own state,
+/// and jev remembers only what it was told this turn).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubAgentChip {
+    /// The CLI's own id for the agent (stable across its spawn/wait/close calls).
+    pub agent_id: String,
+    pub nickname: Option<String>,
+    pub model: Option<String>,
+    pub prompt: Option<String>,
+    pub kind: jev_backend::SubAgentKind,
+}
+
+impl SubAgentChip {
+    pub fn from_step(step: &jev_backend::SubAgentStep) -> Self {
+        Self { agent_id: step.agent_id.clone(), nickname: step.nickname.clone(), model: step.model.clone(), prompt: step.prompt.clone(), kind: step.kind.clone() }
+    }
+
+    /// The agent's name as a row names it: its nickname once resolved, else its short id.
+    pub fn who(&self) -> String {
+        self.nickname.clone().unwrap_or_else(|| crate::render::roles::sub_agent::short_agent_id(&self.agent_id).to_string())
+    }
+}
+
 /// The working row while a turn runs.
 #[derive(Debug, Clone)]
 pub struct Working {
@@ -262,6 +287,11 @@ pub struct App {
     pub orchestrate: bool,
     /// The workers the planner has open, oldest first, for the workers rows above the box.
     pub workers: Vec<WorkerChip>,
+    /// Agents a CLI's own native multi-agent feature has spawned this turn (Codex's
+    /// `spawn_agent`), oldest first. Not [`WorkerChip`]: these are not jev's tracked workers
+    /// (no worktree, merge or cost tracking; jev only shows what the CLI reports), so they are
+    /// kept and shown apart from `workers`, never merged into it.
+    pub sub_agents: Vec<SubAgentChip>,
     /// When each worker in `workers` became ready to review, so its mark blinks once, on the
     /// change, and not on every frame after. Kept by [`App::set_workers`].
     pub ready_since: HashMap<String, Instant>,
@@ -411,6 +441,7 @@ impl App {
             providers: Vec::new(),
             orchestrate: false,
             workers: Vec::new(),
+            sub_agents: Vec::new(),
             ready_since: HashMap::new(),
             vim: vim::enabled_from(std::env::var("JEV_VIM").ok().as_deref()).then(Vim::default),
             keymap: Keymap::default(),

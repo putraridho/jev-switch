@@ -81,6 +81,7 @@ pub use roles::shell::{folded_kind, shell_row, shell_row_unfinished, took_label}
 pub use roles::prose::{answer_block, answer_panel, answer_row, narration, thinking_block, THOUGHT_LINE_ROWS};
 pub use roles::result::{tool_failed, tool_failure_rows, tool_output_fold, tool_result_row, FOLD_KEEP};
 pub use roles::sent::{route_row, sent_block};
+pub use roles::sub_agent::sub_agent_row;
 pub use roles::tool::{display_tool, tool_name, tool_row};
 pub use route::{route_line, short_reason};
 pub use jev_turn::domain::route_facts::RouteFacts;

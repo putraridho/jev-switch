@@ -45,7 +45,7 @@ pub use worker_view::worker_log_text;
 pub use side_panel::{chat_width, has_panel};
 pub use overlay::page as sheet_page;
 pub use overlay::sheet_room;
-use activity::{working_row, workers_rows};
+use activity::{sub_agents_rows, working_row, workers_rows};
 
 /// The most rows of typed text the box shows; longer text scrolls with the cursor.
 pub const INPUT_ROWS: usize = 8;
@@ -122,6 +122,9 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
     }
     if place == Place::Inline {
         rows.extend(workers_rows(app, w, now, style));
+    }
+    if place == Place::Inline {
+        rows.extend(sub_agents_rows(app, w, style));
     }
     for (i, queued) in app.queue.iter().take(3).enumerate() {
         let first = queued.lines().next().unwrap_or_default();

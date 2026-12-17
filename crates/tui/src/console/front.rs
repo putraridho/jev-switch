@@ -57,6 +57,10 @@ pub enum FrontMsg {
     /// and the rows of commands that are done): drawn under the conversation until the run
     /// ends and prints for good. Empty: no run is going on.
     Run(Vec<String>),
+    /// A step of a CLI's own native multi-agent feature this turn ([`jev_backend::Event::SubAgent`]):
+    /// upserted by agent id into the sub-agents rows above the box, apart from jev's own tracked
+    /// workers.
+    SubAgent(crate::app::screen_state::SubAgentChip),
     /// What the model is doing right now (the last tool call, "stopping...").
     Activity(String),
     /// A tool call waits for the person.
