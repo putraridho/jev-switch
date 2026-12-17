@@ -428,6 +428,10 @@ pub fn header(brand: &str, parts: &[&str], right: &str, width: usize, lk: &Look)
 /// The speaker column's width: wide enough for `codex`, `sonnet`, `w12`.
 pub const GUTTER: usize = 7;
 
+/// Legacy width hint for consumers that deliberately choose a narrower reading column.
+/// The interactive conversation renderer does not apply this limit.
+pub const PROSE_MAX: usize = 100;
+
 /// The width a turn's rows are laid out to on a screen `width` columns wide. Conversation
 /// text uses the full available width; the speaker gutter is part of that width.
 pub fn turn_width(width: usize) -> usize {
