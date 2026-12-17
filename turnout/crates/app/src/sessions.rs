@@ -85,6 +85,19 @@ impl Workspace {
             _ => Palette::muted().into(),
         };
         let open_key = self.session.key.clone();
+        let query = self
+            .session_search
+            .as_ref()
+            .map(|(f, _)| f.read(cx).text().trim().to_lowercase())
+            .unwrap_or_default();
+        // Running or waiting here, plus those running in the terminal.
+        let active = usize::from(status != Status::Idle)
+            + self.saved.iter().filter(|s| s.also_open.is_some()).count();
+        let count = if active > 0 {
+            format!("{active} active")
+        } else {
+            (self.saved.len().max(1)).to_string()
+        };
         let mut list = div()
             .id("sessions")
             .flex()
@@ -108,6 +121,13 @@ impl Workspace {
             .saved
             .iter()
             .filter(|s| Some(&s.key) != open_key.as_ref())
+            .filter(|s| {
+                query.is_empty()
+                    || s.title.to_lowercase().contains(&query)
+                    || s.tags
+                        .iter()
+                        .any(|t| t.contains(query.trim_start_matches('#')))
+            })
             .take(120)
             .enumerate()
         {
@@ -160,18 +180,55 @@ impl Workspace {
             .border_r_1()
             .border_color(Palette::line())
             .child(
-                pane_header("Sessions", None, t).child(
-                    icon_button("new-session", Icon::Plus, false, t)
-                        .tooltip(crate::tooltip::text(format!(
-                            "New session  {}N",
-                            crate::ui::cmd()
-                        )))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let folder = this.session.folder.clone();
-                            this.open(folder, None, cx);
-                        })),
-                ),
+                pane_header("Sessions", Some(count.into()), t)
+                    .child(
+                        icon_button(
+                            "find-session",
+                            Icon::Search,
+                            self.session_search.is_some(),
+                            t,
+                        )
+                        .tooltip(crate::tooltip::text("Find a session"))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.toggle_session_search(window, cx)
+                            }),
+                        ),
+                    )
+                    .child(
+                        icon_button("new-session", Icon::Plus, false, t)
+                            .tooltip(crate::tooltip::text(format!(
+                                "New session  {}N",
+                                crate::ui::cmd()
+                            )))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let folder = this.session.folder.clone();
+                                this.open(folder, None, cx);
+                            })),
+                    )
+                    .child(
+                        icon_button("fold-sessions", Icon::ChevronsLeft, false, t)
+                            .tooltip(crate::tooltip::text("Hide sessions"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.left_open = false;
+                                this.left_narrow = false;
+                                cx.notify();
+                            })),
+                    ),
             )
+            .when_some(self.session_search.as_ref(), |d, (field, _)| {
+                d.child(
+                    div()
+                        .mx(t.len(8.0))
+                        .mb(t.len(6.0))
+                        .px(t.len(8.0))
+                        .rounded(px(6.0))
+                        .border_1()
+                        .border_color(Palette::line_strong())
+                        .bg(Palette::well())
+                        .child(field.clone()),
+                )
+            })
             .child(list)
             .child(
                 div()

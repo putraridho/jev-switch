@@ -660,6 +660,7 @@ fn apply_steer(eng: &mut engine::Engine, steer: &Steer) {
     eng.set_pin(prefs::pin(&steer.pick));
     eng.set_effort(prefs::effort(steer.effort));
     eng.set_orchestrate(steer.orchestrate);
+    eng.set_verify_mode(prefs::verify(&steer.check));
 }
 
 fn is_image(path: &Path) -> bool {
@@ -785,6 +786,7 @@ fn saved_turn(t: engine::SavedTurn) -> Turn {
         switches: vec![],
         notes: vec![],
         thinking: false,
+        reasoning: String::new(),
         steps,
         answer: t.reply,
         end: Some(if t.ok {
@@ -923,7 +925,7 @@ impl engine::Ui for TurnoutUi {
                 }
                 self.turn(TurnEvent::StepStarted(summary.clone()));
             }
-            engine::Event::Thinking(_) => self.turn(TurnEvent::Thinking),
+            engine::Event::Thinking(text) => self.turn(TurnEvent::Thinking(text.clone())),
             engine::Event::ToolResult { ok, text, exit } => {
                 let ok = *ok && exit.is_none_or(|code| code == 0);
                 self.turn(TurnEvent::StepFinished {

@@ -8,10 +8,10 @@ use engine::prefs::{Flag, Saved};
 use jev_embed as engine;
 
 use crate::application::Steer;
-use crate::domain::session::{Effort, Mode, Pick};
+use crate::domain::session::{Check, Effort, Mode, Pick};
 
-/// What the last session in either program left, as the window's controls; jev-code's own
-/// defaults where nothing was kept (edit, auto routing, automatic effort, orchestration on).
+/// What the last session in either program left, as the window's controls. Where nothing was
+/// kept: ask, auto routing, automatic effort, orchestration on, reasoning hidden, checks auto.
 pub fn load(state: &Path) -> Steer {
     from_saved(&Saved::load(state))
 }
@@ -23,15 +23,26 @@ pub fn keep(state: &Path, steer: &Steer) {
     let _ = engine::prefs::save_pin(state, &pin(&steer.pick));
     let _ = engine::prefs::save_effort(state, effort(steer.effort));
     let _ = engine::prefs::save_flag(state, Flag::Orchestrate, steer.orchestrate);
+    let _ = engine::prefs::save_flag(state, Flag::Thinking, steer.reasoning);
+    let _ = engine::prefs::save_verify(state, &verify(&steer.check));
+}
+
+/// The engine's `/verify` setting for `check`.
+pub fn verify(check: &Check) -> engine::prefs::VerifyMode {
+    match check {
+        Check::Off => engine::prefs::VerifyMode::Off,
+        Check::Auto => engine::prefs::VerifyMode::Auto,
+        Check::Command(c) => engine::prefs::VerifyMode::Command(c.clone()),
+    }
 }
 
 fn from_saved(saved: &Saved) -> Steer {
     Steer {
         mode: match saved.mode {
-            Some(engine::Mode::Ask) => Mode::Ask,
+            Some(engine::Mode::Ask) | None => Mode::Ask,
             Some(engine::Mode::Plan) => Mode::Plan,
             Some(engine::Mode::Auto) => Mode::Auto,
-            Some(engine::Mode::Edit) | None => Mode::Edit,
+            Some(engine::Mode::Edit) => Mode::Edit,
         },
         pick: match &saved.pin {
             Some(engine::Pin::Provider(p)) => Pick::Provider(p.to_string()),
@@ -50,6 +61,12 @@ fn from_saved(saved: &Saved) -> Steer {
             }
         },
         orchestrate: saved.orchestrate.unwrap_or(true),
+        reasoning: saved.thinking.unwrap_or(false),
+        check: match &saved.verify {
+            Some(engine::prefs::VerifyMode::Off) => Check::Off,
+            Some(engine::prefs::VerifyMode::Command(c)) => Check::Command(c.clone()),
+            Some(engine::prefs::VerifyMode::Auto) | None => Check::Auto,
+        },
     }
 }
 
@@ -100,15 +117,17 @@ mod tests {
     }
 
     #[test]
-    fn nothing_kept_starts_where_jev_code_starts() {
+    fn nothing_kept_starts_on_ask() {
         let d = dir("none");
         assert_eq!(
             load(&d),
             Steer {
-                mode: Mode::Edit,
+                mode: Mode::Ask,
                 pick: Pick::Auto,
                 effort: Effort::Default,
                 orchestrate: true,
+                reasoning: false,
+                check: Check::Auto,
             }
         );
         let _ = std::fs::remove_dir_all(&d);
@@ -125,11 +144,15 @@ mod tests {
             },
             effort: Effort::High,
             orchestrate: false,
+            reasoning: true,
+            check: Check::Off,
         };
         keep(&d, &steer);
         let saved = Saved::load(&d);
         assert_eq!(saved.mode, Some(engine::Mode::Plan));
         assert_eq!(saved.orchestrate, Some(false));
+        assert_eq!(saved.thinking, Some(true));
+        assert_eq!(saved.verify, Some(engine::prefs::VerifyMode::Off));
         assert_eq!(
             saved.effort,
             Some(engine::EffortSetting::Fixed(engine::Effort::High))

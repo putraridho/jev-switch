@@ -30,6 +30,16 @@ The first release.
   starts a session, Cmd-, (Ctrl-,) opens settings. Text size is a setting, with Cmd-+ and Cmd--.
 - **Your look.** Text size, a separate size for code and commands, a light or dark theme (or
   the system's), and compact or comfortable spacing, all in Settings.
+- **Progress you can read.** When the AI keeps a plan, the running turn shows "Step 4 of 5"
+  with a progress line. The side panel folds into Usage, Workers and Files, and the sessions
+  list counts active sessions and has a search.
+- **A queue you can change.** Each queued message has a pencil that takes it back into the
+  message box to edit, and an X to drop it.
+- **When no model can finish.** The card lists each model that was tried and what went wrong,
+  and the models skipped because they aren't ready.
+- **More in the session menu.** Add a tag (the same tags as jev-code's /sessions), show the
+  model's reasoning, choose how each turn's changes are checked (Auto or Off, as /verify), and
+  open the session's folder in jev-code in a terminal. A new session starts on Ask.
 - **Calm motion.** The side panels slide open and shut, menus, cards, new turns and notes fade
   and settle into place, and switching views or settings pages fades over. Each move plays once
   and takes about a fifth of a second; nothing loops.

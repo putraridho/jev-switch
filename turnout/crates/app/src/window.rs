@@ -73,6 +73,8 @@ pub enum Menu {
     TextSize,
     /// The session's own actions, beside its title.
     Session,
+    /// How each turn's changes are checked, beside the session's actions.
+    Check,
     /// Code text size, in Settings.
     CodeSize,
 }
@@ -106,11 +108,17 @@ pub struct Workspace {
     pub(crate) command_at: usize,
     /// The title while it's being renamed, and its listener.
     pub(crate) title_edit: Option<(Entity<TextArea>, gpui::Subscription)>,
+    /// The title field takes a tag, not a new name.
+    pub(crate) tagging: bool,
+    /// The field that narrows the sessions list, while it's open.
+    pub(crate) session_search: Option<(Entity<TextArea>, gpui::Subscription)>,
     /// The attachment open in the preview: its turn and its place among that turn's files.
     pub(crate) preview: Option<(usize, usize)>,
     /// Whether the workers panel shows its rows.
     pub(crate) workers_open: bool,
     pub(crate) open_steps: HashSet<usize>,
+    /// The details pane's folds turned over from how they start.
+    pub(crate) folds: HashSet<&'static str>,
     /// Turns whose switch details are open.
     pub(crate) open_switches: HashSet<usize>,
     pub(crate) picks: Option<Picks>,
@@ -227,7 +235,10 @@ impl Workspace {
             commands_hidden: false,
             command_at: 0,
             title_edit: None,
+            tagging: false,
+            session_search: None,
             open_steps: HashSet::new(),
+            folds: HashSet::new(),
             open_switches: HashSet::new(),
             picks: None,
             page: 0,
@@ -313,6 +324,8 @@ impl Workspace {
                 self.session.pick = keep.pick;
                 self.session.effort = keep.effort;
                 self.session.orchestrate = keep.orchestrate;
+                self.session.reasoning = keep.reasoning;
+                self.session.check = keep.check;
                 self.open_steps.clear();
                 self.open_switches.clear();
                 self.scroll.scroll_to_bottom();
@@ -364,6 +377,8 @@ impl Workspace {
                 self.session.pick = steer.pick;
                 self.session.effort = steer.effort;
                 self.session.orchestrate = steer.orchestrate;
+                self.session.reasoning = steer.reasoning;
+                self.session.check = steer.check;
             }
             Update::Plans(p) => self.plans = p,
             Update::Models(m) => self.models = m,
@@ -414,6 +429,8 @@ impl Workspace {
             pick: self.session.pick.clone(),
             effort: self.session.effort,
             orchestrate: self.session.orchestrate,
+            reasoning: self.session.reasoning,
+            check: self.session.check.clone(),
         }
     }
 
@@ -570,6 +587,30 @@ impl Workspace {
         if self.session.busy() {
             self.host.send(Command::Stop);
         }
+    }
+
+    /// Takes a queued message back into the composer to change it; anything already typed
+    /// stays after it.
+    pub(crate) fn edit_queued(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if index >= self.session.queue.len() {
+            return;
+        }
+        let queued = self.session.queue.remove(index);
+        let typed = self.composer.read(cx).text().trim().to_owned();
+        let text = if typed.is_empty() {
+            queued
+        } else {
+            format!("{queued}\n{typed}")
+        };
+        self.composer.update(cx, |a, cx| a.set_text(&text, cx));
+        let area = self.composer.read(cx).focus_handle(cx);
+        window.focus(&area, cx);
+        cx.notify();
     }
 
     /// Drops a queued message.

@@ -3,7 +3,7 @@
 //! receives into its [`Session`](crate::domain::session::Session).
 
 use crate::domain::asks::{Approval, ApprovalAnswer, Questions, Reply};
-use crate::domain::session::{Effort, Mode, Pick, SessionMark, SessionRow};
+use crate::domain::session::{Check, Effort, Mode, Pick, SessionMark, SessionRow};
 use crate::domain::transcript::{Turn, TurnEvent};
 
 /// How the next turn is steered, sent with every message.
@@ -13,6 +13,10 @@ pub struct Steer {
     pub pick: Pick,
     pub effort: Effort,
     pub orchestrate: bool,
+    /// Show the model's reasoning; kept as jev-code's `/thinking`.
+    pub reasoning: bool,
+    /// How the turn's changes are checked; kept as jev-code's `/verify`.
+    pub check: Check,
 }
 
 /// Git work the agent does with jev-code's own `/commit` and `/pr` prompts.

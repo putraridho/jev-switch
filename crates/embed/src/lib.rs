@@ -58,7 +58,8 @@ pub use jev_shared::Measurement;
 pub mod prefs {
     pub use jev_approval::application::mode_store::save as save_mode_with;
     pub use jev_shared::infrastructure::system_host::SystemHost;
-    pub use jev_turn::infrastructure::preferences::{save_effort, save_flag, save_pin, Flag, Saved};
+    pub use jev_turn::infrastructure::preferences::{save_effort, save_flag, save_pin, save_verify, Flag, Saved};
+    pub use jev_turn::domain::verify_mode::VerifyMode;
 }
 
 pub mod live {
@@ -70,6 +71,7 @@ pub mod live {
     pub use jev_turn::domain::open_ask::{AskId, AskKind, AskedQuestion, OpenAsk, RemoteAnswer};
 }
 pub use jev_session::application::session_library::marks::Mark;
+pub use jev_session::domain::session_meta::clean_tag;
 
 /// The workers a conversation's planner started, as jev-code's workers panel reads them:
 /// the open ones from the registry and every attempt from the orchestration log.

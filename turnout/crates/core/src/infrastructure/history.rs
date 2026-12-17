@@ -38,6 +38,7 @@ impl HistoryPort for SavedSessions {
                 saved_ms: c.saved_ms,
                 turns: c.turns,
                 pinned: c.pinned,
+                tags: c.tags,
             })
             .collect()
     }
@@ -46,6 +47,10 @@ impl HistoryPort for SavedSessions {
         let mark = match mark {
             SessionMark::Pin(on) => engine::Mark::Pin(on),
             SessionMark::Archive(on) => engine::Mark::Archive(on),
+            SessionMark::Tag(raw) => engine::Mark::Tag(
+                engine::clean_tag(&raw)
+                    .ok_or("a tag is one word of letters, digits, - _ or ., at most 32 long")?,
+            ),
         };
         engine::mark_chat(std::path::Path::new(key), &mark)
     }

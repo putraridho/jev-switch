@@ -8,10 +8,10 @@ use super::transcript::{Turn, TurnEnd, TurnEvent};
 /// How much the AI may do without asking: jev-code's modes, with the same meaning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
-    /// Asks before every change.
+    /// Asks before every change. Where Turnout starts when nothing is kept.
+    #[default]
     Ask,
     /// Edits files, asks before commands (jev-code's default).
-    #[default]
     Edit,
     /// Plans only, changes nothing.
     Plan,
@@ -79,12 +79,37 @@ pub enum Effort {
 }
 
 /// A mark on a saved session, shared with the terminal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionMark {
     /// Keep it at the top of the list, or stop.
     Pin(bool),
     /// Take it off the list, or bring it back.
     Archive(bool),
+    /// Add a tag, one word, the same tags as jev-code's `/sessions tag`.
+    Tag(String),
+}
+
+/// How a turn that changed files is checked, as jev-code's `/verify` sets it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Check {
+    /// Never.
+    Off,
+    /// With the project's cheapest check (`cargo check`, `npm test`).
+    #[default]
+    Auto,
+    /// With this command, set in jev-code.
+    Command(String),
+}
+
+impl Check {
+    /// How it reads in the menu.
+    pub fn label(&self) -> String {
+        match self {
+            Check::Off => "Off".into(),
+            Check::Auto => "Auto".into(),
+            Check::Command(c) => c.clone(),
+        }
+    }
 }
 
 /// A row of the sessions list.
@@ -102,6 +127,8 @@ pub struct SessionRow {
     pub turns: usize,
     /// Whether it's pinned.
     pub pinned: bool,
+    /// Its tags.
+    pub tags: Vec<String>,
     /// Another program that has it open too.
     pub also_open: Option<Place>,
 }
@@ -146,6 +173,10 @@ pub struct Session {
     pub effort: Effort,
     /// Whether the next turn may orchestrate helpers.
     pub orchestrate: bool,
+    /// Whether the model's reasoning is shown.
+    pub reasoning: bool,
+    /// How a turn's changes are checked.
+    pub check: Check,
     /// Context tokens used and the window, after the last turn.
     pub context: Option<(u64, u64)>,
     /// The same session open in another program, and the turn running there.

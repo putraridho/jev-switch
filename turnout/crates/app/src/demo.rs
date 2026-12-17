@@ -5,7 +5,7 @@ use gpui::Context;
 use turnout_core::application::{Command, EnginePort, HistoryPort, PlanRow, Provider, Update};
 use turnout_core::domain::asks::{Approval, Choice, Question, Questions};
 use turnout_core::domain::session::{Pick, SessionRow};
-use turnout_core::domain::transcript::{Edit, Route, Step, StepState, Turn, TurnEnd};
+use turnout_core::domain::transcript::{Edit, Route, Step, StepState, Switch, Turn, TurnEnd};
 use turnout_core::infrastructure::engine::now_ms;
 
 use crate::window::{Centre, Menu, Workspace};
@@ -31,6 +31,7 @@ impl HistoryPort for Saved {
             saved_ms: now - ago_min * 60_000,
             turns,
             pinned: false,
+            tags: vec![],
         };
         vec![
             row("a", "Docs for the router", 2, 4),
@@ -119,6 +120,7 @@ fn working_turn() -> Turn {
     let mut add = step("Write tests/empty.rs", StepState::Done);
     add.edit = Some(edit("tests/empty.rs", 17, 0));
     steps.push(add);
+    steps.push(step("TodoWrite 3/5 Running the tests", StepState::Done));
     steps.push(step("Bash cargo test -p parser", StepState::Running));
     let mut fix = steps[3].clone();
     fix.label = "Edit src/parser.rs".into();
@@ -225,7 +227,6 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             ];
         }
         "switched" | "switch-details" => {
-            use turnout_core::domain::transcript::Switch;
             let mut turn = working_turn();
             let deepseek = Route {
                 provider: "DeepSeek".into(),
@@ -292,13 +293,31 @@ pub fn play(ws: &mut Workspace, scene: &str, cx: &mut Context<Workspace>) {
             let turn = Turn {
                 prompt: "Write the release notes for 0.4".into(),
                 end: Some(TurnEnd::NoRoute(
-                    "Every model you're signed in to is past its limit. Claude resets at 6 PM."
+                    "[error] Every model you're signed in to is past its limit. Claude resets at 6 PM."
                         .into(),
                 )),
                 asked_ms: now_ms() - 20_000,
                 took_ms: Some(300),
                 ..Turn::default()
             };
+            ws.take(open(vec![turn]), cx);
+        }
+        "no-model" => {
+            let mut turn = working_turn();
+            let fail = |from: &str, what: &str| Switch {
+                from: from.into(),
+                what: what.into(),
+                retry: true,
+                ..Switch::default()
+            };
+            turn.switches = vec![
+                fail("Codex", "Server error"),
+                fail("Codex", "Server error"),
+                fail("DeepSeek", "Network error"),
+                fail("Claude", "Usage limit"),
+            ];
+            turn.end = Some(TurnEnd::NoRoute(String::new()));
+            turn.took_ms = Some(42_000);
             ws.take(open(vec![turn]), cx);
         }
         "approval" | "narrow" => {

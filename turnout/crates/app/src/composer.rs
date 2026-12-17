@@ -4,6 +4,7 @@
 
 use gpui::{
     anchored, deferred, div, prelude::*, px, Anchor, Context, Div, Focusable, FontWeight, Hsla,
+    SharedString,
 };
 use turnout_core::domain::asks::ApprovalAnswer;
 use turnout_core::domain::session::{Effort, Mode, Pick};
@@ -78,12 +79,14 @@ impl Workspace {
             col = col.child(
                 div()
                     .id(("queued", i))
+                    .group(SharedString::from(format!("queued-row-{i}")))
                     .flex()
                     .items_center()
                     .gap(t.len(10.0))
                     .h(t.len(32.0))
                     .px(t.len(6.0))
                     .rounded(px(6.0))
+                    .when(i == 0, |d| d.bg(Palette::raised()))
                     .hover(|s| s.bg(Palette::raised()))
                     .child(
                         div()
@@ -106,9 +109,29 @@ impl Workspace {
                             .child(text.clone()),
                     )
                     .child(
-                        crate::ui::icon_button(("unqueue", i), Icon::Close, false, t)
-                            .tooltip(crate::tooltip::text("Remove from the queue"))
-                            .on_click(cx.listener(move |this, _, _, cx| this.unqueue(i, cx))),
+                        div()
+                            .flex()
+                            .gap(t.len(2.0))
+                            .when(i > 0, |d| {
+                                d.invisible().group_hover(
+                                    SharedString::from(format!("queued-row-{i}")),
+                                    |s| s.visible(),
+                                )
+                            })
+                            .child(
+                                crate::ui::icon_button(("requeue", i), Icon::Edit, false, t)
+                                    .tooltip(crate::tooltip::text("Edit this message"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.edit_queued(i, window, cx)
+                                    })),
+                            )
+                            .child(
+                                crate::ui::icon_button(("unqueue", i), Icon::Close, false, t)
+                                    .tooltip(crate::tooltip::text("Remove from the queue"))
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| this.unqueue(i, cx)),
+                                    ),
+                            ),
                     ),
             );
         }
@@ -258,7 +281,7 @@ impl Workspace {
         // The toolbar.
         let mut bar = div().flex().items_center().gap(t.len(6.0));
         bar = bar.child(
-            crate::ui::icon_button("attach", Icon::Attach, false, t)
+            crate::ui::icon_button("attach", Icon::Plus, false, t)
                 .tooltip(crate::tooltip::text("Attach files"))
                 .on_click(cx.listener(|this, _, _, cx| this.attach(cx))),
         );

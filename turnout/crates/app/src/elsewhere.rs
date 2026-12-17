@@ -101,3 +101,67 @@ pub fn two_places(place: Place, t: Type) -> Div {
                 )),
         )
 }
+
+/// Opens a terminal window in `folder` running `jev-code -c`, which takes up the folder's latest
+/// session. Uses `$TERMINAL` when set, then the common terminals in turn.
+pub fn open_terminal(folder: &str) -> Result<(), String> {
+    use std::process::Command;
+    let dir = std::path::Path::new(folder);
+    if !dir.is_dir() {
+        return Err(format!("{folder} isn't a folder"));
+    }
+    let spawned = if cfg!(target_os = "macos") {
+        let quoted = format!("'{}'", folder.replace('\'', r"'\''"));
+        let script = format!("cd {quoted} && jev-code -c")
+            .replace('\\', r"\\")
+            .replace('"', "\\\"");
+        Command::new("osascript")
+            .args([
+                "-e",
+                &format!("tell application \"Terminal\" to do script \"{script}\""),
+                "-e",
+                "tell application \"Terminal\" to activate",
+            ])
+            .spawn()
+    } else if cfg!(target_os = "windows") {
+        Command::new("cmd")
+            .args([
+                "/C", "start", "", "/D", folder, "cmd", "/K", "jev-code", "-c",
+            ])
+            .spawn()
+    } else {
+        let named = std::env::var("TERMINAL")
+            .ok()
+            .filter(|t| !t.trim().is_empty());
+        let known: [(&str, &[&str]); 9] = [
+            ("x-terminal-emulator", &["-e"]),
+            ("gnome-terminal", &["--"]),
+            ("konsole", &["-e"]),
+            ("xfce4-terminal", &["-x"]),
+            ("kitty", &[]),
+            ("alacritty", &["-e"]),
+            ("wezterm", &["start", "--"]),
+            ("foot", &[]),
+            ("xterm", &["-e"]),
+        ];
+        let pick = named
+            .as_deref()
+            .map(|n| (n, &["-e"][..]))
+            .into_iter()
+            .chain(known)
+            .find(|(name, _)| on_path(name))
+            .ok_or("no terminal found; set $TERMINAL to yours")?;
+        Command::new(pick.0)
+            .args(pick.1)
+            .args(["jev-code", "-c"])
+            .current_dir(dir)
+            .spawn()
+    };
+    spawned.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Whether `name` is a program on `$PATH`.
+fn on_path(name: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|p| p.join(name).is_file()))
+}

@@ -53,7 +53,7 @@ pub fn step_words(label: &str) -> (String, String) {
         "WebFetch" | "fetch" => "Fetch",
         "WebSearch" | "web_search" => "Search the web for",
         "Task" | "Agent" => "Hand off",
-        "TodoWrite" => return ("Update the plan".to_owned(), String::new()),
+        "TodoWrite" | "update_plan" => return ("Update the plan".to_owned(), String::new()),
         _ => return (label.to_owned(), String::new()),
     };
     (verb.to_owned(), rest.trim().to_owned())
@@ -92,8 +92,8 @@ pub enum TurnEvent {
     Switched(Switch),
     /// A line from the engine about the turn (failover, verification).
     Note(String),
-    /// The model is thinking.
-    Thinking,
+    /// The model is thinking; its reasoning, one block.
+    Thinking(String),
     /// A tool step started.
     StepStarted(String),
     /// The running step finished.
@@ -179,6 +179,29 @@ pub fn switch_summary(switches: &[Switch]) -> String {
     line
 }
 
+/// Each model that failed during a turn, once, with what went wrong in a few words and how
+/// often: ("Codex", "server error, twice"). In the order they first failed.
+#[must_use]
+pub fn failed_models(switches: &[Switch]) -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String, usize)> = Vec::new();
+    for s in switches {
+        match rows.iter_mut().find(|r| r.0 == s.from) {
+            Some(row) => row.2 += 1,
+            None => rows.push((s.from.clone(), s.what.to_lowercase(), 1)),
+        }
+    }
+    rows.into_iter()
+        .map(|(from, what, n)| {
+            let times = match n {
+                1 => String::new(),
+                2 => ", twice".to_owned(),
+                n => format!(", {n} times"),
+            };
+            (from, format!("{what}{times}"))
+        })
+        .collect()
+}
+
 fn join_and(items: &[&str]) -> String {
     match items {
         [] => String::new(),
@@ -202,6 +225,8 @@ pub struct Turn {
     pub notes: Vec<String>,
     /// Whether the model is thinking right now.
     pub thinking: bool,
+    /// What the model reasoned, its blocks apart by a blank line; shown when asked for.
+    pub reasoning: String,
     /// Tool steps, in order.
     pub steps: Vec<Step>,
     /// The answer so far.
@@ -252,7 +277,16 @@ impl Turn {
                 self.switches.push(switch);
             }
             TurnEvent::Note(note) => self.notes.push(note),
-            TurnEvent::Thinking => self.thinking = true,
+            TurnEvent::Thinking(text) => {
+                self.thinking = true;
+                let text = text.trim();
+                if !text.is_empty() {
+                    if !self.reasoning.is_empty() {
+                        self.reasoning.push_str("\n\n");
+                    }
+                    self.reasoning.push_str(text);
+                }
+            }
             TurnEvent::StepStarted(label) => {
                 self.thinking = false;
                 self.finish_running(true, String::new());
@@ -332,6 +366,20 @@ impl Turn {
             .filter(|s| s.state == StepState::Failed)
             .count()
     }
+
+    /// The AI's own plan from its last plan update ("TodoWrite 2/5 Running the tests"): items
+    /// done, items in all, and the one it is on. `None` when it shared no plan.
+    pub fn plan(&self) -> Option<(usize, usize, String)> {
+        self.steps.iter().rev().find_map(|s| {
+            let rest = s
+                .label
+                .strip_prefix("TodoWrite ")
+                .or_else(|| s.label.strip_prefix("update_plan "))?;
+            let (count, now) = rest.split_once(' ').unwrap_or((rest, ""));
+            let (done, all) = count.split_once('/')?;
+            Some((done.parse().ok()?, all.parse().ok()?, now.to_owned()))
+        })
+    }
 }
 
 /// The last `n` lines of `text`.
@@ -394,6 +442,44 @@ mod tests {
             step_words("TodoWrite"),
             ("Update the plan".to_owned(), String::new())
         );
+    }
+
+    #[test]
+    fn each_failed_model_is_listed_once_with_how_often() {
+        let fail = |from: &str, what: &str| Switch {
+            from: from.into(),
+            what: what.into(),
+            ..Switch::default()
+        };
+        let switches = [
+            fail("Codex", "Server error"),
+            fail("DeepSeek", "Server error"),
+            fail("Codex", "Server error"),
+            fail("Claude", "Usage limit"),
+        ];
+        assert_eq!(
+            failed_models(&switches),
+            vec![
+                ("Codex".to_owned(), "server error, twice".to_owned()),
+                ("DeepSeek".to_owned(), "server error".to_owned()),
+                ("Claude".to_owned(), "usage limit".to_owned()),
+            ]
+        );
+        assert!(failed_models(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_last_plan_update_gives_the_plan() {
+        let mut turn = turn_with_steps(2);
+        assert_eq!(turn.plan(), None);
+        turn.apply(
+            TurnEvent::StepStarted("TodoWrite 1/4 Adding tests".into()),
+            1,
+        );
+        turn.apply(TurnEvent::StepStarted("Bash cargo test".into()), 1);
+        assert_eq!(turn.plan(), Some((1, 4, "Adding tests".to_owned())));
+        turn.apply(TurnEvent::StepStarted("update_plan 4/4".into()), 1);
+        assert_eq!(turn.plan(), Some((4, 4, String::new())));
     }
 
     fn turn_with_steps(n: usize) -> Turn {
@@ -460,7 +546,9 @@ mod tests {
     #[test]
     fn ending_records_how_long_it_took_and_stops_thinking() {
         let mut turn = Turn::new("hi", vec![], 1_000);
-        turn.apply(TurnEvent::Thinking, 1_100);
+        turn.apply(TurnEvent::Thinking("Blank input first.".into()), 1_100);
+        turn.apply(TurnEvent::Thinking("Then spaces.".into()), 1_150);
+        assert_eq!(turn.reasoning, "Blank input first.\n\nThen spaces.");
         turn.apply(TurnEvent::Text("Hello".into()), 1_200);
         turn.apply(TurnEvent::Ended(TurnEnd::Done), 4_000);
         assert!(!turn.running());

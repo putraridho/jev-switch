@@ -5,7 +5,9 @@
 use gpui::{
     div, prelude::*, px, Context, Div, FontWeight, HighlightStyle, Hsla, SharedString, StyledText,
 };
-use turnout_core::domain::transcript::{fold_steps, step_words, Step, StepState, Turn, TurnEnd};
+use turnout_core::domain::transcript::{
+    failed_models, fold_steps, step_words, Step, StepState, Turn, TurnEnd,
+};
 use turnout_core::infrastructure::engine::{now_ms, provider_name};
 
 use crate::icon::{self, Icon};
@@ -69,6 +71,17 @@ impl Workspace {
                             .into_any_element(),
                     }
                 })
+                .children(self.tags().into_iter().map(|tag| {
+                    div()
+                        .flex_none()
+                        .px(t.len(6.0))
+                        .rounded(px(6.0))
+                        .border_1()
+                        .border_color(Palette::line())
+                        .text_size(t.small())
+                        .text_color(Palette::text2())
+                        .child(format!("#{tag}"))
+                }))
                 .child(
                     div()
                         .flex_none()
@@ -269,6 +282,31 @@ impl Workspace {
                 ),
         );
 
+        // What the model reasoned, when that's asked for.
+        if self.session.reasoning && !turn.reasoning.is_empty() {
+            col = col.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(t.len(4.0))
+                    .pl(t.len(12.0))
+                    .border_l_2()
+                    .border_color(Palette::line())
+                    .text_size(t.small())
+                    .text_color(Palette::muted())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(t.len(6.0))
+                            .text_color(Palette::text2())
+                            .child(Icon::Brain.view(t.icon(), Palette::text2()))
+                            .child("Reasoning"),
+                    )
+                    .child(turn.reasoning.clone()),
+            );
+        }
+
         // Steps.
         if !turn.steps.is_empty() {
             col = col.child(self.steps_box(index, turn, t, cx));
@@ -300,10 +338,26 @@ impl Workspace {
                 )
             }
             Some(TurnEnd::NoRoute(why)) => {
+                let failed = failed_models(&turn.switches);
+                let (title, why) = if failed.is_empty() {
+                    ("No model could take this turn", plain(why))
+                } else {
+                    (
+                        "No model could finish this turn",
+                        if files.is_empty() {
+                            "Every AI that could take this turn failed.".to_owned()
+                        } else {
+                            "Every AI that could take this turn failed. Your changes so far are saved."
+                                .to_owned()
+                        },
+                    )
+                };
                 col = col.child(
-                    problem_box("No model could take this turn", why, t).when(last, |d| {
-                        d.child(self.problem_actions(true, !files.is_empty(), t, cx))
-                    }),
+                    problem_box(title, &why, t)
+                        .children(self.failed_list(&failed, t))
+                        .when(last, |d| {
+                            d.child(self.problem_actions(true, !files.is_empty(), t, cx))
+                        }),
                 )
             }
             Some(TurnEnd::Stopped) => {
@@ -386,6 +440,20 @@ impl Workspace {
                     .iter()
                     .rposition(|s| s.state == StepState::Running)
                 {
+                    // The AI shared its plan: say where it is in that, then what it's running.
+                    Some(i) if turn.plan().is_some_and(|(_, all, _)| all > 0) => {
+                        let (done, all, now) = turn.plan().unwrap_or_default();
+                        div()
+                            .flex()
+                            .gap(t.len(6.0))
+                            .min_w_0()
+                            .child(format!("Step {} of {all}", (done + 1).min(all)))
+                            .when(!now.is_empty(), |d| {
+                                d.child("\u{b7}")
+                                    .child(div().text_color(Palette::text()).child(now))
+                            })
+                            .child(step_label(&turn.steps[i].label, Palette::muted().into(), t))
+                    }
                     Some(i) => div()
                         .flex()
                         .gap(t.len(6.0))
@@ -463,6 +531,21 @@ impl Workspace {
             .border_1()
             .border_color(Palette::line())
             .bg(Palette::well())
+            .when_some(turn.plan().filter(|p| p.1 > 0), |d, (done, all, _)| {
+                // How far through its plan: done, the item it's on, and what's left.
+                let part = |n: usize| gpui::relative(n.min(all) as f32 / all as f32);
+                d.child(
+                    div()
+                        .flex()
+                        .h(px(2.0))
+                        .rounded_full()
+                        .bg(Palette::line())
+                        .child(div().w(part(done)).bg(Palette::text()))
+                        .when(done < all && turn.end.is_none(), |d| {
+                            d.child(div().w(part(1)).bg(Palette::muted()))
+                        }),
+                )
+            })
             .child(head)
             .child(rows)
     }
@@ -607,6 +690,79 @@ pub fn log_block(text: &str, failed: bool, t: Type) -> Div {
 
 impl Workspace {
     /// Under a failed last turn: try it again, see the models, or undo what it changed.
+    /// Under "No model could finish": each model that failed and why, then the ones that
+    /// were skipped because they aren't ready. Nothing when no model was tried.
+    fn failed_list(&self, failed: &[(String, String)], t: Type) -> Option<Div> {
+        if failed.is_empty() {
+            return None;
+        }
+        let row = |name: String, why: String, skipped: bool| {
+            div()
+                .flex()
+                .items_center()
+                .gap(t.len(10.0))
+                .h(t.len(26.0))
+                .child(if skipped {
+                    div()
+                        .w(t.icon())
+                        .flex()
+                        .justify_center()
+                        .text_color(Palette::faint())
+                        .child("-")
+                } else {
+                    div().child(Icon::Failed.view(t.icon(), Palette::failed()))
+                })
+                .child(
+                    div()
+                        .w(t.len(110.0))
+                        .flex_none()
+                        .text_color(if skipped {
+                            Palette::muted()
+                        } else {
+                            Palette::text()
+                        })
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(if skipped {
+                            Palette::faint()
+                        } else {
+                            Palette::text2()
+                        })
+                        .child(why),
+                )
+        };
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .mt(t.len(8.0))
+            .px(t.len(14.0))
+            .py(t.len(6.0))
+            .rounded(px(10.0))
+            .border_1()
+            .border_color(Palette::line())
+            .bg(Palette::well())
+            .text_size(t.small());
+        for (name, why) in failed {
+            list = list.child(row(name.clone(), why.clone(), false));
+        }
+        for p in self
+            .providers
+            .iter()
+            .filter(|p| !p.ready && !failed.iter().any(|f| f.0 == p.name))
+        {
+            list = list.child(row(
+                p.name.clone(),
+                format!("skipped, {}", p.detail.to_lowercase().trim_end_matches('.')),
+                true,
+            ));
+        }
+        Some(list)
+    }
+
     fn problem_actions(
         &self,
         no_route: bool,
@@ -648,6 +804,11 @@ impl Workspace {
                 )
             })
     }
+}
+
+/// The engine's message without its "[error] " mark.
+fn plain(why: &str) -> String {
+    why.strip_prefix("[error] ").unwrap_or(why).to_owned()
 }
 
 fn problem_box(title: &str, why: &str, t: Type) -> Div {
