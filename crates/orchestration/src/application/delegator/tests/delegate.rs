@@ -369,31 +369,15 @@ async fn a_worker_never_runs_on_a_model_the_person_ruled_out() {
 }
 
 #[tokio::test]
-async fn list_models_and_explicit_provider_model_targeting_work() {
+async fn list_models_names_what_jev_can_pick_and_effort_still_reaches_the_worker() {
     let r = rig(&[Claude, Codex], TaskType::Feature);
     let catalog = r.d.list_models();
-    assert!(catalog.contains("claude ") && catalog.contains("codex ") && !catalog.contains("gemini "), "{catalog}");
+    assert!(catalog.contains("codex ") && !catalog.contains("gemini "), "{catalog}");
+    assert!(catalog.contains("Jev picks each worker's model"), "{catalog}");
 
-    let res = r
-        .d
-        .delegate(DelegateRequest {
-            provider: Some(Codex),
-            model: Some("gpt-6.1-sol".into()),
-            effort: Some(jev_backend::Effort::High),
-            read_only: true,
-            ..brief("review the client")
-        })
-        .await;
+    let res = r.d.delegate(DelegateRequest { effort: Some(jev_backend::Effort::High), read_only: true, ..brief("review the client") }).await;
     assert!(res.ok, "{:?}", res.error);
-    assert_eq!(res.provider, Some(Codex));
-    assert_eq!(res.model.as_deref(), Some("gpt-6.1-sol"));
-
-    let bad = r
-        .d
-        .delegate(DelegateRequest { provider: Some(Gemini), read_only: true, ..brief("review the client") })
-        .await;
-    assert!(!bad.ok);
-    assert!(bad.error.as_deref().unwrap_or("").contains("unavailable"), "{:?}", bad.error);
+    assert_ne!(res.model.as_deref(), Some("claude-opus-5-5"), "a worker is never a top-tier model");
 }
 
 /// What the record at `path` says conversations other than `except` changed.

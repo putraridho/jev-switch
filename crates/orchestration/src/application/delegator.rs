@@ -79,7 +79,7 @@ use crate::domain::brief_signals::BriefSignals;
 use crate::domain::delegation::DelegateRequest;
 use crate::domain::worker::{Owner, Saved, Worker};
 use crate::domain::worker_part::Part;
-use crate::domain::worker_pick::{available_models, pick_worker_for, render_available_models, WorkerPickError, WorkerView};
+use crate::domain::worker_pick::{available_models, pick_worker, render_available_models, NoWorker, WorkerView};
 use jev_providers::application::provider_registry::Runtime;
 
 use super::ports::{Adapters, BoxFut, Checks, DelegateApi, DelegationLog, Judge, Liveness, Pilot, Records, Scanner, WorkerPolicy, Worktrees};
@@ -365,18 +365,15 @@ impl Delegator {
 
     /// Pick a worker for a brief AND claim its slot under one lock, so parallel delegations
     /// see each other and fan out. Lock order is runtime, then the registry.
-    #[allow(clippy::too_many_arguments)]
     fn reserve(
         &self,
-        provider: Option<ProviderId>,
-        model: Option<&str>,
         signals: &BriefSignals,
         excluded: &HashSet<(ProviderId, String)>,
         brief_len: usize,
         id: &str,
         attempts: u32,
         part: &Part,
-    ) -> Result<&'static ModelSpec, WorkerPickError> {
+    ) -> Result<&'static ModelSpec, NoWorker> {
         let avoided = lock(&self.avoided).clone();
         let mut runtime = lock(&self.runtime);
         let mut live = lock(&self.live);
@@ -384,9 +381,7 @@ impl Delegator {
             let usable = runtime.usable((self.now)()).without(excluded).without(&avoided).filter(|p, m| self.policy.admits(p, m, attempts));
             let running = |p: ProviderId| live.values().filter(|w| w.running && w.provider == p).count();
             let utilization = |p: ProviderId| runtime.plan_utilization(p);
-            pick_worker_for(
-                provider,
-                model,
+            pick_worker(
                 signals,
                 &WorkerView {
                     usable: &usable,

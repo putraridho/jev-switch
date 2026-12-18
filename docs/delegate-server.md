@@ -39,8 +39,8 @@ decides whether it asks you before each tool call.
 
 | Tool | Input | What it does |
 | --- | --- | --- |
-| `list_models` | none | The providers and models a worker can use now (logged in, not cooling down, plan not spent, billing allowed), with each plan's usage and how many workers it runs. |
-| `delegate` | `brief` (required), `files`, `read_only`, `review`, `part`, `provider`, `model`, `effort` | Starts one worker on the brief and returns its task id at once; the worker runs in the background. |
+| `list_models` | none | The models Jev can pick a worker from now (logged in, not cooling down, plan not spent, billing allowed), with each plan's usage and how many workers it runs. For information only: the planner cannot choose from it. |
+| `delegate` | `brief` (required), `files`, `read_only`, `review`, `part`, `effort` | Starts one worker on the brief and returns its task id at once; the worker runs in the background. |
 | `wait` | `task_ids`, `timeout_seconds`, `any` | Collects workers that ended, with each one's result. An editing worker's changes are merged here, never while the planner works. |
 | `show_diff` | `worker_id` (required), `file`, `offset` | Pages a worker's diff, about 20,000 characters a page, whole or one file. |
 | `merge` | `worker_id` (required), `files` | Applies a worker's diff to the working tree, only files whose diff was shown in full. |
@@ -56,9 +56,11 @@ decides whether it asks you before each tool call.
   and changes nothing.
 - `review`: `true` to get the diff to read even when the tests pass.
 - `part`: a short name for the piece (`tests for the empty case`), shown beside the worker.
-- `provider`, `model`, `effort`: leave them out and Jev picks the worker. Set them to ask for a
-  harness (`claude`, `codex`, `gemini` for Antigravity, `grok`, `deepseek`), a model from `list_models`,
-  or an effort (`low`, `medium`, `high`). The worker rules still apply to a model you ask for.
+- `effort`: `low`, `medium` or `high`, for harnesses that support it.
+
+Jev always picks the worker's provider and model, by the same rules whichever client is
+planning: no planner gets to choose, and none is treated as first-class. A call that still
+passes `provider` or `model` is refused with a message saying so, rather than quietly ignored.
 
 ## When an editing worker ends
 

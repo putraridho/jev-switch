@@ -279,7 +279,7 @@ impl Delegator {
     ) -> Result<Finished, AttemptOutcome> {
         let id = self.next_id();
         let spec = self
-            .reserve(req.provider, req.model.as_deref(), signals, excluded, req.brief.len(), &id, attempt - 1, part)
+            .reserve(signals, excluded, req.brief.len(), &id, attempt - 1, part)
             .map_err(|e| AttemptOutcome::Stop(e.to_string()))?;
         let reservation = Reservation::new(self, &id);
         let hold = match self.policy.hold(spec.provider, spec.id, req.brief.len()) {
