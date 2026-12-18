@@ -36,6 +36,7 @@ const SYSTEM: &str =
 #[tokio::main]
 async fn main() -> Result<()> {
     jev_router::shared::infrastructure::platform::ensure_home();
+    jev_router::shared::infrastructure::env_file::apply_kael_names();
     if let Some(flag) = std::env::args().nth(1) {
         match flag.as_str() {
             "-h" | "--help" => {

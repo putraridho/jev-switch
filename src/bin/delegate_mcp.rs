@@ -14,6 +14,7 @@
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     jev_router::shared::infrastructure::platform::ensure_home();
+    jev_router::shared::infrastructure::env_file::apply_kael_names();
     jev_router::orchestration::interface::mcp::compose::run(Box::new(|state, dir| {
         let guards = jev_router::turn::application::guards::Guards::load(&jev_router::shared::infrastructure::system_host::SystemHost, std::sync::Arc::new(jev_router::turn::infrastructure::privacy_audit::FilePrivacyAudit), Some(state), dir);
         let mut guards = guards;

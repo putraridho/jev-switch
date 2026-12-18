@@ -10,6 +10,9 @@
 #
 # The delegate tool is installed as `jev-delegate-mcp` next to `jev-code`, which is where
 # `/orchestrate` looks for it (orchestrate::beside); JEV_DELEGATE_BIN overrides the path.
+#
+# `kael`, the product's new name, is a link to `jev-code`, so `/update` replacing `jev-code`
+# updates both.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=install
@@ -27,8 +30,9 @@ if [ "$mode" = uninstall ]; then
   for p in $programs; do
     rm -f -- "$dest/$p" || status=1
   done
+  if [ -L "$dest/kael" ]; then rm -f -- "$dest/kael" || status=1; fi
   rm -rf -- "$mods/jev-orchestrate" || status=1
-  echo "uninstalled jev-code, jev-ask, jev-delegate-mcp, jev-chat, jev-gateway and jev-claude from $dest"
+  echo "uninstalled kael, jev-code, jev-ask, jev-delegate-mcp, jev-chat, jev-gateway and jev-claude from $dest"
   echo "removed the jev-orchestrate mod from $mods"
   echo "kept your settings, API key, sessions and audit log (~/.jev-router.env and ~/.local/state/jev-router)"
   exit "$status"
@@ -42,6 +46,12 @@ install -Dm755 target/local/delegate_mcp "$dest/jev-delegate-mcp"
 install -Dm755 target/local/chat "$dest/jev-chat"
 install -Dm755 target/local/gateway "$dest/jev-gateway"
 install -Dm755 scripts/jev-claude "$dest/jev-claude"
+# Never replace a real file someone else installed as `kael`; a link of ours is refreshed.
+if [ ! -e "$dest/kael" ] || [ -L "$dest/kael" ]; then
+  ln -sfn jev-code "$dest/kael"
+else
+  echo "note: $dest/kael already exists and is not a link to jev-code; left it alone" >&2
+fi
 # The orchestrate-mode mod, loaded by jev-claude with --plugin-dir.
 mkdir -p "$mods"
 rm -rf "$mods/jev-orchestrate.new"
@@ -50,7 +60,7 @@ rm -rf "$mods/jev-orchestrate"
 mv "$mods/jev-orchestrate.new" "$mods/jev-orchestrate"
 # Restart a running gateway so it picks up the new binary.
 pkill -x jev-gateway 2>/dev/null || true
-echo "installed jev-code, jev-ask, jev-delegate-mcp, jev-chat, jev-gateway and jev-claude in $dest, and the jev-orchestrate mod in $mods"
+echo "installed jev-code (also as kael), jev-ask, jev-delegate-mcp, jev-chat, jev-gateway and jev-claude in $dest, and the jev-orchestrate mod in $mods"
 case ":$PATH:" in
   *":$dest:"*) ;;
   *) echo "note: $dest is not on your PATH; add it to run jev-code from anywhere" ;;
