@@ -298,6 +298,7 @@ async fn a_restart_with_no_message_starts_over_from_the_brief_even_on_a_steerabl
     let started = r.started.lock().unwrap().clone();
     assert_eq!(started.len(), 2);
     assert!(started[1].3.starts_with(&started[0].3) && started[1].3.contains("fresh start"), "{}", started[1].3);
+    assert!(pilot.cleared.load(Ordering::SeqCst) >= 1, "a question the cut run left is taken down");
 }
 
 /// Lets every brief through, and keeps any message that mentions a secret from every provider.
@@ -362,5 +363,102 @@ async fn a_worker_steered_through_the_real_files_takes_the_message_and_leaves_no
     assert_eq!(r.started.lock().unwrap().len(), 1);
     let left: Vec<_> = std::fs::read_dir(pilot_dir(&state)).map(|d| d.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
     assert!(left.is_empty(), "{id}'s files should go with it: {left:?}");
+    let late = send(&state, &id, &PilotMessage::Say("one more thing".into())).unwrap_err();
+    assert_eq!(late.kind(), std::io::ErrorKind::NotConnected, "a message after the run is refused, not lost quietly");
+    let left: Vec<_> = std::fs::read_dir(pilot_dir(&state)).map(|d| d.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
     let _ = std::fs::remove_dir_all(&state);
+}
+
+#[tokio::test]
+async fn messages_typed_a_moment_apart_cost_one_restart_not_one_each() {
+    let (script, marker) = hangs_once("typed-apart");
+    let pilot = Arc::new(FakePilot::default());
+    let r = piloted(rig(&[Grok], TaskType::Feature), &pilot);
+    r.scripts.lock().unwrap().insert(Grok, script);
+    let typist = pilot.clone();
+    tokio::spawn(async move {
+        for text in ["use the old parser", "and keep the tests", "and no new crates"] {
+            typist.queued.lock().unwrap().push_back(PilotMessage::Say(text.into()));
+            tokio::time::sleep(Duration::from_millis(700)).await;
+        }
+    });
+    let out = r.d.delegate(brief("fix the importer")).await;
+    let _ = std::fs::remove_file(&marker);
+    assert!(out.ok, "{:?}", out.error);
+    let started = r.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 2, "one restart for the three messages");
+    assert!(started[1].3.ends_with("use the old parser\n\nand keep the tests\n\nand no new crates"), "{}", started[1].3);
+}
+
+/// A run that finishes on its own after a moment the first time (never reading a message),
+/// and at once every later time.
+fn finishes_soon(name: &str, steers: bool) -> (&'static str, PathBuf) {
+    let marker = std::env::temp_dir().join(format!("jev-pilot-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let script = format!(
+        "{}if [ -e '{m}' ]; then printf 'TOOL:Edit b.rs\\nFIN:did that too\\n'; else touch '{m}'; sleep 0.7; printf 'TOOL:Edit a.rs\\nFIN:done\\n'; fi",
+        if steers { STEERS } else { "" },
+        m = marker.display()
+    );
+    (Box::leak(script.into_boxed_str()), marker)
+}
+
+#[tokio::test]
+async fn a_message_a_steerable_worker_finished_too_soon_to_read_carries_it_on() {
+    let (script, marker) = finishes_soon("late-steer", true);
+    let pilot = Arc::new(FakePilot::default());
+    pilot.queued.lock().unwrap().push_back(PilotMessage::Say("also update the docs".into()));
+    let r = piloted(rig(&[Claude], TaskType::Feature), &pilot);
+    r.scripts.lock().unwrap().insert(Claude, script);
+    let out = r.d.delegate(brief("fix the importer")).await;
+    let _ = std::fs::remove_file(&marker);
+    assert!(out.ok, "{:?}", out.error);
+    let started = r.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 2, "it went on with the message it never read");
+    assert_eq!(started[0].2, started[1].2, "in the same worktree");
+    assert!(started[1].3.contains("finished a pass at it") && started[1].3.ends_with("also update the docs"), "{}", started[1].3);
+}
+
+#[tokio::test]
+async fn a_held_message_still_reaches_a_worker_that_finished_before_the_person_went_quiet() {
+    let (script, marker) = finishes_soon("late-held", false);
+    let pilot = Arc::new(FakePilot::default());
+    pilot.queued.lock().unwrap().push_back(PilotMessage::Say("also update the docs".into()));
+    let r = piloted(rig(&[Grok], TaskType::Feature), &pilot);
+    r.scripts.lock().unwrap().insert(Grok, script);
+    let out = r.d.delegate(brief("fix the importer")).await;
+    let _ = std::fs::remove_file(&marker);
+    assert!(out.ok, "{:?}", out.error);
+    let started = r.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 2);
+    assert!(started[1].3.ends_with("also update the docs"), "{}", started[1].3);
+}
+
+#[tokio::test]
+async fn a_restart_sent_with_a_message_to_a_steerable_worker_restarts_with_the_message() {
+    let (script, marker) = hangs_once("steer-restart");
+    let script: &'static str = Box::leak(format!("{STEERS}{script}").into_boxed_str());
+    let pilot = Arc::new(FakePilot::default());
+    pilot.queued.lock().unwrap().extend([PilotMessage::Say("use the old parser".into()), PilotMessage::Restart]);
+    let r = piloted(rig(&[Codex], TaskType::Feature), &pilot);
+    r.scripts.lock().unwrap().insert(Codex, script);
+    let out = r.d.delegate(brief("fix the importer")).await;
+    let _ = std::fs::remove_file(&marker);
+    assert!(out.ok, "{:?}", out.error);
+    let started = r.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 2);
+    assert!(started[1].3.ends_with("use the old parser") && !started[1].3.contains("fresh start"), "the message was not lost with the cut run: {}", started[1].3);
+}
+
+#[tokio::test]
+async fn a_worker_that_finished_with_nothing_unread_is_not_run_again() {
+    let (script, marker) = finishes_soon("nothing-left", true);
+    let pilot = Arc::new(FakePilot::default());
+    let r = piloted(rig(&[Claude], TaskType::Feature), &pilot);
+    r.scripts.lock().unwrap().insert(Claude, script);
+    let out = r.d.delegate(brief("fix the importer")).await;
+    let _ = std::fs::remove_file(&marker);
+    assert!(out.ok, "{:?}", out.error);
+    assert_eq!(r.started.lock().unwrap().len(), 1);
 }

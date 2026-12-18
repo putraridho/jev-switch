@@ -82,8 +82,14 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
             state: w.state,
             failure: None,
             files: Vec::new(),
+            asks: false,
         })
         .collect();
+    if let Some(state) = state_dir {
+        for w in open.iter_mut().filter(|w| w.running) {
+            w.asks = jev_orchestration::infrastructure::worker_pilot_file::question(state, &w.id).is_some();
+        }
+    }
     let since = since_ms.or_else(|| open.iter().map(|w| now.saturating_sub(w.age_ms)).min());
     let rows = since.zip(conversation).map(|(since, conversation)| delegations_since(project, conversation, since)).unwrap_or_default();
     for w in open.iter_mut().filter(|w| !w.running) {
@@ -125,6 +131,7 @@ fn failed_chips(rows: Vec<jev_orchestration::infrastructure::delegation_log::Del
                 state: WorkerState::Failed,
                 failure: d.error.or(d.error_kind).map(|e| e.lines().next().unwrap_or_default().to_string()),
                 files: Vec::new(),
+                asks: false,
             })
         })
         .collect()

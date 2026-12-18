@@ -113,6 +113,8 @@ pub struct Delegator {
     pilot: Option<Arc<dyn Pilot>>,
     /// How long a worker's question to the person stands once nobody watches it.
     pilot_grace: Duration,
+    /// How long the person is quiet before held messages restart a worker ([`piloted::QUIET`]).
+    pilot_quiet: Duration,
     /// One record write at a time. Each takes a fresh snapshot of the registry when its turn
     /// comes, so the file always ends up as the registry is, whatever the order of writers.
     gate: Arc<tokio::sync::Mutex<()>>,
@@ -172,6 +174,7 @@ impl Delegator {
             records: None,
             pilot: None,
             pilot_grace: piloted::UNWATCHED_GRACE,
+            pilot_quiet: piloted::QUIET,
             gate: Arc::new(tokio::sync::Mutex::new(())),
             owner: liveness.me(),
             conversation: None,

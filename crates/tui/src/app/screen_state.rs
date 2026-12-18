@@ -97,6 +97,8 @@ pub struct WorkerView {
     pub question: Option<jev_orchestration::domain::worker_pilot::PilotQuestion>,
     /// The question last answered here, kept off the screen until the worker takes it away.
     pub answered: Option<u64>,
+    /// When `/stop` was first typed here: a second one soon after stops the worker.
+    pub stop_asked: Option<Instant>,
 }
 
 /// A tool call waiting for the person: the card that replaces the input box.
@@ -192,6 +194,8 @@ pub struct WorkerChip {
     pub failure: Option<String>,
     /// The files a finished worker changed (from the orchestration log).
     pub files: Vec<String>,
+    /// A running worker's question waits for the person.
+    pub asks: bool,
 }
 
 impl WorkerChip {

@@ -731,6 +731,9 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
         std::fs::write(path_in(&workers, &format!("{wid}.json")), record.to_string())?;
     }
     std::fs::write(path_in(&workers, "w8-1.activity"), "2\nBash cargo test")?;
+    // The running worker's run has begun: it takes messages.
+    std::fs::create_dir_all(&pilot)?;
+    std::fs::write(path_in(&pilot, "w8-1.open"), "")?;
     let inbox = |id: &str| std::fs::read_to_string(path_in(&pilot, &format!("{id}.in"))).unwrap_or_default();
     let mut p = Pty::start(w, &["-c", &w.repo], "pilot", Some(w.env(FULL)), 140, 34)?;
     p.expect("ask anything", 15, "the input")?;
@@ -790,10 +793,17 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
     }
     std::fs::remove_file(path_in(&pilot, "w8-1.ask"))?;
 
-    p.send("/restart\r")?;
+    // Careless capitals still restart and stop it.
+    p.send("/Restart\r")?;
     p.expect("restarting w1", 5, "the restart notice")?;
+    p.send("/STOP\r")?;
+    p.expect("send /stop again", 5, "a first /stop only asks, since the work is thrown away")?;
+    p.settle(0.3)?;
+    if inbox("w8-1").contains(r#""stop":true"#) {
+        fail!("one /stop should not stop the worker yet, got {:?}", inbox("w8-1"));
+    }
     p.send("/stop\r")?;
-    p.expect("stopping w1", 5, "the stop notice")?;
+    p.expect("stopping w1: its work", 5, "the stop notice")?;
     if !wait_until(&mut p, |_| inbox("w8-1").contains(r#""restart":true"#) && inbox("w8-1").contains(r#""stop":true"#), 3)? {
         fail!("/restart and /stop should reach the inbox, got {:?}", inbox("w8-1"));
     }
@@ -801,6 +811,21 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
     if lines.len() != 5 || lines.iter().any(|l| serde_json::from_str::<serde_json::Value>(l).is_err()) {
         fail!("the inbox should be five whole JSON lines, got {lines:?}");
     }
+
+    // A typo reaches nobody and says how to get out.
+    p.send("/stpo\r")?;
+    p.expect("unknown command /stpo", 5, "the typo's notice")?;
+    p.send(&"\x7f".repeat("/stpo".len()))?;
+
+    // Its run ends before the panel notices: the message is refused, not lost quietly.
+    std::fs::remove_file(path_in(&pilot, "w8-1.open"))?;
+    p.send("one more thing\r")?;
+    p.expect("not taking messages now", 5, "the notice that it did not reach the worker")?;
+    p.settle(0.3)?;
+    if inbox("w8-1").contains("one more thing") {
+        fail!("a worker whose run is over should be sent nothing, got {:?}", inbox("w8-1"));
+    }
+    std::fs::write(path_in(&pilot, "w8-1.open"), "")?;
 
     p.send("\x1b[C")?;
     p.expect("done, waiting for the planner", 10, "→ goes to the finished worker")?;
@@ -817,6 +842,15 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
         fail!("the text should stay in the box to send elsewhere:\n{}", p.screen_tail());
     }
     p.send(&"\x7f".repeat("are you there".len()))?;
+    p.send("\x1b")?;
+    p.settle(0.4)?;
+
+    // Back in the chat, a question from w1 shows in the panel, and ctrl t opens it.
+    std::fs::write(path_in(&pilot, "w8-1.ask"), r#"{"n":3,"tool":"Bash","detail":"git push"}"#)?;
+    p.expect("asks you", 5, "the panel's mark for a waiting question")?;
+    p.send("\x14")?;
+    p.expect("git push", 5, "ctrl t opens the worker that asks, with its card")?;
+    std::fs::remove_file(path_in(&pilot, "w8-1.ask"))?;
     p.send("\x1b")?;
     p.settle(0.4)?;
     p.send("\x04")?;

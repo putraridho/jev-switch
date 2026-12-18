@@ -7,6 +7,10 @@
 
 use crate::domain::worker_step::WorkerStep;
 
+/// The longest message the person can send a worker, in bytes: well inside what one look at
+/// its inbox reads, however much the text grows when it is written down.
+pub const MAX_MESSAGE_BYTES: usize = 32 * 1024;
+
 /// Something the person sent a running worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PilotMessage {
@@ -49,6 +53,29 @@ const RECAP_STEP_CHARS: usize = 300;
 /// Its edits are still in its folder, so it is told to check them rather than start over.
 #[must_use]
 pub fn restart_prompt(brief_prompt: &str, steps: &[WorkerStep], message: Option<&str>) -> String {
+    let mut out = recap_prompt(brief_prompt, steps, "were stopped part way", "before the stop");
+    match message {
+        Some(m) => {
+            out.push_str("\n\nThe person watching you sent this message, which is why you were stopped. Follow it:\n");
+            out.push_str(m.trim());
+        }
+        None => out.push_str("\n\nThe person watching you asked for a fresh start of your run."),
+    }
+    out
+}
+
+/// The prompt of a worker's next run when the person's message came as it finished, too late
+/// for the run to read: its brief, what it did, and the message to carry on with.
+#[must_use]
+pub fn continue_prompt(brief_prompt: &str, steps: &[WorkerStep], message: &str) -> String {
+    let mut out = recap_prompt(brief_prompt, steps, "finished a pass at it", "in that pass");
+    out.push_str("\n\nThe person watching you sent this message as you finished, so you did not see it. Follow it, then finish again:\n");
+    out.push_str(message.trim());
+    out
+}
+
+/// The brief, what happened to the run, and its last steps.
+fn recap_prompt(brief_prompt: &str, steps: &[WorkerStep], what_happened: &str, when: &str) -> String {
     let recap: Vec<String> = steps
         .iter()
         .filter_map(|s| match s {
@@ -61,17 +88,10 @@ pub fn restart_prompt(brief_prompt: &str, steps: &[WorkerStep], message: Option<
         .collect();
     let start = recap.len().saturating_sub(RECAP_STEPS);
     let mut out = String::from(brief_prompt.trim_end());
-    out.push_str("\n\n---\nYou already worked on this task and were stopped part way. Your changes so far are still in this folder: check them with git status and git diff, and carry on from there instead of starting over.");
+    out.push_str(&format!("\n\n---\nYou already worked on this task and {what_happened}. Your changes so far are still in this folder: check them with git status and git diff, and carry on from there instead of starting over."));
     if !recap.is_empty() {
-        out.push_str("\nYour last steps before the stop:\n");
+        out.push_str(&format!("\nYour last steps {when}:\n"));
         out.push_str(&recap[start..].join("\n"));
-    }
-    match message {
-        Some(m) => {
-            out.push_str("\n\nThe person watching you sent this message, which is why you were stopped. Follow it:\n");
-            out.push_str(m.trim());
-        }
-        None => out.push_str("\n\nThe person watching you asked for a fresh start of your run."),
     }
     out
 }
@@ -99,5 +119,13 @@ mod tests {
         assert!(p.contains("git status") && p.trim_end().ends_with("use the old parser"), "{p}");
         let fresh = restart_prompt("Fix it.", &[], None);
         assert!(!fresh.contains("last steps") && fresh.ends_with("fresh start of your run."), "{fresh}");
+    }
+
+    #[test]
+    fn a_message_that_came_as_it_finished_carries_the_run_on() {
+        let p = continue_prompt("Fix the importer.", &[WorkerStep::Tool("Edit a.rs".into())], "  also update the docs ");
+        assert!(p.starts_with("Fix the importer.\n\n---\n") && p.contains("finished a pass at it") && p.contains("- ran Edit a.rs"), "{p}");
+        assert!(!p.contains("stopped"), "{p}");
+        assert!(p.ends_with("finish again:\nalso update the docs"), "{p}");
     }
 }

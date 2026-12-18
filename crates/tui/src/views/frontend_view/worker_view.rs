@@ -213,7 +213,7 @@ mod tests {
         app.workers = vec![chip("w1")];
         let steps = vec![WorkerStep::You("use the old parser".into()), WorkerStep::Note("it has your message".into())];
         let question = Some(jev_orchestration::domain::worker_pilot::PilotQuestion { number: 1, tool: "Bash".into(), detail: "rm -rf target".into() });
-        let view = WorkerView { id: "w1".into(), steps, scroll: 0, question, answered: None };
+        let view = WorkerView { id: "w1".into(), steps, scroll: 0, question, answered: None, stop_asked: None };
         let rows = worker_rows(&app, &view, 70, 14, Style::off());
         assert_eq!(rows.len(), 14);
         assert!(rows.iter().any(|r| r.starts_with("you") && r.contains("use the old parser")), "{rows:#?}");
@@ -238,14 +238,14 @@ mod tests {
             WorkerStep::Result { ok: true, text: "14 passed".into() },
             WorkerStep::Said("Tests pass.".into()),
         ];
-        let view = WorkerView { id: "w1".into(), steps, scroll: 0, question: None, answered: None };
+        let view = WorkerView { id: "w1".into(), steps, scroll: 0, question: None, answered: None, stop_asked: None };
         let rows = worker_rows(&app, &view, 60, 14, Style::off());
         assert!(rows[0].starts_with("w1 · codex gpt-6.1-terra ─") && rows[0].ends_with("─ ‹ chat   w2 ›"), "{}", rows[0]);
         assert_eq!(crate::render::display_width(&rows[0]), 60);
         assert!(rows[1].starts_with("running 0:44 · 2 calls") && rows[1].ends_with("[←→] other worker   [esc] back"), "{}", rows[1]);
         assert_eq!(&rows[3..9], ["→ read   src/importer.rs", "  empty input should return Ok", "→ bash   cargo test importer", "         importer::empty FAILED", "         14 passed", ""]);
         assert_eq!(rows[9], "w1     Tests pass.");
-        let last = WorkerView { id: "w2".into(), steps: vec![], scroll: 0, question: None, answered: None };
+        let last = WorkerView { id: "w2".into(), steps: vec![], scroll: 0, question: None, answered: None, stop_asked: None };
         assert!(worker_rows(&app, &last, 60, 5, Style::off())[0].ends_with("─ ‹ w1"));
     }
 
@@ -273,7 +273,7 @@ mod tests {
         let mut steps = vec![WorkerStep::Tool("Read src/lib.rs".into()), WorkerStep::Result { ok: false, text: "error: nope".into() }];
         steps.extend((0..30).map(|i| WorkerStep::Tool(format!("Bash step {i}"))));
         steps.push(WorkerStep::Said("All done.".into()));
-        let mut view = WorkerView { id: "w1-1".into(), steps, scroll: 0, question: None, answered: None };
+        let mut view = WorkerView { id: "w1-1".into(), steps, scroll: 0, question: None, answered: None, stop_asked: None };
         let rows = worker_rows(&app, &view, 80, 10, Style::off());
         assert_eq!(rows.len(), 10);
         assert!(rows[0].starts_with("w1 ─"), "{}", rows[0]);

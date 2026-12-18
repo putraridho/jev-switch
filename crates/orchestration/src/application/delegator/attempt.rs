@@ -1,7 +1,7 @@
 //! One worker attempt: pick and claim a model, make the worktree, run the CLI, read what it
 //! changed and have its tests run.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
@@ -18,7 +18,7 @@ use crate::domain::delegation::{DelegateRequest, DelegateResult, Landing, Review
 use crate::domain::file_patch::{split_patch, truncate_with_note, FileDiff, FileStat, MAX_SUMMARY_CHARS};
 use crate::domain::worker_prompt::{plan_mode_enforced, worker_prompt};
 use crate::domain::worker_part::Part;
-use crate::domain::worker_pilot::{restart_prompt, PilotMessage};
+use crate::domain::worker_pilot::{continue_prompt, restart_prompt, PilotMessage};
 use crate::domain::worker_step::WorkerStep;
 
 use crate::application::ports::{AttemptLog, CheckRun};
@@ -42,6 +42,9 @@ pub(super) enum Leg {
     Stop,
     /// Run it again from its brief, with this message when there is one.
     Restart(Option<String>),
+    /// It finished, but the person's message came too late for it to read: run it again
+    /// to carry on with the message.
+    Continue(String),
 }
 
 impl Delegator {
@@ -91,7 +94,12 @@ impl Delegator {
         let prepare = |text: &str| Some(self.policy.outgoing(text, spec.provider, spec.id, (self.now)()));
         let brief_prompt = prompt.clone();
         let mut prompt = prompt;
+        if let Some(pilot) = &self.pilot {
+            pilot.open(id);
+        }
         let mut cut = false;
+        // Messages handed to a steerable run that it has not taken yet, oldest first.
+        let unsteered: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
         let ran = loop {
             let req = self.policy.request(dir, spec.id, prompt.clone(), read_only);
             let (tx, rx) = mpsc::unbounded_channel();
@@ -107,7 +115,14 @@ impl Delegator {
                 Event::ToolResult { ok, text, .. } => step(WorkerStep::Result { ok: *ok, text: text.clone() }),
                 Event::Text(text) if !text.trim().is_empty() => step(WorkerStep::Said(text.clone())),
                 Event::Thinking(text) if !text.trim().is_empty() => step(WorkerStep::Thought(text.clone())),
-                Event::Steered(_) => step(WorkerStep::Note("it has your message".into())),
+                Event::Steered(text) => {
+                    let mut waiting = lock(&unsteered);
+                    if let Some(at) = waiting.iter().position(|t| t == text) {
+                        waiting.remove(at);
+                    }
+                    drop(waiting);
+                    step(WorkerStep::Note("it has your message".into()));
+                }
                 Event::Plan(plan) => lock(&self.runtime).note_plan(spec.provider, plan.clone()),
                 _ => {}
             };
@@ -116,20 +131,64 @@ impl Delegator {
                 None => Leg::Ended(turn.await),
                 Some(pilot) => {
                     tokio::pin!(turn);
+                    // Messages the run cannot take mid-turn, held until the person is quiet.
+                    let mut held: Vec<String> = Vec::new();
+                    let mut last_said = Instant::now();
+                    let look = || {
+                        let (inbox, worker) = (pilot.clone(), id.to_string());
+                        async move { Self::off_thread(move || inbox.take(&worker)).await.unwrap_or_default() }
+                    };
                     loop {
                         tokio::select! {
-                            result = &mut turn => break Leg::Ended(result),
+                            result = &mut turn => {
+                                // A last look: what came in since, and what the run never took.
+                                let asked = self.steer(look().await, &repo, spec, &answers, &step, &mut held);
+                                let mut left: Vec<String> = lock(&unsteered).drain(..).collect();
+                                left.append(&mut held);
+                                break match asked {
+                                    Some(Leg::Restart(_)) => Leg::Restart((!left.is_empty()).then(|| left.join("\n\n"))),
+                                    // A stop that came as it finished: it is done anyway.
+                                    Some(_) => Leg::Ended(result),
+                                    None if left.is_empty() => Leg::Ended(result),
+                                    None if result.is_ok() => Leg::Continue(left.join("\n\n")),
+                                    None => {
+                                        step(WorkerStep::Note("it ended before it could read your message".into()));
+                                        Leg::Ended(result)
+                                    }
+                                };
+                            }
                             () = tokio::time::sleep(LOOK_EVERY) => {
-                                let (inbox, worker) = (pilot.clone(), id.to_string());
-                                let sent = Self::off_thread(move || inbox.take(&worker)).await.unwrap_or_default();
-                                if let Some(leg) = self.steer(sent, &repo, spec, steerable, &tx, &answers, &step) {
-                                    break leg;
+                                let before = held.len();
+                                let asked = self.steer(look().await, &repo, spec, &answers, &step, &mut held);
+                                if held.len() > before {
+                                    last_said = Instant::now();
+                                }
+                                match asked {
+                                    Some(Leg::Stop) => break Leg::Stop,
+                                    Some(_) => {
+                                        // A restart: the run is cut, so what it never took goes with it.
+                                        let mut left: Vec<String> = lock(&unsteered).drain(..).collect();
+                                        left.append(&mut held);
+                                        break Leg::Restart((!left.is_empty()).then(|| left.join("\n\n")));
+                                    }
+                                    None if steerable => {
+                                        for text in held.drain(..) {
+                                            lock(&unsteered).push_back(text.clone());
+                                            let _ = tx.send(text);
+                                        }
+                                    }
+                                    None if !held.is_empty() && last_said.elapsed() >= self.pilot_quiet => break Leg::Restart(Some(held.join("\n\n"))),
+                                    None => {}
                                 }
                             }
                         }
                     }
                 }
             };
+            if let (Leg::Restart(_) | Leg::Continue(_), Some(pilot)) = (&leg, &self.pilot) {
+                // A question the cut run asked can no longer be answered: take its card down.
+                pilot.clear_question(id);
+            }
             match leg {
                 Leg::Ended(result) => break Ran::Turn(Box::new(result)),
                 Leg::Stop => {
@@ -141,6 +200,12 @@ impl Delegator {
                     step(WorkerStep::Note(if message.is_some() { "stopped to restart with your message".into() } else { "you restarted it".into() }));
                     cut = true;
                     let recap = restart_prompt(&brief_prompt, &lock(&history), message.as_deref());
+                    prompt = self.policy.outgoing(&recap, spec.provider, spec.id, (self.now)());
+                }
+                Leg::Continue(message) => {
+                    step(WorkerStep::Note("it had finished, so it goes on with your message".into()));
+                    cut = true;
+                    let recap = continue_prompt(&brief_prompt, &lock(&history), &message);
                     prompt = self.policy.outgoing(&recap, spec.provider, spec.id, (self.now)());
                 }
             }
@@ -160,21 +225,19 @@ impl Delegator {
         (ran, tools)
     }
 
-    /// What the person sent the worker since the last look, acted on: answers stored for the
-    /// question that waits, messages passed into the running turn, and a stop or a restart
-    /// (with the messages a CLI could not take mid-turn) returned to end the turn.
-    #[allow(clippy::too_many_arguments)]
+    /// What the person sent the worker since the last look, acted on: answers handed to the
+    /// question that waits, messages screened and added to `held` (the run loop passes them
+    /// into a steerable run, or restarts with them), and a stop or a restart returned. A stop
+    /// wins over a restart sent with it.
     fn steer(
         &self,
         sent: Vec<PilotMessage>,
         repo: &Path,
         spec: &'static ModelSpec,
-        steerable: bool,
-        tx: &mpsc::UnboundedSender<String>,
         answers: &Answers,
         step: &dyn Fn(WorkerStep),
+        held: &mut Vec<String>,
     ) -> Option<Leg> {
-        let mut held: Vec<String> = Vec::new();
         let mut end = None;
         for message in sent {
             match message {
@@ -186,13 +249,11 @@ impl Delegator {
                 PilotMessage::Say(text) => {
                     step(WorkerStep::You(text.clone()));
                     let screen = self.policy.screen(repo, &text, &text);
-                    if !screen.permitted.contains(&spec.provider) {
+                    if screen.permitted.contains(&spec.provider) {
+                        held.push(text);
+                    } else {
                         let why = if screen.refusal.is_empty() { format!("{} may not have it", spec.provider) } else { screen.refusal };
                         step(WorkerStep::Note(format!("not sent: {why}")));
-                    } else if steerable {
-                        let _ = tx.send(text);
-                    } else {
-                        held.push(text);
                     }
                 }
                 PilotMessage::Stop => end = Some(Leg::Stop),
@@ -203,11 +264,7 @@ impl Delegator {
                 }
             }
         }
-        match end {
-            Some(Leg::Stop) => Some(Leg::Stop),
-            _ if !held.is_empty() => Some(Leg::Restart(Some(held.join("\n\n")))),
-            other => other,
-        }
+        end
     }
 
     pub(super) fn log_attempt(&self, a: &AttemptLog) {

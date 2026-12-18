@@ -94,11 +94,17 @@ pub(super) fn carry_out(
                 }
             }
             Action::Pilot { worker, message } => {
-                let sent = state_dir.ok_or_else(|| "no state directory".to_string()).and_then(|state| {
-                    jev_orchestration::infrastructure::worker_pilot_file::send(state, &worker, &message).map_err(|e| e.to_string())
+                let sent = state_dir.ok_or_else(|| std::io::Error::other("no state directory")).and_then(|state| {
+                    jev_orchestration::infrastructure::worker_pilot_file::send(state, &worker, &message)
                 });
-                if let Err(why) = sent {
-                    super::report_problem(screen, app, &format!("could not reach worker {worker}: {why}"), style);
+                match sent {
+                    Ok(()) => {}
+                    // Its run ended (or has not begun) since the panel last looked.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
+                        let short = crate::render::text::short_worker_id(&worker);
+                        app.notice = Some((format!("{short} is not taking messages now, so that did not reach it; esc goes back to the chat"), std::time::Instant::now()));
+                    }
+                    Err(why) => super::report_problem(screen, app, &format!("could not reach worker {worker}: {why}"), style),
                 }
             }
             Action::Suspend(ack) => {

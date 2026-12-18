@@ -138,8 +138,16 @@ impl Pilot for FilePilot {
         }
     }
 
+    fn open(&self, id: &str) {
+        if let Some(p) = file(&self.dir, id, "open") {
+            let _ = fs::create_dir_all(&self.dir);
+            let _ = fs::write(p, b"");
+        }
+    }
+
     fn finish(&self, id: &str) {
-        for ext in ["in", "ask", "watch"] {
+        // Closed first, so a message sent from now on is refused rather than left behind.
+        for ext in ["open", "in", "ask", "watch"] {
             if let Some(p) = file(&self.dir, id, ext) {
                 let _ = fs::remove_file(p);
             }
@@ -156,13 +164,23 @@ fn fresh(path: &Path) -> bool {
 /// jev-code's side: send worker `id` (under `state_dir`) a message.
 ///
 /// # Errors
-/// When the inbox cannot be written.
+/// When the inbox cannot be written, and [`std::io::ErrorKind::NotConnected`] when the worker's
+/// run is not taking messages (not begun, or over): then nothing is left behind.
 pub fn send(state_dir: &Path, id: &str, message: &PilotMessage) -> std::io::Result<()> {
     let dir = pilot_dir(state_dir);
-    let path = file(&dir, id, "in").ok_or_else(|| std::io::Error::other("not a worker id"))?;
-    fs::create_dir_all(&dir)?;
-    let mut f = fs::OpenOptions::new().create(true).append(true).open(path)?;
-    f.write_all(format!("{}\n", encode_message(message)).as_bytes())
+    let (Some(path), Some(open)) = (file(&dir, id, "in"), file(&dir, id, "open")) else { return Err(std::io::Error::other("not a worker id")) };
+    let closed = || std::io::Error::new(std::io::ErrorKind::NotConnected, "its run is not taking messages");
+    if !open.exists() {
+        return Err(closed());
+    }
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(&path)?;
+    f.write_all(format!("{}\n", encode_message(message)).as_bytes())?;
+    // The run may have ended while this was written: take the message back rather than leave it.
+    if !open.exists() {
+        let _ = fs::remove_file(&path);
+        return Err(closed());
+    }
+    Ok(())
 }
 
 /// jev-code's side: the question worker `id` has for the person, if any.
@@ -208,6 +226,7 @@ mod tests {
     fn messages_are_read_once_in_order_and_a_torn_line_waits() {
         let st = state("inbox");
         let pilot = FilePilot::new(&st);
+        pilot.open("w1-1");
         assert!(pilot.take("w1-1").is_empty(), "no inbox yet");
         send(&st, "w1-1", &PilotMessage::Say("use the old parser".into())).unwrap();
         send(&st, "w1-1", &PilotMessage::Stop).unwrap();
@@ -221,6 +240,18 @@ mod tests {
         pilot.finish("w1-1");
         assert!(!pilot_dir(&st).join("w1-1.in").exists());
         assert!(send(&st, "../x", &PilotMessage::Stop).is_err());
+        let late = send(&st, "w1-1", &PilotMessage::Say("too late".into())).unwrap_err();
+        assert_eq!(late.kind(), std::io::ErrorKind::NotConnected, "a finished run takes nothing");
+        assert!(!pilot_dir(&st).join("w1-1.in").exists(), "and nothing is left behind");
+        let _ = fs::remove_dir_all(&st);
+    }
+
+    #[test]
+    fn a_run_not_begun_takes_nothing_and_leaves_nothing() {
+        let st = state("unopened");
+        let err = send(&st, "w1-7", &PilotMessage::Stop).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotConnected);
+        assert!(!pilot_dir(&st).join("w1-7.in").exists());
         let _ = fs::remove_dir_all(&st);
     }
 
@@ -243,6 +274,7 @@ mod tests {
     fn an_overlong_line_is_skipped_and_what_follows_still_arrives() {
         let st = state("long");
         let pilot = FilePilot::new(&st);
+        pilot.open("w1-3");
         send(&st, "w1-3", &PilotMessage::Say("first".into())).unwrap();
         assert_eq!(pilot.take("w1-3").len(), 1);
         let path = pilot_dir(&st).join("w1-3.in");
@@ -263,6 +295,7 @@ mod tests {
     fn a_big_inbox_is_read_a_piece_at_a_time_and_nothing_is_lost() {
         let st = state("big");
         let pilot = FilePilot::new(&st);
+        pilot.open("w1-4");
         let say = "a".repeat(1000);
         for _ in 0..600 {
             send(&st, "w1-4", &PilotMessage::Say(say.clone())).unwrap();
@@ -282,6 +315,7 @@ mod tests {
     fn an_inbox_written_again_from_empty_is_read_from_its_start() {
         let st = state("again");
         let pilot = FilePilot::new(&st);
+        pilot.open("w1-5");
         send(&st, "w1-5", &PilotMessage::Say("a long first message, read".into())).unwrap();
         assert_eq!(pilot.take("w1-5").len(), 1);
         fs::remove_file(pilot_dir(&st).join("w1-5.in")).unwrap();

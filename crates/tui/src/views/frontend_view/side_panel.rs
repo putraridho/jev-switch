@@ -270,7 +270,10 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
         match state {
             WorkerState::Running => {
                 rows.push(line(mark, &name, wk.role(), &clock(wk.age_ms), &|s| lk.ink(s)));
-                if doing {
+                if wk.asks {
+                    // Shown even when rows are short: the run waits on the person.
+                    rows.push(format!("  {}", lk.alert("└ asks you · ctrl t to answer")));
+                } else if doing {
                     if let Some(t) = team::took_over_line(wk) {
                         rows.push(under(&t));
                     } else if let Some(what) = wk.activity.as_deref() {
@@ -380,6 +383,7 @@ pub(super) fn team_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<St
         let mark = team::mark(state, lk);
         let mark = super::arrive::blink_mark(&mark, 0, state != WorkerState::Done || super::arrive::review_mark_shown(app, &wk.id, now));
         let part = match state {
+            WorkerState::Running if wk.asks => format!("{mark} {} {}", lk.secondary(&id), lk.alert("asks you")),
             WorkerState::Running => format!("{mark} {}", lk.secondary(&format!("{id} {}", clock(wk.age_ms)))),
             WorkerState::Starting => format!("{mark} {}", lk.faint(&id)),
             WorkerState::Done => format!("{mark} {}", lk.decide(&id)),

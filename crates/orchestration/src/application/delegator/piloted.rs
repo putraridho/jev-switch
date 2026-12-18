@@ -20,6 +20,9 @@ use crate::domain::worker_step::WorkerStep;
 pub(super) const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// A question stands this long after the person stops watching; then the rule answers.
 pub(super) const UNWATCHED_GRACE: Duration = Duration::from_secs(30);
+/// A worker that cannot take a message mid-turn restarts once the person has been quiet this
+/// long, so several messages in a row cost one restart, not one each.
+pub(super) const QUIET: Duration = Duration::from_secs(2);
 
 /// The questions waiting for the person, by number: the run loop hands an answer to the one it
 /// is for, which wakes at once. An answer to a question no longer waiting is dropped.

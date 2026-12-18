@@ -86,7 +86,9 @@ pub trait Pilot: Send + Sync {
     fn ask(&self, id: &str, question: &crate::domain::worker_pilot::PilotQuestion);
     /// The question to worker `id`'s watcher was answered or withdrawn.
     fn clear_question(&self, id: &str);
-    /// Worker `id`'s run is over: what was sent it and any question go.
+    /// Worker `id`'s run has begun: from now on it takes what the person sends.
+    fn open(&self, _id: &str) {}
+    /// Worker `id`'s run is over: what was sent it and any question go, and it takes no more.
     fn finish(&self, id: &str);
 }
 
