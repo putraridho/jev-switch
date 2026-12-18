@@ -19,7 +19,7 @@ impl Runtime {
         let avail = availability::probe_all(|p| host.probe(p)).await;
         let cooldown_path = cooldown_path(&*host);
         let cooldowns = cooldown_path.as_deref().map(|path| host.load_cooldowns(path)).unwrap_or_default();
-        let allow = allowances_for(host.env("JEV_ALLOW_CREDITS").as_deref(), &avail);
+        let allow = allowances_for(&avail);
         let mut runtime = Self::build(avail, cooldowns, allow, jev_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
         runtime.seed_usage();
         runtime.read_credit().await;
@@ -57,7 +57,7 @@ impl Runtime {
         };
         let cooldown_path = cooldown_path(&*host);
         let cooldowns = cooldown_path.as_deref().map(|path| host.load_cooldowns(path)).unwrap_or_default();
-        let allow = allowances_for(host.env("JEV_ALLOW_CREDITS").as_deref(), &cached);
+        let allow = allowances_for(&cached);
         let mut runtime = Self::build(cached.clone(), cooldowns, allow, jev_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
         runtime.seed_usage();
         runtime.read_credit().await;
@@ -107,7 +107,7 @@ impl Runtime {
         self.windows.absorb(self.host.reported_windows());
         self.probed_ms = self.host.now_ms();
         self.rekey();
-        self.allow = allowances_for(self.host.env("JEV_ALLOW_CREDITS").as_deref(), &self.avail);
+        self.allow = allowances_for(&self.avail);
         let avail = &self.avail;
         self.blocked.retain(|p, reason| {
             *reason != BlockReason::Auth || !avail.iter().any(|a| a.provider == *p && a.state == State::Ready)

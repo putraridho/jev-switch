@@ -5,7 +5,7 @@
 //!
 //! Everything that decides is pure, so each rule is a unit test and the engine only
 //! sequences them. Orchestration is ON by default in a session and what `/orchestrate
-//! on|off` sets is kept for the next one (a one-shot `-p` stays off unless `JEV_ORCHESTRATE=on`):
+//! on|off` sets is kept for the next one (a one-shot `-p` stays off):
 //! a planner plus workers costs more than one model on a small task, so it only triggers when
 //! Jev says the request splits into pieces.
 //!
@@ -206,7 +206,7 @@ fn names(providers: &[ProviderId]) -> String {
     providers.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-/// What `JEV_ORCHESTRATE` says: `on` (also `1`, `true`, `yes`), `off` (also `0`, `false`, `no`),
+/// What an on/off setting says: `on` (also `1`, `true`, `yes`), `off` (also `0`, `false`, `no`),
 /// or nothing when it is unset or says something else.
 pub fn env_choice(env: Option<&str>) -> Option<bool> {
     match env?.trim().to_ascii_lowercase().as_str() {
@@ -217,14 +217,9 @@ pub fn env_choice(env: Option<&str>) -> Option<bool> {
 }
 
 /// Whether orchestration starts on. A session: what the last one left (`/orchestrate`), else
-/// `JEV_ORCHESTRATE`, else on. A one-shot (`-p`) has no one to ask and costs what it costs
-/// in a script, so there only an explicit `JEV_ORCHESTRATE=on` turns it on.
-pub fn start(saved: Option<bool>, env: Option<&str>, session: bool) -> bool {
-    if session {
-        saved.or(env_choice(env)).unwrap_or(true)
-    } else {
-        env_choice(env) == Some(true)
-    }
+/// on. A one-shot (`-p`) has no one to ask and costs what it costs in a script, so it stays off.
+pub fn start(saved: Option<bool>, session: bool) -> bool {
+    session && saved.unwrap_or(true)
 }
 
 /// Where the delegate tool lives and where its per-run config goes.
@@ -385,14 +380,11 @@ mod tests {
         for off in ["off", "0", "False", "no"] {
             assert_eq!(env_choice(Some(off)), Some(false), "{off}");
         }
-        assert!(start(None, None, true));
-        assert!(start(None, Some("maybe"), true));
-        assert!(!start(None, Some("off"), true));
-        assert!(!start(Some(false), Some("on"), true), "what the person set last wins over the env");
-        assert!(start(Some(true), Some("off"), true));
-        assert!(!start(Some(true), None, false));
-        assert!(!start(None, Some("off"), false));
-        assert!(start(None, Some("on"), false));
+        assert!(start(None, true));
+        assert!(!start(Some(false), true), "what the person set last wins");
+        assert!(start(Some(true), true));
+        assert!(!start(Some(true), false), "a one-shot run never orchestrates");
+        assert!(!start(None, false));
     }
 
     const MCP: [ProviderId; 3] = [Claude, DeepSeek, Codex];

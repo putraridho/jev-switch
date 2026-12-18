@@ -5,6 +5,15 @@ use jev_router::backend::infrastructure::gemini::gemini_cli::auth::AUTH_ENV_VARS
 use jev_router::backend::infrastructure::grok::grok_cli::API_KEY_ENV;
 
 const EXAMPLE: &str = include_str!("../.jev-router.env.example");
+const REFERENCE: &str = include_str!("../docs/configuration.md");
+
+/// The longest the example may grow: it holds what most people set, the rest is in the reference.
+const EXAMPLE_MAX_LINES: usize = 50;
+
+fn is_key(text: &str) -> bool {
+    text.len() > 1 && text.starts_with(|c: char| c.is_ascii_uppercase())
+        && text.chars().all(|character| character.is_ascii_uppercase() || character == '_' || character.is_ascii_digit())
+}
 
 fn example_keys() -> BTreeSet<&'static str> {
     EXAMPLE.lines().filter_map(|line| {
@@ -12,8 +21,13 @@ fn example_keys() -> BTreeSet<&'static str> {
         let line = line.strip_prefix("export ").unwrap_or(line);
         let (key, _) = line.split_once('=')?;
         let key = key.trim();
-        (!key.is_empty() && key.chars().all(|character| character.is_ascii_uppercase() || character == '_' || character.is_ascii_digit())).then_some(key)
+        is_key(key).then_some(key)
     }).collect()
+}
+
+/// Every setting name the reference shows in code spans, `KEY` or `KEY=value`.
+fn reference_keys() -> BTreeSet<&'static str> {
+    REFERENCE.split('`').skip(1).step_by(2).map(|span| span.split('=').next().unwrap_or(span).trim()).filter(|key| is_key(key)).collect()
 }
 
 fn public_file_keys(directory: &Path, keys: &mut BTreeSet<String>) {
@@ -45,18 +59,18 @@ fn public_file_keys(directory: &Path, keys: &mut BTreeSet<String>) {
 }
 
 #[test]
-fn example_covers_public_file_backed_configuration_readers() {
+fn reference_covers_public_file_backed_configuration_readers() {
     let mut required = BTreeSet::new();
     public_file_keys(&Path::new(env!("CARGO_MANIFEST_DIR")).join("crates"), &mut required);
     assert!(!required.is_empty(), "configuration reader scan found no keys");
-    let documented = example_keys();
+    let documented = reference_keys();
     let missing: Vec<_> = required.iter().filter(|key| !documented.contains(key.as_str())).collect();
-    assert!(missing.is_empty(), "file-backed settings missing from .jev-router.env.example: {missing:?}");
+    assert!(missing.is_empty(), "file-backed settings missing from docs/configuration.md: {missing:?}");
 }
 
 #[test]
-fn example_covers_provider_credentials_and_jev_aliases() {
-    let documented = example_keys();
+fn reference_covers_provider_credentials_and_jev_aliases() {
+    let documented = reference_keys();
     for key in AUTH_ENV_VARS.into_iter().chain([API_KEY_ENV, "DEEPSEEK_API_KEY"]) {
         assert!(documented.contains(key), "missing {key}");
     }
@@ -68,6 +82,28 @@ fn example_covers_provider_credentials_and_jev_aliases() {
     for key in names {
         assert!(documented.contains(key), "missing Jev credential alias {key}");
     }
+}
+
+#[test]
+fn the_example_stays_short_and_names_the_reference_for_everything_else() {
+    let lines = EXAMPLE.lines().count();
+    assert!(lines <= EXAMPLE_MAX_LINES, "the example has {lines} lines; put the rest in docs/configuration.md");
+    assert!(EXAMPLE.contains("docs/configuration.md"), "the example must say where the other settings are");
+}
+
+#[test]
+fn the_example_offers_the_provider_keys_doctor_asks_for() {
+    let offered = example_keys();
+    for key in ["JEV_API_KEY", "DEEPSEEK_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY"] {
+        assert!(offered.contains(key), "missing {key}");
+    }
+}
+
+#[test]
+fn every_setting_in_the_example_is_explained_in_the_reference() {
+    let documented = reference_keys();
+    let unexplained: Vec<_> = example_keys().into_iter().filter(|key| !documented.contains(key)).collect();
+    assert!(unexplained.is_empty(), "in the example but not in docs/configuration.md: {unexplained:?}");
 }
 
 #[test]

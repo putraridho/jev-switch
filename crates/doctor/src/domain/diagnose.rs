@@ -31,7 +31,7 @@ use jev_service_checks::{jev_key_check, jev_reachable_check};
 use machine_checks::{env_perms_check, git_check, state_dir_check};
 use provider_checks::{no_provider_check, provider_check};
 use readiness_checks::{handshake_check, readiness_checks};
-use state_checks::{blocked_check, cooldown_check, credits_check};
+use state_checks::{blocked_check, cooldown_check, credits_check, retired_check};
 
 
 /// Most severe is greatest, so sorting descending puts Problems first.
@@ -89,6 +89,8 @@ pub struct Inputs {
     /// Providers skipped for this session, with why.
     pub blocked: Vec<(ProviderId, String)>,
     pub allow_credits: bool,
+    /// Retired settings still set in the environment or the key file, with what replaces each.
+    pub retired: Vec<(&'static str, &'static str)>,
     /// How each provider's CLI is funded; one not inspected is left out of the report.
     pub fundings: Fundings,
     /// Each ready provider's readiness ladder: rung reached, evidence, next retry, the fix.
@@ -115,6 +117,7 @@ pub fn diagnose(inputs: &Inputs) -> Report {
     checks.extend(state_dir_check(inputs.state_dir_writable));
     checks.extend(env_perms_check(inputs.env_file.as_ref()));
     checks.extend(credits_check(inputs));
+    checks.extend(retired_check(&inputs.retired, &env_path));
     checks.extend(cooldown_check(&inputs.cooldown_lines));
     checks.extend(blocked_check(&inputs.blocked));
     checks.extend(readiness_checks(&inputs.readiness));
