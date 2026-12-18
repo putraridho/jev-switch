@@ -218,7 +218,6 @@ async fn a_late_or_repeated_answer_is_dropped_and_a_dropped_call_waits_no_more()
     let (decision, ()) = tokio::join!(decided, answer);
     assert!(matches!(decision, Decision::Deny { .. }));
 
-    // The CLI gives up on the call (the turn ended): its question stops waiting.
     {
         let decided = a.decide(&req);
         tokio::pin!(decided);
@@ -347,7 +346,6 @@ async fn a_worker_steered_through_the_real_files_takes_the_message_and_leaves_no
     r.scripts.lock().unwrap().insert(Claude, script);
     let run = r.d.delegate(brief("fix the importer"));
     let person = async {
-        // The worker's id is in its worktree's name; send once it has started.
         let dir = loop {
             if let Some(s) = r.started.lock().unwrap().first() {
                 break s.2.clone();

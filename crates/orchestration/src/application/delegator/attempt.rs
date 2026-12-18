@@ -98,7 +98,6 @@ impl Delegator {
             pilot.open(id);
         }
         let mut cut = false;
-        // Messages handed to a steerable run that it has not taken yet, oldest first.
         let unsteered: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
         let ran = loop {
             let req = self.policy.request(dir, spec.id, prompt.clone(), read_only);
@@ -131,7 +130,6 @@ impl Delegator {
                 None => Leg::Ended(turn.await),
                 Some(pilot) => {
                     tokio::pin!(turn);
-                    // Messages the run cannot take mid-turn, held until the person is quiet.
                     let mut held: Vec<String> = Vec::new();
                     let mut last_said = Instant::now();
                     let look = || {
@@ -141,13 +139,11 @@ impl Delegator {
                     loop {
                         tokio::select! {
                             result = &mut turn => {
-                                // A last look: what came in since, and what the run never took.
                                 let asked = self.steer(look().await, &repo, spec, &answers, &step, &mut held);
                                 let mut left: Vec<String> = lock(&unsteered).drain(..).collect();
                                 left.append(&mut held);
                                 break match asked {
                                     Some(Leg::Restart(_)) => Leg::Restart((!left.is_empty()).then(|| left.join("\n\n"))),
-                                    // A stop that came as it finished: it is done anyway.
                                     Some(_) => Leg::Ended(result),
                                     None if left.is_empty() => Leg::Ended(result),
                                     None if result.is_ok() => Leg::Continue(left.join("\n\n")),
@@ -166,7 +162,6 @@ impl Delegator {
                                 match asked {
                                     Some(Leg::Stop) => break Leg::Stop,
                                     Some(_) => {
-                                        // A restart: the run is cut, so what it never took goes with it.
                                         let mut left: Vec<String> = lock(&unsteered).drain(..).collect();
                                         left.append(&mut held);
                                         break Leg::Restart((!left.is_empty()).then(|| left.join("\n\n")));
@@ -186,7 +181,6 @@ impl Delegator {
                 }
             };
             if let (Leg::Restart(_) | Leg::Continue(_), Some(pilot)) = (&leg, &self.pilot) {
-                // A question the cut run asked can no longer be answered: take its card down.
                 pilot.clear_question(id);
             }
             match leg {
@@ -242,8 +236,6 @@ impl Delegator {
         for message in sent {
             match message {
                 PilotMessage::Answer { question, allow } => {
-                    // An answer to a question that no longer waits (answered twice, or the
-                    // call was already dropped) is simply too late.
                     answers.give(question, allow);
                 }
                 PilotMessage::Say(text) => {

@@ -99,7 +99,6 @@ pub(super) fn carry_out(
                 });
                 match sent {
                     Ok(()) => {}
-                    // Its run ended (or has not begun) since the panel last looked.
                     Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
                         let short = crate::render::text::short_worker_id(&worker);
                         app.notice = Some((format!("{short} is not taking messages now, so that did not reach it; esc goes back to the chat"), std::time::Instant::now()));

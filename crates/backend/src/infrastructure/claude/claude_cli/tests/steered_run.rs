@@ -103,7 +103,6 @@ async fn the_prompt_goes_in_as_a_stream_json_user_line() {
 
 #[tokio::test]
 async fn a_message_that_comes_after_the_result_is_not_reported() {
-    // The CLI ends without reading a second line: the message was never taken.
     let body = format!("read -r prompt\necho '{INIT}'\necho '{WORKING}'\nsleep 0.3\necho '{RESULT}'\ncat >/dev/null");
     let bin = stand_in("late", &body);
     let (result, taken, _) = run(&worker(&bin), Some("too late")).await;

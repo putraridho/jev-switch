@@ -127,7 +127,6 @@ impl App {
             _ => {
                 let view = self.worker_view.as_mut()?;
                 if let (Some(q), KeyCode::Char(c @ ('y' | 'n' | 'Y' | 'N'))) = (&view.question, k.code) {
-                    // Caps lock or shift still answers.
                     if self.editor.is_empty() && (k.modifiers - KeyModifiers::SHIFT).is_empty() {
                         let number = q.number;
                         let message = PilotMessage::Answer { question: number, allow: c.eq_ignore_ascii_case(&'y') };
@@ -193,7 +192,6 @@ impl App {
                 messages.push(PilotMessage::Restart);
             }
             _ => match crate::command::parse(text) {
-                // Plain words, and a path like /src/main.rs, are for the worker.
                 crate::command::Command::Prompt(_) => messages.push(PilotMessage::Say(text.to_string())),
                 crate::command::Command::Unknown { typed, .. } => {
                     self.editor.set(text);
@@ -214,7 +212,6 @@ impl App {
             return Some(Vec::new());
         }
         if messages.last() == Some(&PilotMessage::Stop) {
-            // Its work is thrown away, so a stray /stop asks once more first.
             let view = self.worker_view.as_mut()?;
             if view.stop_asked.take().is_none_or(|at| at.elapsed() > STOP_AGAIN_WITHIN) {
                 view.stop_asked = Some(Instant::now());

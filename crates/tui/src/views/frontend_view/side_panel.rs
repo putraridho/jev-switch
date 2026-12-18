@@ -271,7 +271,6 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
             WorkerState::Running => {
                 rows.push(line(mark, &name, wk.role(), &clock(wk.age_ms), &|s| lk.ink(s)));
                 if wk.asks {
-                    // Shown even when rows are short: the run waits on the person.
                     rows.push(format!("  {}", lk.alert("└ asks you · ctrl t to answer")));
                 } else if doing {
                     if let Some(t) = team::took_over_line(wk) {

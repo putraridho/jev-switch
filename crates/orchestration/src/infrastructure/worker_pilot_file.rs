@@ -99,7 +99,6 @@ impl Pilot for FilePilot {
         let Ok(mut f) = fs::File::open(&path) else { return Vec::new() };
         let mut read = self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let len = f.metadata().map_or(0, |m| m.len());
-        // A shorter inbox than what was read is a new one (removed and written again).
         let from = read.get(id).copied().filter(|&at| at <= len).unwrap_or(0);
         if from == len || f.seek(SeekFrom::Start(from)).is_err() {
             return Vec::new();
@@ -108,7 +107,6 @@ impl Pilot for FilePilot {
         if (&mut f).take(READ_AT_MOST).read_to_end(&mut bytes).is_err() {
             return Vec::new();
         }
-        // Only whole lines: one jev-code is still writing waits for the next look.
         let Some(end) = bytes.iter().rposition(|&b| b == b'\n') else {
             if bytes.len() as u64 >= READ_AT_MOST {
                 read.insert(id.to_string(), from + bytes.len() as u64);
@@ -146,7 +144,6 @@ impl Pilot for FilePilot {
     }
 
     fn finish(&self, id: &str) {
-        // Closed first, so a message sent from now on is refused rather than left behind.
         for ext in ["open", "in", "ask", "watch"] {
             if let Some(p) = file(&self.dir, id, ext) {
                 let _ = fs::remove_file(p);
@@ -175,7 +172,6 @@ pub fn send(state_dir: &Path, id: &str, message: &PilotMessage) -> std::io::Resu
     }
     let mut f = fs::OpenOptions::new().create(true).append(true).open(&path)?;
     f.write_all(format!("{}\n", encode_message(message)).as_bytes())?;
-    // The run may have ended while this was written: take the message back rather than leave it.
     if !open.exists() {
         let _ = fs::remove_file(&path);
         return Err(closed());
