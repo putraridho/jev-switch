@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use jev_shared::domain::acceptance::Quality;
 use jev_shared::domain::audit::{preview, reason, Entry, Event, Outcome, Surface};
+use jev_shared::domain::trial::TrialFacts;
 use jev_shared::infrastructure::audit_wire::EntryWire;
 use jev_shared::Measurement;
 use jev_session::domain::session_log::TurnRecord;
@@ -27,12 +28,13 @@ fn outcome_of(s: TurnStatus) -> Outcome {
 
 /// The log entry for a finished turn, with nothing recorded about its quality.
 pub fn turn_entry(ts_ms: u64, project: &str, t: &TurnRecord) -> Entry {
-    turn_entry_with(ts_ms, project, Surface::Tui, t, Quality::default(), "")
+    turn_entry_with(ts_ms, project, Surface::Tui, t, Quality::default(), "", TrialFacts::default())
 }
 
 /// The log entry for a finished turn, how its work fared, and `message`: what the user was
-/// told, kept as the entry's `why` when the turn failed or found no route.
-pub fn turn_entry_with(ts_ms: u64, project: &str, surface: Surface, t: &TurnRecord, quality: Quality, message: &str) -> Entry {
+/// told, kept as the entry's `why` when the turn failed or found no route, and the trial's
+/// facts about it.
+pub fn turn_entry_with(ts_ms: u64, project: &str, surface: Surface, t: &TurnRecord, quality: Quality, message: &str, trial: TrialFacts) -> Entry {
     let failed = matches!(t.status, TurnStatus::Failed | TurnStatus::NoRoute);
     let why = (failed && !message.trim().is_empty()).then(|| reason(message));
     let usage = t.usage.unwrap_or_default();
@@ -55,6 +57,7 @@ pub fn turn_entry_with(ts_ms: u64, project: &str, surface: Surface, t: &TurnReco
             quality,
             why,
             surface,
+            trial,
         },
     }
 }
@@ -66,9 +69,17 @@ pub fn path_in(state_dir: &Path) -> PathBuf {
 
 /// Append a finished turn to the audit log in `state_dir`: the entry a front end that keeps no
 /// session log of its own (the editor agent) writes. `prompt` is as the person typed it.
+/// Records no trial facts; [`record_report_in_trial`] does.
 pub fn record_report(state_dir: &Path, ts_ms: u64, project: &str, surface: Surface, prompt: &str, report: &TurnReport, elapsed_ms: u64) {
+    record_report_in_trial(state_dir, ts_ms, project, surface, prompt, report, elapsed_ms, TrialFacts::default());
+}
+
+/// [`record_report`] with the trial's facts about the turn (the engine's
+/// `last_trial_facts` after it ran).
+#[allow(clippy::too_many_arguments)]
+pub fn record_report_in_trial(state_dir: &Path, ts_ms: u64, project: &str, surface: Surface, prompt: &str, report: &TurnReport, elapsed_ms: u64, trial: TrialFacts) {
     let record = report.log_record(prompt, elapsed_ms, ts_ms);
-    append(&path_in(state_dir), &turn_entry_with(ts_ms, project, surface, &record, report.quality.clone(), &report.message));
+    append(&path_in(state_dir), &turn_entry_with(ts_ms, project, surface, &record, report.quality.clone(), &report.message, trial));
 }
 
 /// Append `entry`; never fails the caller (an audit line is not worth a lost turn).
@@ -142,16 +153,16 @@ mod tests {
     #[test]
     fn a_turn_that_did_not_answer_keeps_why_redacted_and_an_answered_one_does_not() {
         let message = "[error] Nothing usable for explain.\nReady providers: none. XAI_API_KEY=hunter2hunter2";
-        let e = turn_entry_with(1, "/p", Surface::Tui, &record("x", "", TurnStatus::NoRoute), Quality::default(), message);
+        let e = turn_entry_with(1, "/p", Surface::Tui, &record("x", "", TurnStatus::NoRoute), Quality::default(), message, TrialFacts::default());
         let value = serde_json::to_value(EntryWire::from(&e)).unwrap();
         let why = value["why"].as_str().unwrap();
         assert!(why.starts_with("[error] Nothing usable for explain. Ready providers: none."), "{why}");
         assert!(!why.contains("hunter2"), "{why}");
         assert_eq!(Entry::from(serde_json::from_value::<EntryWire>(value).unwrap()), e);
 
-        let answered = turn_entry_with(1, "/p", Surface::Tui, &record("x", "m", TurnStatus::Answered), Quality::default(), message);
+        let answered = turn_entry_with(1, "/p", Surface::Tui, &record("x", "m", TurnStatus::Answered), Quality::default(), message, TrialFacts::default());
         assert!(serde_json::to_value(EntryWire::from(&answered)).unwrap().get("why").is_none());
-        let long = turn_entry_with(1, "/p", Surface::Tui, &record("x", "m", TurnStatus::Failed), Quality::default(), &"e".repeat(500));
+        let long = turn_entry_with(1, "/p", Surface::Tui, &record("x", "m", TurnStatus::Failed), Quality::default(), &"e".repeat(500), TrialFacts::default());
         let Event::Turn { why: Some(why), .. } = long.event else { panic!() };
         assert_eq!(why.chars().count(), jev_shared::domain::audit::REASON_CHARS + 1);
     }

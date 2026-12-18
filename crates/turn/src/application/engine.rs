@@ -51,7 +51,9 @@ mod quality;
 mod quality_retry;
 mod session_commands;
 mod session_naming;
+mod trial;
 pub use session_naming::Naming;
+pub use trial::{fresh_draw, Coin};
 #[cfg(test)]
 mod tests;
 
@@ -181,6 +183,14 @@ pub struct Engine {
     allowed_tools: Vec<String>,
     /// Checking turns, judging their work and learning from it (see [`quality`]).
     quality: quality::QualityState,
+    /// The routing trial (`JEV_TRIAL`), if one is running (see [`trial`]).
+    trial: crate::domain::trial::TrialState,
+    /// Where the trial's draws come from.
+    trial_coin: trial::Coin,
+    /// The trial facts of the turn in progress, as it started.
+    turn_trial: jev_shared::domain::trial::TrialFacts,
+    /// The front end running this engine, for the turn log.
+    surface: jev_shared::domain::audit::Surface,
 }
 
 pub struct SummaryContext<'a> {

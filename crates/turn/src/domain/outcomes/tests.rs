@@ -98,6 +98,7 @@ fn it_reads_the_audit_entries() {
             quality,
             why: None,
             surface: Default::default(),
+            trial: Default::default(),
         },
     };
     let entries = [turn(Outcome::Answered, q("feature", Acceptance::Accepted, 5)), turn(Outcome::Failed, q("feature", Acceptance::Unverified, 5)), Entry { ts_ms: 0, project: "/p".into(), event: Event::Profile { name: "x".into() } }];
@@ -110,7 +111,7 @@ fn an_old_line_with_only_a_verdict_still_counts() {
     let line = |verdict| Entry {
         ts_ms: 0,
         project: "/p".into(),
-        event: Event::Turn { model: M.into(), outcome: Outcome::Answered, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: String::new(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict, quality: Quality::default(), why: None, surface: Default::default() },
+        event: Event::Turn { model: M.into(), outcome: Outcome::Answered, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: String::new(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict, quality: Quality::default(), why: None, surface: Default::default(), trial: Default::default() },
     };
     let t = Outcomes::from_entries(&[line(Some(Verdict::Passed)), line(Some(Verdict::Failed)), line(None)]).by_model()[M].clone();
     assert_eq!((t.accepted, t.rejected, t.unverified), (1, 1, 1));
@@ -128,7 +129,7 @@ fn synthetic_entries(n: usize) -> Vec<Entry> {
             let event = if i % 11 == 0 {
                 Event::Profile { name: "x".into() }
             } else {
-                Event::Turn { model: models[(i * 7) % models.len()].into(), outcome: if i % 13 == 0 { Outcome::Failed } else { Outcome::Answered }, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: String::new(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: verdicts[(i / 3) % 3], quality, why: None, surface: Default::default() }
+                Event::Turn { model: models[(i * 7) % models.len()].into(), outcome: if i % 13 == 0 { Outcome::Failed } else { Outcome::Answered }, measurement: jev_shared::Measurement::Reported, elapsed_ms: 1, in_tokens: 1, out_tokens: 1, prompt: String::new(), cached_tokens: 0, context_tokens: 0, tool_calls: 0, verdict: verdicts[(i / 3) % 3], quality, why: None, surface: Default::default(), trial: Default::default() }
             };
             Entry { ts_ms: i as u64, project: projects[(i * 5) % projects.len()].into(), event }
         })

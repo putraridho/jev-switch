@@ -75,8 +75,37 @@ fn append_attempt(path: &str, a: &AttemptRow<'_>) {
         if !a.notes.is_empty() {
             o.insert("failover_notes".into(), json!(a.notes));
         }
+        insert_trial(o, a.surface, &a.trial);
     }
     log::append(path, &row);
+}
+
+/// The front end and the trial's facts, beside the attempt's own fields: each only when it says
+/// something (the terminal agent, no trial and no override write nothing new).
+fn insert_trial(o: &mut serde_json::Map<String, Value>, surface: jev_shared::domain::audit::Surface, t: &jev_shared::domain::trial::TrialFacts) {
+    use jev_shared::domain::audit::Surface;
+    use jev_shared::domain::trial::{Arm, Judge, Override};
+    if surface == Surface::Acp {
+        o.insert("surface".into(), json!("acp"));
+    }
+    match t.arm {
+        Arm::Off => {}
+        Arm::Control => {
+            o.insert("arm".into(), json!("control"));
+        }
+        Arm::Treatment => {
+            o.insert("arm".into(), json!("treatment"));
+        }
+    }
+    if t.session != 0 {
+        o.insert("trial_session".into(), json!(t.session));
+    }
+    if let Some(judge) = t.judge {
+        o.insert("judge".into(), json!(match judge { Judge::Jev => "jev", Judge::Local => "local" }));
+    }
+    if let Some(how) = t.overridden {
+        o.insert("override".into(), json!(match how { Override::Command => "command", Override::Message => "message" }));
+    }
 }
 
 /// The JSON-lines turn log file as the [`TurnLog`].

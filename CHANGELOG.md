@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **A routing trial you can run on your own work.** Set `JEV_TRIAL` to your usual model and each session is put at random on that model or on auto, in the terminal and in the editor alike. Each turn records the side, the front end, who judged it, whether the provider changed and whether you overrode it. A folder's `.jev/trial-check` names the command that checks its turns; folders without one are counted as unmeasured. `jev-code trial export` writes the numbers only (no prompts, folders or model names) to a file you read first, and `jev-code trial report` compares the two sides. Nothing is sent anywhere. See [configuration](docs/configuration.md#routing-trial).
+
 ## 1.58.1
 
 A calmer full screen.

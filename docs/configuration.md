@@ -71,6 +71,36 @@ own command.
 | `JEV_BELL` | `on` | Rings the terminal bell after turns taking at least 15 seconds. `off` disables it. |
 | `CODE_IDLE_TIMEOUT_SECS` | `900` | Stops a turn when the tool prints nothing for this long. |
 
+## Routing trial
+
+A trial compares auto routing with the model you would pick yourself, on your own work. It is
+off unless you set it, and nothing is ever sent anywhere: you export the numbers and decide.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `JEV_TRIAL` | unset | Your usual model, written as `/model` takes it (`codex`, `sonnet`, `claude:<model>`). At the first turn of each session a coin flip puts the session on that model or on auto; you never choose, and the screen never says which. `/model` still works, and is recorded as you overriding the side. `off` or unset ends the trial. `auto` is not accepted, since it is one of the two sides. |
+
+Each turn in a trial is logged to `audit.jsonl`, from the terminal and from the editor bridge
+alike: which front end ran it, the side, whether Jev or the local rules judged it, whether the
+provider changed from the turn before, and whether you overrode the side (with `/model`, or by
+naming or ruling out a provider in the message).
+
+A folder is measured when it holds `.jev/trial-check`: its first line that is not blank or a
+`#` comment is the command that checks a turn's changes (for example `cargo test -q`). In a trial
+it runs after each turn that changed files, in place of `/verify`, even when verify is off. A
+folder without it is counted as unmeasured, so its pass rate is not mistaken for one.
+
+- `jev-code trial export [file]` writes the trial's turns to `file` (or prints them), one JSON
+  line each: days since the first trial turn, session and folder as plain numbers, front end,
+  side, judge, override, provider switch, provider name, outcome, check verdict, acceptance,
+  time, tokens and tool calls. No prompts, answers, folder names or model names. Read it before
+  you share it.
+- `jev-code trial report [exports...]` compares the two sides: sessions, turns, answered share,
+  overrides by turn and by session, provider switches, check pass rate in measured folders,
+  accepted share, median time and tokens per turn, split by front end, and auto's overrides in
+  the first three days against later ones. With no files it reads this machine's log; several
+  exports are counted together with their sessions kept apart.
+
 ## Tool permissions
 
 A session starts in `edit` mode: edits go ahead and commands ask, so use jev-code inside a git

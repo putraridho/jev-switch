@@ -12,6 +12,7 @@ use crate::domain::acceptance::Quality;
 use crate::domain::redact::redact;
 use crate::domain::utc::utc_stamp;
 use crate::domain::token_usage::Measurement;
+use crate::domain::trial::TrialFacts;
 
 /// How much of a prompt the log keeps, in characters.
 pub const PREVIEW_CHARS: usize = 120;
@@ -71,6 +72,8 @@ pub enum Event {
         why: Option<String>,
         /// The front end that ran the turn. Older lines: the terminal agent.
         surface: Surface,
+        /// The routing trial's facts about the turn (see [`crate::domain::trial`]). Older lines: empty.
+        trial: TrialFacts,
     },
     Export { path: String },
     Profile { name: String },

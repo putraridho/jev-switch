@@ -194,6 +194,10 @@ pub struct AttemptRow<'a> {
     pub orchestrated: bool,
     pub cancelled: bool,
     pub notes: &'a [String],
+    /// The front end that ran the turn.
+    pub surface: jev_shared::domain::audit::Surface,
+    /// The trial's facts as the turn started (its side, who judged it, whether the route was overridden).
+    pub trial: jev_shared::domain::trial::TrialFacts,
 }
 
 /// Where a turn's attempts are logged. Real: `turn_log::FileTurnLog`.
