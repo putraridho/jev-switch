@@ -25,6 +25,7 @@ use crate::repl::session::{Flow, Repl};
 use crate::render::Style;
 
 mod actions;
+mod agents;
 mod status;
 mod tty_io;
 mod turn;
@@ -32,6 +33,7 @@ mod turn;
 mod tests;
 
 use actions::carry_out;
+use agents::read_agent_view;
 use status::{provider_chips, refresh, route_label, team_done_text, worker_chips};
 use tty_io::{draw, fullscreen_wanted, keys_off, keys_on, term_env, width, KeyModes, FULLSCREEN};
 use turn::{start, Done, Stops};
@@ -102,6 +104,7 @@ fn read_workers(app: &mut App, state_dir: Option<&std::path::Path>, project: &st
             view.question = jev_orchestration::infrastructure::worker_pilot_file::question(state, &view.id).filter(|q| Some(q.number) != view.answered);
         }
     }
+    read_agent_view(app, state_dir);
 }
 
 fn key_after_updates(app: &mut App, rx: &mut mpsc::UnboundedReceiver<FrontMsg>, key: crossterm::event::KeyEvent, now: Instant) -> Vec<Action> {

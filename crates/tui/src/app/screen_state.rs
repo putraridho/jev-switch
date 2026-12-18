@@ -29,6 +29,7 @@ mod elicitation;
 pub use asking::Asking;
 pub use elicitation::Elicitation;
 mod front;
+mod agent_view;
 mod keys;
 mod mouse;
 mod completion;
@@ -381,6 +382,16 @@ pub struct App {
     last_press: Option<(Instant, (usize, usize))>,
     /// The worker being watched, if any.
     pub worker_view: Option<WorkerView>,
+    /// Agent View: the list of every agent and saved session, when open.
+    pub agent_view: Option<crate::views::agent_view::State>,
+    /// The saved sessions as Agent View rows; `None` until the loop has read them.
+    pub agent_saved: Option<Vec<crate::views::agent_view::Row>>,
+    /// The question each asking worker waits on, so `1` and `2` in Agent View can answer it.
+    pub agent_questions: HashMap<String, jev_orchestration::domain::worker_pilot::PilotQuestion>,
+    /// The question last answered from Agent View for each worker, so it is not offered twice.
+    pub agent_answered: HashMap<String, u64>,
+    /// The latest step of the selected row, read when `Space` asked for it: (row key, text).
+    pub agent_preview: Option<(String, String)>,
     /// The last finished turn, how it was routed and the context it filled, for the side panel.
     pub last_turn: Option<crate::render::SummaryFacts>,
     pub last_route: Option<crate::render::RouteFacts>,
@@ -535,6 +546,11 @@ impl App {
             dragging: false,
             last_press: None,
             worker_view: None,
+            agent_view: None,
+            agent_saved: None,
+            agent_questions: HashMap::new(),
+            agent_answered: HashMap::new(),
+            agent_preview: None,
             last_turn: None,
             last_route: None,
             context_tokens: None,

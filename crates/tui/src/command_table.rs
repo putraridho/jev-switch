@@ -38,7 +38,7 @@ pub struct Cmd {
     pub hint: &'static str,
 }
 
-pub const COMMANDS: [Cmd; 64] = [
+pub const COMMANDS: [Cmd; 65] = [
     Cmd { name: "/model", args: "[target]", group: Group::Model, about: "Pin a model or provider, or `auto` to let the router choose", short: "Pin a model or provider", example: "/model codex:gpt-6.1-sol", hint: "auto|codex|claude:..." },
     Cmd { name: "/provider", args: "auto|off", group: Group::Model, about: "Route by task (auto), or by tier only (off)", short: "Route by task or by tier only", example: "/provider off", hint: "auto|off" },
     Cmd { name: "/orchestrate", args: "[on|off]", group: Group::Model, about: "Let a planner split a big task across cheaper workers", short: "Orchestration: planner and workers", example: "/orchestrate on", hint: "on|off" },
@@ -87,6 +87,7 @@ pub const COMMANDS: [Cmd; 64] = [
     Cmd { name: "/cost", args: "", group: Group::Info, about: "Show tokens and time used this session, by model (also /usage)", short: "Tokens and time used, by model", example: "", hint: "" },
     Cmd { name: "/cache", args: "", group: Group::Info, about: "Show cache hit rate per provider, when it expires, and why a turn missed", short: "Cache hit rate per provider", example: "", hint: "" },
     Cmd { name: "/worker", args: "[id]", group: Group::Info, about: "Watch a worker live: every tool call, what it returned, what it wrote (Esc goes back)", short: "Watch a worker", example: "/worker w3-1", hint: "id" },
+    Cmd { name: "/agentview", args: "[filter]", group: Group::Info, about: "Every agent and saved session on one screen, grouped by what needs you (Alt+[ and Alt+] change the layout)", short: "All agents on one screen", example: "/agentview s:needs", hint: "filter" },
     Cmd { name: "/agents", args: "", group: Group::Info, about: "Show the workers a planner handed pieces to, and their state", short: "The workers and their state", example: "", hint: "" },
     Cmd { name: "/orchestration", args: "", group: Group::Info, about: "Show whether orchestration is on and draw the turn as a flow", short: "Orchestration state and flow", example: "", hint: "" },
     Cmd { name: "/budget", args: "[usd <n> | tokens <n> | daily <cap> | allowance <n> | off]", group: Group::Info, about: "Show spend by model, paid money and subscription quota; set a hard cap on paid models or a soft subscription allowance", short: "Spend, quota and caps", example: "/budget usd 5", hint: "[usd <n>|tokens <n>|daily <cap>|allowance <n>|off]" },
