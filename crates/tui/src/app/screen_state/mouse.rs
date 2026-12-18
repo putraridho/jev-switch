@@ -160,12 +160,13 @@ impl App {
         }
         let wanted = words.next();
         let id = match wanted {
-            Some(w) => self.workers.iter().find(|x| x.id == w || x.short_id() == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| Some(w.to_string())),
+            Some(w) => self.workers.iter().find(|x| x.id == w || x.short_id() == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| self.collected.iter().find(|x| *x == w).cloned()),
             None => self.workers.iter().rev().find(|x| x.running && x.asks).or_else(|| self.workers.iter().rev().find(|x| x.running)).or_else(|| self.workers.last()).map(|x| x.id.clone()),
         };
-        match id {
-            Some(id) => self.open_worker(&id),
-            None => self.notice = Some(("no worker to watch: none is open in this project".to_string(), Instant::now())),
+        match (id, wanted) {
+            (Some(id), _) => self.open_worker(&id),
+            (None, Some(w)) => self.notice = Some((format!("no worker {w} in this conversation: /agents lists its workers"), Instant::now())),
+            (None, None) => self.notice = Some(("no worker to watch: this conversation has none open".to_string(), Instant::now())),
         }
         Some(Vec::new())
     }
@@ -234,6 +235,10 @@ impl App {
     /// Watch worker `id` in the chat pane's place.
     pub fn open_worker(&mut self, id: &str) {
         self.selection = None;
+        self.away_seen.insert(id.to_string());
+        if let Some(w) = self.workers.iter_mut().find(|w| w.id == id) {
+            w.away = None;
+        }
         self.worker_view = Some(WorkerView { id: id.to_string(), steps: Vec::new(), scroll: 0, question: None, answered: None, stop_asked: None });
     }
 }

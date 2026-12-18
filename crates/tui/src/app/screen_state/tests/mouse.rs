@@ -231,3 +231,46 @@ fn ctrl_t_and_slash_worker_open_the_worker_that_waits_on_a_question_first() {
     a.on_key(key(KeyCode::Enter), Instant::now());
     assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-1"));
 }
+
+#[test]
+fn slash_worker_opens_only_this_conversations_workers() {
+    let mut a = app();
+    screen(&mut a);
+    a.collected = vec!["w5-2".into()];
+    typed(&mut a, "/worker w9-9");
+    a.on_key(key(KeyCode::Enter), Instant::now());
+    assert!(a.worker_view.is_none(), "another conversation's worker is not opened");
+    assert!(a.notice.as_ref().is_some_and(|(n, _)| n.contains("no worker w9-9 in this conversation") && n.contains("/agents")), "{:?}", a.notice);
+    typed(&mut a, "/worker w5-2");
+    a.on_key(key(KeyCode::Enter), Instant::now());
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w5-2"), "a collected worker of this conversation still opens");
+}
+
+#[test]
+fn opening_a_worker_clears_its_while_away_mark_for_good() {
+    let mut a = app();
+    screen(&mut a);
+    a.workers[0].away = Some(crate::app::screen_state::Away::KeptRunning);
+    let id = a.workers[0].id.clone();
+    a.open_worker(&id);
+    assert_eq!(a.workers[0].away, None);
+    let mut again = a.workers.clone();
+    again[0].away = Some(crate::app::screen_state::Away::KeptRunning);
+    a.set_workers(again, Instant::now());
+    assert_eq!(a.workers[0].away, None, "a later read does not bring it back");
+}
+
+#[test]
+fn a_conversation_started_here_was_never_away_and_a_resumed_one_was() {
+    let mut a = app();
+    a.opened_ms = 1_000;
+    a.take_up("2000-77", 5_000, None);
+    assert_eq!(a.taken_up.as_ref().map(|t| t.at_ms), Some(2_000), "started in this terminal: taken up when it started");
+    a.take_up("2000-77", 9_000, None);
+    assert_eq!(a.taken_up.as_ref().map(|t| t.at_ms), Some(2_000), "the same conversation is taken up once");
+    a.take_up("500-12", 9_000, Some(600));
+    let t = a.taken_up.clone().unwrap();
+    assert_eq!((t.key.as_str(), t.at_ms, t.left_ms), ("500-12", 9_000, Some(600)), "an older one, resumed: taken up now");
+    a.take_up("not-a-time", 9_500, None);
+    assert_eq!(a.taken_up.as_ref().map(|t| t.at_ms), Some(9_500));
+}

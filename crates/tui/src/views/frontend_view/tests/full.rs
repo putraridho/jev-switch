@@ -594,3 +594,19 @@ fn a_worker_waiting_on_a_question_says_so_in_the_panel_and_the_strip() {
     let (narrow, _) = render_full(&a, 80, 36, Instant::now(), OFF);
     assert!(narrow.rows[1].contains("▶ w2 asks you"), "{:?}", narrow.rows[1]);
 }
+
+#[test]
+fn workers_that_went_on_while_the_conversation_was_away_say_so_in_the_panel_and_the_strip() {
+    use crate::app::screen_state::Away;
+    let mut a = team_app();
+    a.workers[0].away = Some(Away::KeptRunning);
+    a.workers[2].away = Some(Away::Finished);
+    let (f, _) = render_full(&a, 140, 34, Instant::now(), OFF);
+    let panel = panel_of(&f);
+    let at = panel.iter().position(|r| r.starts_with("▶ w1")).expect("w1 row");
+    assert_eq!(panel[at + 1], "  └ ran on while you were away", "{panel:#?}");
+    let done = panel.iter().position(|r| r.starts_with("◆ w0")).expect("w0 row");
+    assert_eq!(panel[done + 1], "  └ finished while you were away", "{panel:#?}");
+    let (narrow, _) = render_full(&a, 80, 36, Instant::now(), OFF);
+    assert!(narrow.rows[1].contains("▶ w1 0:42 away"), "{:?}", narrow.rows[1]);
+}

@@ -90,7 +90,9 @@ async fn finished(task: &mut Option<JoinHandle<Done>>) -> Option<Done> {
 /// person is watching it and what it asks them. Both the idle loop and the timer call this, so
 /// whichever reads the workers also reads the view.
 fn read_workers(app: &mut App, state_dir: Option<&std::path::Path>, project: &std::path::Path) {
-    app.set_workers(worker_chips(state_dir, project, app.conversation.as_deref(), app.team_since_ms()), Instant::now());
+    let (workers, collected) = worker_chips(state_dir, project, app.conversation.as_deref(), app.team_since_ms(), app.taken_up.as_ref());
+    app.set_workers(workers, Instant::now());
+    app.collected = collected;
     let running = app.worker_view.as_ref().is_some_and(|v| app.workers.iter().any(|w| w.id == v.id && w.running));
     if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir) {
         view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
@@ -136,6 +138,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let tracked = lineedit::completion::tracked_files(&project);
     let mut app = App::new(project.clone(), History::load(opts.history.as_deref()), repl.engine.mode(), route_label(&repl), tracked);
     app.fullscreen = FULLSCREEN.load(std::sync::atomic::Ordering::SeqCst);
+    app.opened_ms = jev_shared::infrastructure::jsonl_log::now_ms();
     app.motion = crate::render::motion::Motion::for_style(style);
     refresh(&mut app, &repl);
     app.last_session = last_session(&repl);
@@ -164,7 +167,11 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             repl.console.flush_notices();
             app.providers = provider_chips(repl);
             app.conversation = repl.engine.conversation_key();
-            if app.orchestrate && workers_read.is_none_or(|at| at.elapsed() >= WORKERS_IDLE_EVERY) {
+            if let Some(key) = app.conversation.clone().filter(|k| !app.has_taken_up(k)) {
+                let left = repl.engine.session_path().and_then(status::modified_ms);
+                app.take_up(&key, jev_shared::infrastructure::jsonl_log::now_ms(), left);
+            }
+            if workers_read.is_none_or(|at| at.elapsed() >= WORKERS_IDLE_EVERY) {
                 workers_read = Some(Instant::now());
                 read_workers(&mut app, state_dir.as_deref(), &project);
             }

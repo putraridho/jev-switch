@@ -63,7 +63,7 @@ pub(super) fn refresh(app: &mut App, repl: &Repl) {
 /// this conversation (keyed `conversation`) started in the project, from the registry, then the
 /// attempts that failed since `since_ms` (the team's start) from the orchestration log, each
 /// before the worker that took its part over. Another terminal's workers are not shown.
-pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::path::Path, conversation: Option<&str>, since_ms: Option<u64>) -> Vec<crate::app::screen_state::WorkerChip> {
+pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::path::Path, conversation: Option<&str>, since_ms: Option<u64>, taken_up: Option<&crate::app::screen_state::TakenUp>) -> (Vec<crate::app::screen_state::WorkerChip>, Vec<String>) {
     let now = log::now_ms();
     let mut open: Vec<_> = state_dir
         .zip(conversation)
@@ -71,6 +71,7 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
         .unwrap_or_default()
         .into_iter()
         .map(|w| crate::app::screen_state::WorkerChip {
+            away: taken_up.and_then(|t| away(w.running, w.created_ms, w.last_step_ms, t)),
             id: w.worker_id,
             provider: w.provider,
             model: w.model,
@@ -85,6 +86,7 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
             asks: false,
         })
         .collect();
+    let collected = conversation.map(|c| collected_workers(project, c, &open)).unwrap_or_default();
     if let Some(state) = state_dir {
         for w in open.iter_mut().filter(|w| w.running) {
             w.asks = jev_orchestration::infrastructure::worker_pilot_file::question(state, &w.id).is_some();
@@ -97,7 +99,41 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
             w.files.clone_from(&d.files_changed);
         }
     }
-    crate::views::team::with_failures(open, failed_chips(rows))
+    (crate::views::team::with_failures(open, failed_chips(rows)), collected)
+}
+
+/// What a worker that started at `created_ms` did while its conversation was away (`taken`):
+/// kept running, or finished after the person left (its last step came between).
+pub(super) fn away(running: bool, created_ms: u64, last_step_ms: Option<u64>, taken: &crate::app::screen_state::TakenUp) -> Option<crate::app::screen_state::Away> {
+    use crate::app::screen_state::Away;
+    if created_ms >= taken.at_ms {
+        return None;
+    }
+    if running {
+        return Some(Away::KeptRunning);
+    }
+    let last = last_step_ms?;
+    (last < taken.at_ms && taken.left_ms.is_none_or(|left| last >= left)).then_some(Away::Finished)
+}
+
+/// When `path` was last written (ms since the epoch); `None` when it is missing.
+pub(super) fn modified_ms(path: &std::path::Path) -> Option<u64> {
+    let at = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
+/// The workers of this conversation (keyed `conversation`) in the project that the log shows
+/// and that are no longer open: collected, merged or discarded.
+fn collected_workers(project: &std::path::Path, conversation: &str, open: &[crate::app::screen_state::WorkerChip]) -> Vec<String> {
+    let Some(path) = log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl") else { return Vec::new() };
+    let mut ids: Vec<String> = jev_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&path), project, 200)
+        .into_iter()
+        .filter(|d| d.conversation.as_deref() == Some(conversation))
+        .filter_map(|d| d.worker_id.filter(|id| !id.is_empty()))
+        .filter(|id| !open.iter().any(|w| &w.id == id))
+        .collect();
+    ids.dedup();
+    ids
 }
 
 /// The worker attempts this conversation (keyed `conversation`) made in the project that started at
@@ -132,6 +168,7 @@ fn failed_chips(rows: Vec<jev_orchestration::infrastructure::delegation_log::Del
                 failure: d.error.or(d.error_kind).map(|e| e.lines().next().unwrap_or_default().to_string()),
                 files: Vec::new(),
                 asks: false,
+                away: None,
             })
         })
         .collect()

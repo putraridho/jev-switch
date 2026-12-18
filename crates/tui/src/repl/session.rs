@@ -125,8 +125,32 @@ impl Repl {
         let Some(state) = log::state_dir() else { return "no state directory: workers keep no log".to_string() };
         let newest = || self.stored_workers().into_iter().max_by_key(|w| w.created_ms).map(|w| w.id);
         let Some(id) = id.map(str::to_string).or_else(newest) else { return "no worker to show: none is open".to_string() };
+        if !self.is_conversation_worker(&id) {
+            return format!("no worker {id} in this conversation: /agents lists its workers");
+        }
         let steps = jev_orchestration::infrastructure::worker_file::worker_steps(&state, &id);
         crate::views::frontend_view::worker_log_text(&id, &steps, self.console.width(), style)
+    }
+
+    /// Whether worker `id` is this conversation's: open on record, or in the orchestration log.
+    fn is_conversation_worker(&self, id: &str) -> bool {
+        let Some(conversation) = self.engine.conversation_key() else { return false };
+        if self.stored_workers().iter().any(|w| w.id == id) {
+            return true;
+        }
+        let Some(path) = log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl") else { return false };
+        jev_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&path), self.engine.dir(), 200)
+            .iter()
+            .any(|d| d.conversation.as_deref() == Some(conversation.as_str()) && d.worker_id.as_deref() == Some(id))
+    }
+
+    /// This conversation's open workers in this project, oldest first, and the ids of the
+    /// running ones whose question waits for the person.
+    fn open_workers(&self) -> (Vec<jev_orchestration::infrastructure::worker_file::OpenWorker>, Vec<String>) {
+        let (Some(state), Some(conversation)) = (log::state_dir(), self.engine.conversation_key()) else { return (Vec::new(), Vec::new()) };
+        let open = jev_orchestration::infrastructure::worker_file::open_workers(&state, self.engine.dir(), &conversation);
+        let asking = open.iter().filter(|w| w.state.live() && jev_orchestration::infrastructure::worker_pilot_file::question(&state, &w.worker_id).is_some()).map(|w| w.worker_id.clone()).collect();
+        (open, asking)
     }
 
     /// This conversation's worker records on disk: none without a state directory or before

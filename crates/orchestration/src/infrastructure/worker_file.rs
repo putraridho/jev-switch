@@ -216,6 +216,8 @@ pub struct OpenWorker {
     pub part: Part,
     /// Starting, running, done, or stopped (its server is gone while it ran).
     pub state: WorkerState,
+    /// When it last logged a step: about when a finished worker finished.
+    pub last_step_ms: Option<u64>,
 }
 
 /// The open workers the conversation keyed `conversation` started in the project `repo`, from the
@@ -252,11 +254,18 @@ fn open_workers_where(state_dir: &Path, liveness: &dyn Liveness, keep: &dyn Fn(&
             let (tools, activity) = store.activity(&s.worker_id).map_or((0, None), |(n, a)| (n, Some(a)));
             let owner_alive = s.owner.as_ref().is_some_and(|o| liveness.alive(o));
             let state = WorkerState::of_record(s.running, owner_alive, tools);
-            OpenWorker { worker_id: s.worker_id, repo: s.repo, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity, part: s.part, state }
+            let last_step_ms = modified_ms(&store.log_file(&s.worker_id));
+            OpenWorker { worker_id: s.worker_id, repo: s.repo, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity, part: s.part, state, last_step_ms }
         })
         .collect();
     out.sort_by_key(|w| w.created_ms);
     out
+}
+
+/// When `path` was last written, in milliseconds since the epoch; `None` when it is missing.
+fn modified_ms(path: &Path) -> Option<u64> {
+    let at = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
 }
 
 /// Everything recovery reads from disk, gathered in one blocking step.

@@ -115,7 +115,11 @@ impl Repl {
                 let text = self.worker_text(id.as_deref(), style);
                 self.page_out(&text);
             }
-            Command::Agents => self.page_out(&crate::views::agent_stored::agents_text(&self.stored_workers(), self.now(), self.console.width(), style)),
+            Command::Agents => {
+                let text = crate::views::agent_stored::agents_text(&self.stored_workers(), self.now(), self.console.width(), style);
+                let (open, asking) = self.open_workers();
+                self.pick_out(crate::views::agent_stored::agents_picker(&open, &asking, self.now()), &text);
+            }
             Command::Orchestration => {
                 let text = crate::views::agent_stored::orchestration_text(self.engine.orchestrate(), &self.stored_workers(), self.now(), self.console.width(), style);
                 self.page_out(&text);
