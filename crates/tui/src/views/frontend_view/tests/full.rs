@@ -446,7 +446,7 @@ fn a_short_panel_lets_the_team_give_way_so_plans_and_context_stay() {
     let panel = panel_of(&f);
     assert!(panel.len() <= pane);
     let all = panel.join("\n");
-    assert!(all.contains("PLANS") && all.contains("CONTEXT ────────────────────── 85%") && all.contains("/compact to make room"), "{panel:#?}");
+    assert!(all.contains("PLANS") && all.contains("CONTEXT ────────────────────── 85%") && all.contains("compacts itself at 90%"), "{panel:#?}");
     assert!(all.contains("… and"), "the workers left out are counted: {panel:#?}");
     let (tall, _) = render_full(&a, 140, 60, Instant::now(), OFF);
     let tall = panel_of(&tall).join("\n");
@@ -790,4 +790,25 @@ fn needs_you_fits_every_width_and_height_with_and_without_colour() {
     let (on, _) = render_full(&a, 140, 34, Instant::now(), ON);
     let on = on.rows.join("\n");
     assert!(on.contains(&format!("{ALERT}?")) && on.contains(&format!("{DECIDE}NEEDS YOU")), "the question mark is red and the title amber: {on:?}");
+}
+
+#[test]
+fn context_says_when_the_conversation_compacts_itself() {
+    let line = |pct: u8, at: Option<u8>, next: bool| {
+        let mut a = team_app();
+        a.context = Some(pct);
+        a.compact_at = at;
+        a.compacts_next = next;
+        let panel = panel_of(&render_full(&a, 140, 40, Instant::now(), OFF).0);
+        let at = panel.iter().position(|r| r.starts_with("CONTEXT")).expect("context rule");
+        panel.get(at + 2).cloned().unwrap_or_default()
+    };
+    assert_eq!(line(79, Some(90), false), "", "nothing to say yet");
+    assert_eq!(line(80, Some(90), false), "compacts itself at 90%");
+    assert_eq!(line(90, Some(90), true), "compacts before your next message");
+    assert_eq!(line(93, Some(90), false), "/compact to make room", "too few turns to compact itself: only /compact helps");
+    assert_eq!(line(52, Some(60), false), "compacts itself at 60%", "a lower setting is named 10 points before it");
+    assert_eq!(line(49, Some(60), false), "");
+    assert_eq!(line(85, None, false), "/compact to make room", "with it off, /compact is the way");
+    assert_eq!(line(60, None, false), "");
 }

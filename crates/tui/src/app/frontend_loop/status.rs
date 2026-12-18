@@ -57,6 +57,13 @@ pub(super) fn refresh(app: &mut App, repl: &Repl) {
     app.last_turn.clone_from(&repl.last_summary);
     app.last_route = repl.console.last_route();
     app.context_tokens = repl.log.turns().iter().rev().find(|t| t.usage.is_some()).and_then(|t| t.usage?.context_tokens);
+    use jev_session::domain::context_intelligence::AutoCompact;
+    let auto = AutoCompact::parse(jev_shared::infrastructure::env_file::lookup("JEV_AUTOCOMPACT").as_deref());
+    app.compact_at = match auto {
+        AutoCompact::At(at) => Some(at),
+        AutoCompact::Off => None,
+    };
+    app.compacts_next = auto.due(app.context, repl.log.turns().len());
 }
 
 /// The team's workers, for the rows above the box and the side panel: the open workers that

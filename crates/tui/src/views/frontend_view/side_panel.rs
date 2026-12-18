@@ -506,7 +506,8 @@ fn plans(app: &App, now: Instant, pw: usize, lk: &Look) -> Vec<String> {
     rows
 }
 
-/// CONTEXT: how full the model's window is, and how many tokens that is.
+/// CONTEXT: how full the model's window is, how many tokens that is, and, as it fills, what
+/// happens next ([`compact_line`]).
 fn context(app: &App, pw: usize, lk: &Look) -> Vec<String> {
     let Some(pct) = app.context else { return Vec::new() };
     let mut rows = vec![section("context", &format!("{pct}%"), pw, lk)];
@@ -514,10 +515,22 @@ fn context(app: &App, pw: usize, lk: &Look) -> Vec<String> {
         Some(n) => rows.push(lk.ink(&format!("{} tokens", crate::render::grouped(n)))),
         None => rows.push(meter(pct, lk)),
     }
-    if pct >= 80 {
-        rows.push(lk.faint("/compact to make room"));
+    if let Some(line) = compact_line(app, pct) {
+        rows.push(lk.faint(&line));
     }
     rows
+}
+
+/// What happens as the window fills: it compacts before the next message, or where it will
+/// compact itself (from 80%, or 10 points before a lower `JEV_AUTOCOMPACT`), or, when nothing
+/// will, from 80% that `/compact` makes room.
+fn compact_line(app: &App, pct: u8) -> Option<String> {
+    match app.compact_at {
+        Some(_) if app.compacts_next => Some("compacts before your next message".to_string()),
+        Some(at) if pct < at && pct >= at.saturating_sub(10).min(80) => Some(format!("compacts itself at {at}%")),
+        _ if pct >= 80 => Some("/compact to make room".to_string()),
+        _ => None,
+    }
 }
 
 

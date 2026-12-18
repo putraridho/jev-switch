@@ -424,6 +424,11 @@ pub struct App {
     pub last_turn: Option<crate::render::SummaryFacts>,
     pub last_route: Option<crate::render::RouteFacts>,
     pub context_tokens: Option<u64>,
+    /// The percent of the context window at which the conversation compacts itself before a
+    /// message (`JEV_AUTOCOMPACT`), or `None` when that is off.
+    pub compact_at: Option<u8>,
+    /// The next message is sent only after the conversation compacts itself.
+    pub compacts_next: bool,
     /// A report or setting sheet open over the full screen; Esc closes it.
     pub sheet: Option<OpenSheet>,
     /// An interactive view a command opened over the full screen, and when it appeared.
@@ -598,6 +603,8 @@ impl App {
             last_turn: None,
             last_route: None,
             context_tokens: None,
+            compact_at: Some(jev_session::domain::context_intelligence::DEFAULT_AT),
+            compacts_next: false,
             sheet: None,
             view: None,
             turn_started_ms: None,
