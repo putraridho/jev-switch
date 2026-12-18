@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **`/agentview`: every agent on one screen.** On the full screen it lists this conversation's workers and your saved sessions grouped as Pinned, Needs you, Working, Unread, Recent and Older, with a glyph, a title and an age per row and a digest of the selected row underneath. `Space` previews its latest step without asking a model, `1` and `2` allow or deny the question a worker waits on, Enter opens a worker beside the list or resumes a saved session, `/` searches (`s:needs`, `s:running`, `s:unread`, `s:pinned`, `w:folder`), and Alt+`[` and Alt+`]` switch between list only, list beside the chat and chat only. The footer shows `⚑ N need you` whenever a worker asks. It does not need a shared background server: it shows this terminal's workers and the saved sessions on disk.
+
 ## 1.57.0
 
 Workers that keep running after their terminal closes.

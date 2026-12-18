@@ -1279,6 +1279,23 @@ still share a short id, `/agents` shows their whole ids and `/worker w1` says it
 you come back to a conversation, the side panel marks a worker that kept running while you were
 away the first time it shows it, and one that finished meanwhile until you open it.
 
+**Agent View.** On the full screen, `/agentview [filter]` opens every agent of this
+conversation and every saved session on one screen, grouped by what needs you: Pinned, Needs
+you (`◆`, a worker asking you something), Working (`○`), Unread (`●`, a worker that finished
+and you have not opened), Recent and Older (saved sessions and opened workers, split at a day).
+Each group has a header with a count that `←`/`→` folds, and each row an age at the right edge.
+Under the list, a digest of the selected row shows what it waits on (`Approval`), what it was
+asked (`You`), where and how many steps (`Context`). `Space` adds its latest step, read from the
+worker's log with no model call. `1` allows and `2` denies the question a worker waits on, once;
+`Enter` opens a worker beside the list, or resumes a saved session (`/resume <title>`). `/`
+searches as you type (words match the title, folder and last prompt; `s:needs`, `s:running`,
+`s:unread`, `s:pinned` and `w:<folder>` narrow by state and folder), Enter keeps the filter, Esc
+drops it and then closes the view. Alt+`[` and Alt+`]` (or `[` and `]` in the list) step through
+the layouts: list only, list beside the chat with the list's keys, list beside the chat with the
+chat's keys, chat only. The footer says `⚑ N need you` whenever a worker asks, in any layout.
+The rows are this process's workers and the saved sessions of this machine; a shared background
+server that lets several terminals see each other's live conversations is not part of it.
+
 When a provider CLI's output line is a failure, the line itself (secrets masked, cut at 4000
 characters) is also appended to `<state dir>/provider-failures.jsonl` as
 `{ts_ms, provider, message, truncated, raw}`. The turn log keeps only the extracted message,
