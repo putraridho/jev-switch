@@ -24,6 +24,8 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     scenario!(commit_proposes_a_message_in_a_card_and_esc_commits_nothing),
     scenario!(the_side_panel_names_each_workers_part_and_the_worker_view_switches_with_arrows),
     scenario!(a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pilot_files),
+    scenario!(agents_lists_only_this_conversations_workers_marks_what_ran_while_away_and_enter_opens_one),
+    scenario!(a_file_another_conversation_changed_during_the_turn_is_not_listed_shown_or_undone),
 ];
 
 const FULL: &[(&str, Option<&str>)] = &[("JEV_INLINE", None)];
@@ -859,6 +861,122 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
         fail!("Ctrl-D should exit with 0, got {code}");
     }
     Ok(())
+}
+
+/// `/agents` in a resumed conversation: only its own workers are listed, ones that went on
+/// while it was closed are marked until opened, Enter opens one live, and another
+/// conversation's worker can be neither seen nor opened.
+fn agents_lists_only_this_conversations_workers_marks_what_ran_while_away_and_enter_opens_one(w: &World) -> R {
+    let workers = path_in(&w.jev_state(), "workers");
+    std::fs::create_dir_all(path_in(&workers, "logs"))?;
+    let owner = serde_json::json!({"pid": std::process::id(), "start": null});
+    let conversation = w.seed_conversation()?;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| Fail(e.to_string()))?.as_millis() as u64;
+    let others = "1700000000001-9";
+    for (wid, part, running, of) in [("w7-1", "parser", true, conversation.as_str()), ("w7-2", "docs", false, conversation.as_str()), ("w5-3", "elsewhere", true, others)] {
+        let record = serde_json::json!({
+            "worker_id": wid, "path": w.repo, "repo": w.repo, "provider": "codex", "model": "gpt-x", "created_ms": now_ms - 30_000,
+            "running": running, "owner": owner, "conversation": of, "part": {"title": part, "attempt": 1, "took_over": null}
+        });
+        std::fs::write(path_in(&workers, &format!("{wid}.json")), record.to_string())?;
+    }
+    std::fs::write(path_in(&workers, "w7-1.activity"), "2\nBash cargo test parser")?;
+    std::fs::write(path_in(&workers, "w5-3.activity"), "2\nBash cargo test elsewhere")?;
+    std::fs::write(path_in(&path_in(&workers, "logs"), "w7-2.jsonl"), "")?;
+    let mut p = Pty::start(w, &["-c", &w.repo], "agents", Some(w.env(FULL)), 140, 34)?;
+    p.expect("ask anything", 15, "the input")?;
+    p.expect("ran on while you were away", 10, "the mark on the worker that kept running")?;
+    p.expect("finished while you were away", 10, "the mark on the worker that finished")?;
+
+    p.send("/agents\r")?;
+    p.expect("This conversation's workers.", 10, "the picker")?;
+    p.expect("2 open · 1 running", 5, "its count leaves the other conversation's worker out")?;
+    p.expect("done, waiting for review", 5, "the finished worker's row")?;
+    p.settle(0.3)?;
+    if p.printed().contains("elsewhere") {
+        fail!("another conversation's worker should not show anywhere:\n{}", p.screen_tail());
+    }
+    p.send("\r")?;
+    p.expect("running 0:", 10, "Enter opens the running worker live")?;
+    p.expect("message it", 5, "the view takes messages")?;
+    p.send("\x1b")?;
+    let fresh = redrawn(&mut p)?;
+    if fresh.contains("ran on while you were away") || !fresh.contains("finished while you were away") {
+        fail!("opening a worker should clear its mark and only its mark:\n{fresh}");
+    }
+
+    for id in ["w5-3", "w3"] {
+        p.send(&format!("/worker {id}\r"))?;
+        p.expect(&format!("no worker {id} in this conversation"), 5, "another conversation's worker is refused")?;
+    }
+    p.send("/worker w2\r")?;
+    p.expect("done, waiting for the planner", 10, "a finished worker of this conversation opens")?;
+    p.send("\x1b")?;
+    let fresh = redrawn(&mut p)?;
+    if fresh.contains("while you were away") || !fresh.contains("w2 codex") {
+        fail!("every mark is gone once each worker was opened:\n{fresh}");
+    }
+    if p.printed().contains("elsewhere") {
+        fail!("another conversation's worker should not show anywhere:\n{}", p.screen_tail());
+    }
+    p.send("\x04")?;
+    let code = p.wait_exit(10)?;
+    if code != 0 {
+        fail!("Ctrl-D should exit with 0, got {code}");
+    }
+    Ok(())
+}
+
+/// Two conversations in one folder: what the other one changed while this turn ran (and
+/// wrote down as its own) is named as changed outside the turn, left out of `/diff`, and
+/// left alone by `/undo`.
+fn a_file_another_conversation_changed_during_the_turn_is_not_listed_shown_or_undone(w: &World) -> R {
+    let mut p = full_screen(w, "alongside", 120, 30)?;
+    p.expect("ask anything", 15, "the input")?;
+    p.send("run the generator alongside\r")?;
+    p.expect("Generated mine.txt", 20, "the answer")?;
+    p.expect("changed outside this turn (another conversation in this folder)", 10, "the note on the other conversation's file")?;
+    p.settle(0.5)?;
+    let opened = p.raw.len();
+    p.send("/diff\r")?;
+    p.expect("CHANGES", 10, "the viewer's header")?;
+    p.settle(1.0)?;
+    let shown = p.printed_since(opened);
+    if !shown.contains("mine.txt") || shown.contains("theirs.txt") {
+        fail!("/diff should show mine.txt and not theirs.txt:\n{}", tail_chars(&shown, 1500));
+    }
+    p.send("\x1b")?;
+    p.settle(0.5)?;
+    p.send("/undo\r")?;
+    p.expect("Revert 1 file?", 10, "the confirmation card, for this turn's one file")?;
+    p.settle(0.3)?;
+    p.send("y")?;
+    p.expect("reverted", 10, "the confirmation of the undo")?;
+    p.settle(0.5)?;
+    if std::path::Path::new(&w.repo).join("mine.txt").exists() {
+        fail!("/undo should remove this turn's file");
+    }
+    if std::fs::read_to_string(std::path::Path::new(&w.repo).join("theirs.txt")).unwrap_or_default() != "theirs\n" {
+        fail!("/undo should leave the other conversation's file alone");
+    }
+    p.send("\x04")?;
+    let code = p.wait_exit(10)?;
+    if code != 0 {
+        fail!("Ctrl-D should exit with 0, got {code}");
+    }
+    Ok(())
+}
+
+/// What a whole redraw of the screen prints, forced by a resize there and back once the
+/// last key has been taken in.
+fn redrawn(p: &mut Pty) -> R<String> {
+    p.settle(0.6)?;
+    let mark = p.raw.len();
+    p.resize(141);
+    p.settle(0.6)?;
+    p.resize(140);
+    p.settle(0.6)?;
+    Ok(p.printed_since(mark))
 }
 
 /// Every file under `dir`, for a failure message.

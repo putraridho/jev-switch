@@ -160,7 +160,7 @@ impl App {
         }
         let wanted = words.next();
         let id = match wanted {
-            Some(w) => self.workers.iter().find(|x| x.id == w || x.short_id() == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| self.collected.iter().find(|x| *x == w).cloned()),
+            Some(w) => self.workers.iter().find(|x| x.id == w || x.short_id() == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| self.collected.iter().find(|x| *x == w || short_worker_id(x) == w || x.ends_with(&format!("-{w}"))).cloned()),
             None => self.workers.iter().rev().find(|x| x.running && x.asks).or_else(|| self.workers.iter().rev().find(|x| x.running)).or_else(|| self.workers.last()).map(|x| x.id.clone()),
         };
         match (id, wanted) {

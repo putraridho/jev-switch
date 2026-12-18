@@ -69,7 +69,7 @@ pub fn agents_picker(open: &[OpenWorker], asking: &[String], now_ms: u64) -> Pic
                 detail.push(format!("latest: {a}"));
             }
             detail.push(if w.state.live() { "⏎ opens it live: watch it, message it, answer it, stop or restart it".to_string() } else { "⏎ opens its steps; the planner merges or discards it".to_string() });
-            Choice::new(&w.worker_id, about, Some(i) == cursor).right(right).tone(tone).detail(detail).runs(format!("/worker {}", w.worker_id))
+            Choice::new(crate::render::text::short_worker_id(&w.worker_id), about, Some(i) == cursor).right(right).tone(tone).detail(detail).runs(format!("/worker {}", w.worker_id))
         })
         .collect();
     Picker {
@@ -139,7 +139,7 @@ mod tests {
         let p = agents_picker(&workers, &[], 61_000);
         assert_eq!(p.right, "4 open · 2 running");
         let names: Vec<&str> = p.choices.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["w1-1", "w1-2", "w1-3", "w1-4"]);
+        assert_eq!(names, ["w1", "w2", "w3", "w4"], "short ids, as the side panel and /worker name them");
         assert!(p.choices[2].current, "the cursor starts on the newest running one");
         assert_eq!(p.choices[1].about, "codex gpt-6 · tests");
         assert_eq!(p.choices[1].right, "running 1m00s");
