@@ -140,6 +140,9 @@ impl Engine {
 
     /// The command that checks this turn, `None` when nothing is to run (and why, for the person).
     fn check_command(&self) -> Result<String, String> {
+        if let Some(check) = self.trial_check() {
+            return Ok(check.to_string());
+        }
         match &self.quality.verify {
             VerifyMode::Off => Err(String::new()),
             VerifyMode::Command(c) => Ok(c.clone()),

@@ -78,6 +78,7 @@ impl Engine {
         if pin.provider().is_some() && pin.provider() == self.routing.steered_off {
             self.routing.steered_off = None;
         }
+        self.trial.own_pin &= pin == self.pin && self.pin_origin == PinOrigin::User;
         self.pin = pin;
         self.pin_origin = PinOrigin::User;
     }
@@ -113,6 +114,9 @@ impl Engine {
 
     /// A pin that came from the repo's team file: the person's routing rules still apply.
     pub fn set_team_pin(&mut self, pin: Pin) {
+        if self.trial.arm.is_some() {
+            return;
+        }
         self.pin = pin;
         self.pin_origin = PinOrigin::Team;
     }

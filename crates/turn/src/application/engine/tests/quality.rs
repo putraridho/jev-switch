@@ -17,7 +17,7 @@ impl FakeChecks {
     pub(super) fn new(answers: Vec<CheckRun>, quick: Option<&'static str>) -> Arc<Self> {
         Arc::new(Self { runs: Mutex::new(Vec::new()), answers: Mutex::new(answers), quick })
     }
-    fn ran(&self) -> Vec<String> {
+    pub(super) fn ran(&self) -> Vec<String> {
         self.runs.lock().unwrap().clone()
     }
 }

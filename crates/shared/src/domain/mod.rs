@@ -14,5 +14,6 @@ pub mod sha256;
 pub mod switch;
 pub mod text;
 pub mod token_usage;
+pub mod trial;
 pub mod utc;
 pub mod wording;

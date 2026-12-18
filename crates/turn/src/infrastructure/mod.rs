@@ -6,6 +6,7 @@ pub mod ask_files;
 pub mod memory_usage_ledger;
 pub mod usage_ledger_file;
 pub mod turn_log;
+pub mod trial_export;
 pub mod worker_policy;
 pub mod engine_adapters;
 pub mod desktop_engine;

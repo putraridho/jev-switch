@@ -35,6 +35,7 @@ impl Engine {
         guards.set_fundings(runtime.fundings.clone());
         let turn_log = host.env("JEV_CODE_LOG").or_else(|| Some(host.state_dir()?.join("code-turns.jsonl").to_string_lossy().into_owned()));
         let allowed_tools = permission_rule::split_rules(&host.env("CODE_ALLOWED_TOOLS").unwrap_or_default());
+        let trial = crate::domain::trial::TrialState::from_setting(host.env(crate::domain::trial::SETTING).as_deref());
         Self {
             mcp_discovery: adapters.mcp_discovery,
             named_mcp: Vec::new(),
@@ -97,7 +98,17 @@ impl Engine {
             persistent: None,
             allowed_tools,
             quality: super::quality::QualityState::default(),
+            trial,
+            trial_coin: Box::new(super::trial::fresh_draw),
+            turn_trial: Default::default(),
+            surface: Default::default(),
         }
+    }
+
+    /// The front end running this engine (the editor agent says so; the terminal one is the default).
+    pub fn with_surface(mut self, surface: jev_shared::domain::audit::Surface) -> Self {
+        self.surface = surface;
+        self
     }
 
     /// Keep a summary of what each turn changed, for `/diff` and `/undo` (on by default;

@@ -178,6 +178,8 @@ impl Engine {
             orchestrated: a.chosen.mcp.is_some(),
             cancelled: a.cancelled,
             notes,
+            surface: self.surface,
+            trial: self.turn_trial,
         };
         self.turn_log_writer.append(path, &row);
     }
