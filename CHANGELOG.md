@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.55.1
+
+- **Long lines wrap in the full-screen chat instead of being cut off with `…`.** Making the terminal font bigger (or the window narrower) left finished output laid out for the old width, and each frame clipped it. The chat pane now wraps its lines again at the width it has, keeping indents and colours, and scrolling follows the wrapped rows.
+
 ## 1.55.0
 
 Jev 1.16, cleaner one-shot answers, and Codex mid-turn messages.
