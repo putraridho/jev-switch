@@ -283,22 +283,17 @@ ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
   TYPESAFE_API_KEY | JEV_API_KEY   the Jev key (optional: without one, local rules route)
   JEV_MODEL                  the Jev model to ask (default jev-1.16.0, the LTS model; jev-1.14.0 before)
   JEV_TYPESAFE_URL           a different Jev endpoint (US-only, proxy, test server)
-  JEV_ORCHESTRATE            on|off at start when nothing was set with /orchestrate; default on
-  JEV_VERIFY                 off|auto|<command>: check a turn that changed files (auto = the project's cheap check); default auto
   JEV_VERIFY_REUSE           on reuses a check the turn already passed after its last change (experimental); default off
   JEV_LEARNED_ROUTING        off stops accepted outcomes from reordering equal-tier models; default on
   JEV_DELEGATE_BIN           the delegate tool (default: jev-delegate-mcp or delegate_mcp next to jev-code)
   JEV_DELEGATE_LOG           orchestration log (default <state dir>/orchestration.jsonl)
   JEV_DELEGATE_DAEMON        off runs workers inside the planner's own delegate tool, so they stop
                              with it; default on: a background process keeps them going
-  JEV_PROVIDERS              off starts with routing off (by tier); default on; /provider is kept
-  JEV_ALLOW_CREDITS          1 allows models billed as extra credits (e.g. Claude Fable); default off
   JEV_CHAINS                 JSON file replacing the model order per task type
   DEEPSEEK_API_KEY           enables DeepSeek (billed per token; used through the claude CLI)
   JEV_TIMEOUT_MS             longest wait for Jev before routing without it (default 3000)
   CODE_IDLE_TIMEOUT_SECS     stop a turn when the CLI prints nothing for this long (default 900)
   JEV_CODE_LOG               turn log file (default <state dir>/code-turns.jsonl)
-  CODE_PERMISSION_MODE       starting mode: ask|edit|plan|auto, or default|acceptEdits (default edit)
   CODE_ALLOWED_TOOLS         extra tools Claude Code may use, e.g. \"Bash(cargo test) Bash(git status)\"
   CODE_CLAUDE_TOOLS          Claude Code built-in tools offered (default: a lean coding set; \"all\" for its own default)
   CLAUDE_BIN, CODEX_BIN, GROK_BIN, CODEX_SANDBOX   binary paths and the Codex sandbox
@@ -315,6 +310,8 @@ ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
   JEV_REDUCED_MOTION         1 keeps the screen still (no animated meter, blink or eased scroll)
   JEV_INLINE                 1 keeps the conversation in the terminal's scrollback, no side panel
                              (easier for screen readers)
+Every setting, with its default:
+  https://github.com/putraridho/jev-switch/blob/main/docs/configuration.md
 
 In the default edit mode, file edits are applied without asking (commands still ask), so
 use it inside a git repo; /undo puts back what the last turn changed.";

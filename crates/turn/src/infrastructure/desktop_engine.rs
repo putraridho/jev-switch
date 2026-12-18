@@ -102,7 +102,7 @@ pub async fn build_desktop_engine(
         .with_mode(mode)
         .with_orchestrate(orchestrate)
         .with_verify(
-            VerifyMode::from_env(envfile::lookup("JEV_VERIFY").as_deref()),
+            VerifyMode::default(),
             Some(checks.clone()),
             Some(checks),
         )

@@ -141,19 +141,19 @@ impl Engine {
         self
     }
 
-    /// Start in this mode (the binary reads `CODE_PERMISSION_MODE`).
+    /// Start in this mode (`--mode`, else the last session's, else edit).
     pub fn with_mode(mut self, mode: Mode) -> Self {
         self.mode = mode;
         self
     }
 
-    /// Start with orchestration on or off (the binary reads `JEV_ORCHESTRATE`).
+    /// Start with orchestration on or off (the last session's `/orchestrate`, else on in a session).
     pub fn with_orchestrate(mut self, on: bool) -> Self {
         self.orchestrate = on;
         self
     }
 
-    /// Check each turn's changes by `mode` (the binary reads `JEV_VERIFY`), running the
+    /// Check each turn's changes by `mode` (the last session's `/verify`, else auto), running the
     /// check with `checks` and finding the cheap one with `quick`. Without `checks` nothing
     /// is verified.
     pub fn with_verify(mut self, mode: VerifyMode, checks: Option<Arc<dyn Checks>>, quick: Option<Arc<dyn QuickChecks>>) -> Self {

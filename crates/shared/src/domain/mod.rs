@@ -8,6 +8,7 @@ pub mod path_text;
 pub mod platform;
 pub mod provider_id;
 pub mod redact;
+pub mod retired_settings;
 pub mod secrets;
 pub mod sha256;
 pub mod switch;

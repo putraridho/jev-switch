@@ -10,13 +10,12 @@ use crate::domain::availability;
 use crate::domain::availability::{Availability, State};
 use crate::domain::reset_time::cooldowns::Cooldowns;
 
-/// Credits are opt-in via `JEV_ALLOW_CREDITS` ("1" or "true"). Per-token models are
-/// allowed exactly when DeepSeek is Ready, because configuring its key is the
-/// user's agreement to pay per token.
-pub fn allowances_for(credits_env: Option<&str>, avail: &[Availability]) -> Allowances {
+/// Models billed as extra credits are allowed exactly when the Claude plan includes them
+/// (Max and Ultra). Per-token models are allowed exactly when DeepSeek is Ready, because
+/// configuring its key is the user's agreement to pay per token.
+pub fn allowances_for(avail: &[Availability]) -> Allowances {
     Allowances {
-        credits: credits_env.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"))
-            || claude_plan_includes_fable(avail),
+        credits: claude_plan_includes_fable(avail),
         per_token: deepseek_ready(avail),
     }
 }
@@ -71,16 +70,12 @@ mod tests {
     }
 
     #[test]
-    fn allowances_follow_credits_env_and_deepseek_key() {
+    fn per_token_models_follow_the_deepseek_key() {
         let ready = [availability(DeepSeek, State::Ready)];
         let no_key = [availability(DeepSeek, State::NoKey)];
-        assert_eq!(allowances_for(None, &ready), Allowances { credits: false, per_token: true });
-        assert_eq!(allowances_for(Some("1"), &no_key), Allowances { credits: true, per_token: false });
-        assert!(allowances_for(Some("true"), &[]).credits);
-        assert!(allowances_for(Some(" TRUE "), &[]).credits);
-        assert!(!allowances_for(Some("0"), &[]).credits);
-        assert!(!allowances_for(Some("yes"), &[]).credits);
-        assert!(!allowances_for(Some(""), &[]).credits);
+        assert_eq!(allowances_for(&ready), Allowances { credits: false, per_token: true });
+        assert_eq!(allowances_for(&no_key), Allowances { credits: false, per_token: false });
+        assert!(!allowances_for(&[]).credits);
     }
 
     #[test]
@@ -103,10 +98,9 @@ mod tests {
             detail: String::new(),
             verified: true,
         };
-        assert!(allowances_for(None, &[claude("max_5x")]).credits);
-        assert!(allowances_for(None, &[claude("Ultra")]).credits);
-        assert!(!allowances_for(None, &[claude("pro")]).credits);
-        assert!(allowances_for(Some("1"), &[claude("pro")]).credits, "the env opt-in still works on Pro");
+        assert!(allowances_for(&[claude("max_5x")]).credits);
+        assert!(allowances_for(&[claude("Ultra")]).credits);
+        assert!(!allowances_for(&[claude("pro")]).credits);
     }
 
     #[test]

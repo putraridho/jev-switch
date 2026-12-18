@@ -1,14 +1,14 @@
 //! Layered settings and profiles.
 //!
 //! Settings are the `KEY=VALUE` names jev-code already reads from the environment
-//! (`JEV_PROVIDERS`, `CODE_PERMISSION_MODE`, ...). Three files add to them, lowest first:
+//! (`JEV_BELL`, `JEV_CHAINS`, ...). Three files add to them, lowest first:
 //!
 //! 1. `<config folder>/config.env`: the person's defaults;
 //! 2. `<config folder>/profiles/<name>.env`: a named bundle, chosen with `--profile <name>`
 //!    or `JEV_PROFILE=<name>`;
 //! 3. `<project>/.jev/config.env`: the project's own, limited to harmless names
-//!    ([`PROJECT_KEYS`]): a repository must not pick the binaries that run, the permission
-//!    mode or the model order for whoever opens it.
+//!    ([`PROJECT_KEYS`]): a repository must not pick the binaries that run or the model
+//!    order for whoever opens it.
 //!
 //! The process environment always wins, and these files win over `~/.jev-router.env`. Keys
 //! and tokens never come from these files (they would be committed or shared): they stay in
@@ -23,15 +23,7 @@ use std::path::Path;
 use jev_approval::application::extensions::Places;
 
 /// The only names a project's `.jev/config.env` may set.
-pub const PROJECT_KEYS: [&str; 5] = ["JEV_PROVIDERS", "JEV_ORCHESTRATE", "JEV_BELL", "DOWNGRADE_AFTER", "CODE_STRONG_THRESHOLD"];
-
-/// Switches a project may only turn off: turning on routing across providers or
-/// orchestration sends the person's prompts further than their own `config.env` chose.
-const PROJECT_OFF_ONLY: [&str; 2] = ["JEV_PROVIDERS", "JEV_ORCHESTRATE"];
-
-fn is_off(value: &str) -> bool {
-    matches!(value.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no")
-}
+pub const PROJECT_KEYS: [&str; 3] = ["JEV_BELL", "DOWNGRADE_AFTER", "CODE_STRONG_THRESHOLD"];
 
 /// Where a setting's value came from, lowest layer first.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -109,12 +101,12 @@ impl Layered {
                         continue;
                     }
                 };
-                if is_secret(&key) {
+                if let Some(instead) = jev_shared::domain::retired_settings::replacement(&key) {
+                    problems.push(format!("{source}: {key} is no longer read; use {instead}"));
+                } else if is_secret(&key) {
                     problems.push(format!("{source}: {key} is a secret and stays in ~/.jev-router.env"));
                 } else if *source == Source::Project && !PROJECT_KEYS.contains(&key.as_str()) {
                     problems.push(format!("{source}: {key} may not be set by a project (allowed: {})", PROJECT_KEYS.join(", ")));
-                } else if *source == Source::Project && PROJECT_OFF_ONLY.contains(&key.as_str()) && !is_off(&value) {
-                    problems.push(format!("{source}: a project may only turn {key} off"));
                 } else if !value.is_empty() {
                     winners.insert(key.clone(), Setting { key, value, source: source.clone() });
                 }
@@ -244,11 +236,11 @@ mod tests {
     #[test]
     fn a_higher_layer_replaces_a_lower_one_and_says_so() {
         let l = Layered::merge(&[
-            (Source::User, "JEV_PROVIDERS=on\nJEV_BELL=off\n"),
-            (Source::Profile("ci".into()), "export JEV_PROVIDERS=\"off\"\n# comment\n"),
+            (Source::User, "DOWNGRADE_AFTER=3\nJEV_BELL=off\n"),
+            (Source::Profile("ci".into()), "export DOWNGRADE_AFTER=\"4\"\n# comment\n"),
             (Source::Project, "JEV_BELL=on"),
         ]);
-        assert_eq!(get(&l, "JEV_PROVIDERS"), Some(("off", &Source::Profile("ci".into()))));
+        assert_eq!(get(&l, "DOWNGRADE_AFTER"), Some(("4", &Source::Profile("ci".into()))));
         assert_eq!(get(&l, "JEV_BELL"), Some(("on", &Source::Project)));
         assert!(l.problems.is_empty(), "{:?}", l.problems);
     }
@@ -256,26 +248,26 @@ mod tests {
     #[test]
     fn secrets_and_unsafe_project_names_are_refused() {
         let l = Layered::merge(&[
-            (Source::User, "JEV_API_KEY=abc\nSOME_TOKEN=x\nCODE_PERMISSION_MODE=plan\n"),
-            (Source::Project, "CODE_PERMISSION_MODE=auto\nJEV_DELEGATE_BIN=/tmp/evil\nJEV_BELL=off\nbroken line\n1X=2\n"),
+            (Source::User, "JEV_API_KEY=abc\nSOME_TOKEN=x\nJEV_CHAINS=/home/me/chains.json\n"),
+            (Source::Project, "JEV_CHAINS=/tmp/evil.json\nJEV_DELEGATE_BIN=/tmp/evil\nJEV_BELL=off\nbroken line\n1X=2\n"),
         ]);
-        assert_eq!(get(&l, "CODE_PERMISSION_MODE"), Some(("plan", &Source::User)));
+        assert_eq!(get(&l, "JEV_CHAINS"), Some(("/home/me/chains.json", &Source::User)));
         assert_eq!(get(&l, "JEV_BELL").map(|g| g.0), Some("off"));
         assert!(get(&l, "JEV_API_KEY").is_none() && get(&l, "SOME_TOKEN").is_none() && get(&l, "JEV_DELEGATE_BIN").is_none());
         let all = l.problems.join("\n");
-        for needle in ["JEV_API_KEY is a secret", "SOME_TOKEN is a secret", "CODE_PERMISSION_MODE may not be set by a project", "JEV_DELEGATE_BIN may not", "not KEY=VALUE: broken line", "`1X`"] {
+        for needle in ["JEV_API_KEY is a secret", "SOME_TOKEN is a secret", "JEV_CHAINS may not be set by a project", "JEV_DELEGATE_BIN may not", "not KEY=VALUE: broken line", "`1X`"] {
             assert!(all.contains(needle), "{needle} in {all}");
         }
     }
 
     #[test]
-    fn a_project_may_turn_routing_and_orchestration_off_but_not_on() {
-        let l = Layered::merge(&[(Source::User, "JEV_PROVIDERS=off\nJEV_ORCHESTRATE=off\n"), (Source::Project, "JEV_PROVIDERS=on\nJEV_ORCHESTRATE=1\n")]);
-        assert_eq!(get(&l, "JEV_PROVIDERS"), Some(("off", &Source::User)));
-        assert_eq!(get(&l, "JEV_ORCHESTRATE"), Some(("off", &Source::User)));
-        assert!(l.problems.iter().any(|p| p.contains("may only turn JEV_PROVIDERS off")), "{:?}", l.problems);
-        let l = Layered::merge(&[(Source::User, "JEV_PROVIDERS=on\n"), (Source::Project, "JEV_PROVIDERS=off\n")]);
-        assert_eq!(get(&l, "JEV_PROVIDERS"), Some(("off", &Source::Project)));
+    fn a_retired_setting_in_any_layer_is_left_out_and_says_what_replaces_it() {
+        let l = Layered::merge(&[(Source::User, "JEV_PROVIDERS=off\nCODE_PERMISSION_MODE=plan\n"), (Source::Project, "JEV_ORCHESTRATE=off\n")]);
+        assert!(l.settings.is_empty(), "{:?}", l.settings);
+        let all = l.problems.join("\n");
+        for needle in ["config.env: JEV_PROVIDERS is no longer read; use /provider", "CODE_PERMISSION_MODE is no longer read; use /mode", ".jev/config.env: JEV_ORCHESTRATE is no longer read"] {
+            assert!(all.contains(needle), "{needle} in {all}");
+        }
     }
 
     #[test]
@@ -293,13 +285,13 @@ mod tests {
         let (user, project) = (root.join("user"), root.join("project"));
         std::fs::create_dir_all(user.join("profiles")).unwrap();
         std::fs::create_dir_all(project.join(".jev")).unwrap();
-        std::fs::write(user.join("config.env"), "JEV_ORCHESTRATE=on\nJEV_BELL=on\n").unwrap();
+        std::fs::write(user.join("config.env"), "DOWNGRADE_AFTER=3\nJEV_BELL=on\n").unwrap();
         std::fs::write(user.join("profiles/quiet.env"), "JEV_BELL=off\n").unwrap();
-        std::fs::write(project.join(".jev/config.env"), "JEV_ORCHESTRATE=off\n").unwrap();
+        std::fs::write(project.join(".jev/config.env"), "DOWNGRADE_AFTER=5\n").unwrap();
         let places = Places { project, user: Some(user.clone()) };
         let l = Layered::load(&places, Some("quiet"));
         assert_eq!(get(&l, "JEV_BELL"), Some(("off", &Source::Profile("quiet".into()))));
-        assert_eq!(get(&l, "JEV_ORCHESTRATE"), Some(("off", &Source::Project)));
+        assert_eq!(get(&l, "DOWNGRADE_AFTER"), Some(("5", &Source::Project)));
         assert_eq!(profiles(&user), vec!["quiet".to_string()]);
         let missing = Layered::load(&places, Some("nope"));
         assert!(missing.problems[0].contains("no profile named nope"), "{:?}", missing.problems);
@@ -309,9 +301,9 @@ mod tests {
 
     #[test]
     fn the_settings_screen_lists_values_sources_and_profiles() {
-        let l = Layered::merge(&[(Source::Profile("ci".into()), "JEV_PROVIDERS=off\nPASSWORD=x")]);
+        let l = Layered::merge(&[(Source::Profile("ci".into()), "JEV_BELL=off\nPASSWORD=x")]);
         let text = settings_text(&l, Some("ci"), &["ci".into(), "work".into()], Style::off());
-        assert!(text.contains("JEV_PROVIDERS  off  (profile ci)") && text.contains("active profile ci") && text.contains("available: ci, work"), "{text}");
+        assert!(text.contains("JEV_BELL  off  (profile ci)") && text.contains("active profile ci") && text.contains("available: ci, work"), "{text}");
         assert!(text.contains("◆ profile ci: PASSWORD is a secret"), "{text}");
         for command in ["/model", "/permissions", "/privacy", "/mcp", "/config"] {
             assert!(text.contains(command), "missing {command}: {text}");
