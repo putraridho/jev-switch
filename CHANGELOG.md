@@ -4,7 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
-- **A short settings file, and a reference for the rest.** `.jev-router.env.example` now holds only what most people set: the Jev key, the other providers' keys and five common switches, each with one plain line. Every other setting, with its default and what it does, is in [docs/configuration.md](docs/configuration.md), grouped by what it changes, and `jev-code --help` links to it. No setting or default changed, and an existing `~/.jev-router.env` keeps working as it is.
+- **A short settings file, and a reference for the rest.** `.jev-router.env.example` now holds only the keys: the Jev key and the other providers' keys, each with one plain line. Every other setting, with its default and what it does, is in [docs/configuration.md](docs/configuration.md), grouped by what it changes, and `jev-code --help` links to it.
+- **Five switches removed; jev-code starts with its defaults.** `JEV_PROVIDERS`, `JEV_ORCHESTRATE`, `JEV_VERIFY`, `CODE_PERMISSION_MODE` and `JEV_ALLOW_CREDITS` are no longer read. A session starts with routing on, orchestration on (always off for a one-shot `-p`), the check after a turn on `auto` and the `edit` mode. Change them in a session with `/provider`, `/orchestrate`, `/verify` and `/mode` or Shift-Tab, which are kept for the next session, or with `--mode`. Models billed as extra credits, such as Fable, are now used only on a Claude Max or Ultra plan, which include them, so a Pro plan can no longer opt in. If one of the five is still set, `jev-code doctor` and `/settings` name it and say what replaces it.
 
 ## 1.57.0
 

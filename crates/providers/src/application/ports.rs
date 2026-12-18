@@ -82,7 +82,7 @@ pub trait ProviderHost: ReadinessHost {
     fn plan_label(&self, _provider: ProviderId) -> Option<String> {
         None
     }
-    /// A setting (`JEV_ALLOW_CREDITS`, `DEEPSEEK_API_KEY`): the environment first, then the key file.
+    /// A setting (`DEEPSEEK_API_KEY`, `JEV_CHAINS`): the environment first, then the key file.
     fn env(&self, name: &str) -> Option<String>;
     /// Unix time in milliseconds.
     fn now_ms(&self) -> u64;

@@ -24,6 +24,7 @@ pub async fn gather(runtime: &Runtime, dir: &Path) -> Inputs {
         cooldown_lines: cooldown_lines(runtime),
         blocked: blocked(runtime),
         allow_credits: runtime.allow.credits,
+        retired: jev_shared::domain::retired_settings::still_set(|name| jev_shared::infrastructure::env_file::lookup(name).is_some()),
         fundings: runtime.fundings.clone(),
         readiness: runtime.readiness_views(now_ms()),
         handshake: Vec::new(),

@@ -265,7 +265,7 @@ impl Repl {
         all
     }
 
-    /// Hold the mode a session starts in (`--mode`, the saved preference, `CODE_PERMISSION_MODE`)
+    /// Hold the mode a session starts in (`--mode`, else the saved preference)
     /// to the repo's limit, the same way a mode chosen later is.
     pub fn enforce_team_limit(&mut self) {
         let mode = self.engine.mode();

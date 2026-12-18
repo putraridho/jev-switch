@@ -191,7 +191,7 @@ impl Runtime {
 
     #[cfg(any(test, feature = "testing"))]
     pub fn for_tests(avail: Vec<Availability>) -> Self {
-        let allow = crate::domain::usability::allowances_for(None, &avail);
+        let allow = crate::domain::usability::allowances_for(&avail);
         let mut runtime = Self::build(avail, Cooldowns::default(), allow, Overrides::default(), None, Arc::new(crate::infrastructure::probe_facts::SystemProbes));
         runtime.fundings = Fundings::default();
         runtime.refresh_accounts = false;

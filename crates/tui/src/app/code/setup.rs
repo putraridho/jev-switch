@@ -3,7 +3,6 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use crate::cli_args::Args;
-use crate::command as commands;
 use crate::console::terminal_ui::Console;
 use jev_shared::infrastructure::env_file as envfile;
 use jev_shared::infrastructure::jsonl_log as log;
@@ -109,17 +108,17 @@ impl PastOutcomes {
 /// for it at its first routed turn.
 /// `session`: what the last session left (`/mode`, `/model`, `/effort`, `/verify`,
 /// `/orchestrate`, `/provider`, `/thinking`) for an interactive session; a one-shot run
-/// nobody can answer passes `None` and starts from the flags and the environment alone.
+/// nobody can answer passes `None` and starts from the flags and the defaults alone.
 pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: PathBuf, console: &Console, session: Option<Saved>, past: PastOutcomes) -> Engine {
     let (can_ask, can_question) = (console.can_ask(), console.can_question());
     let is_session = session.is_some();
     let saved = session.unwrap_or_default();
     let mut runtime = runtime;
     runtime.attach_project(&dir);
-    let mode = mode::start(args.mode, saved.mode, envfile::lookup("CODE_PERMISSION_MODE").as_deref());
-    let routing = saved.routing.unwrap_or_else(|| commands::typo::routing_enabled(envfile::lookup("JEV_PROVIDERS").as_deref()));
-    let orchestrate = orchestrate::start(saved.orchestrate, envfile::lookup("JEV_ORCHESTRATE").as_deref(), is_session);
-    let verify = saved.verify.clone().unwrap_or_else(|| jev_turn::domain::verify_mode::VerifyMode::from_env(envfile::lookup("JEV_VERIFY").as_deref()));
+    let mode = mode::start(args.mode, saved.mode);
+    let routing = saved.routing.unwrap_or(true);
+    let orchestrate = orchestrate::start(saved.orchestrate, is_session);
+    let verify = saved.verify.clone().unwrap_or_default();
     let hooks = std::sync::Arc::new(jev_approval::application::extension_hooks::Hooks::load(&jev_approval::application::extensions::Places::from_env(&dir)));
     let checks = std::sync::Arc::new(jev_orchestration::infrastructure::worker_check::ProjectChecks { timeout: VERIFY_TIMEOUT });
     let mut engine = Engine::new(runtime, router, dir, jev_turn::infrastructure::engine_adapters::real())

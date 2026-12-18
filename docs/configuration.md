@@ -1,8 +1,10 @@
 # Configuration reference
 
 Every setting jev-code and its tools read, grouped by what it changes. You need none of them to
-start: [`.jev-router.env.example`](../.jev-router.env.example) has the few most people set, and
-`jev-code doctor` says what is ready and what is missing.
+start: [`.jev-router.env.example`](../.jev-router.env.example) has the keys, and `jev-code doctor`
+says what is ready and what is missing. Everyday choices are not settings: change them inside
+jev-code with `/provider`, `/orchestrate`, `/verify` and `/mode` (or Shift-Tab), and each is kept
+for the next session.
 
 ## Where settings live
 
@@ -13,12 +15,9 @@ start: [`.jev-router.env.example`](../.jev-router.env.example) has the few most 
   from the shell only; they are listed under [Shell only](#shell-only).
 - **Layered files**: `~/.config/jev-code/config.env` (your defaults),
   `~/.config/jev-code/profiles/<name>.env` (chosen with `--profile <name>` or `JEV_PROFILE`) and a
-  project's `.jev/config.env` (only `JEV_PROVIDERS`, `JEV_ORCHESTRATE`, `JEV_BELL`,
-  `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`, and a project can only turn the first two off).
+  project's `.jev/config.env` (only `JEV_BELL`, `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`).
   These win over `~/.jev-router.env`, and the shell wins over them. Keys never go in them.
-- **In a session**: a choice made with `/provider`, `/orchestrate`, `/verify` or `/mode` is saved and
-  wins over these settings next time. `/config` shows the effective settings and the file each one
-  came from.
+  `/config` shows the effective settings and the file each one came from.
 
 Login-based providers (Claude, Codex, Grok, Gemini) need nothing here: log in with that tool's
 own command.
@@ -40,8 +39,6 @@ own command.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `JEV_PROVIDERS` | `on` | `off` runs everything on Claude, like the old jev-code. |
-| `JEV_ALLOW_CREDITS` | off | `1` allows models billed as extra credits (Claude Fable on a Pro plan). Automatic on Claude Max or Ultra, which include Fable. |
 | `JEV_CHAINS` | unset | A JSON file that replaces the model order for some task types, for example `{ "hard_debug": ["codex:gpt-6.1-sol", "claude:claude-opus-5-5"] }`. |
 | `JEV_LEARNED_ROUTING` | `on` | Lets accepted outcomes (checked turns that held up) reorder models of the same tier in a task's chain once each has at least 5 checked turns. Pins, your own chains, security rules, budget and quota steering are never overridden. With no data nothing changes. |
 | `JEV_PROMPT_ROUTE` | `on` | Follows a model or provider named in a message ("use claude", "don't use codex") for that turn. `off` ignores it; jev-gateway reads it too. |
@@ -51,14 +48,13 @@ own command.
 | `JEV_LOCAL_ONLY` | `0` | Prevents prompts from leaving this machine. The current providers are cloud-based, so this can leave no route rather than silently sending the prompt elsewhere. |
 | `JEV_PROBE_CACHE` | on | `off` skips the cached provider readiness snapshot and probes again at startup. |
 | `JEV_GEMINI_USAGE` | on | Reads Gemini plan usage from `agy -p /usage`. `off` stops it. |
-| `DOWNGRADE_AFTER` | `2` | With routing off, or in the gateway: easier turns before stepping back to Sonnet. Automatic provider routing uses task-specific chains instead. |
-| `CODE_STRONG_THRESHOLD` | `0.85` | With routing off, or in the gateway: the Jev reasoning confidence for Opus. |
+| `DOWNGRADE_AFTER` | `2` | With routing off (`/provider off`), or in the gateway: easier turns before stepping back to Sonnet. Automatic provider routing uses task-specific chains instead. |
+| `CODE_STRONG_THRESHOLD` | `0.85` | With routing off (`/provider off`), or in the gateway: the Jev reasoning confidence for Opus. |
 
 ## Big tasks and workers
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `JEV_ORCHESTRATE` | on in sessions, off for one-shot runs | A planner model hands pieces of a big task to cheaper workers. A saved `/orchestrate on\|off` choice wins. |
 | `JEV_ORCH_TRIGGER_P` | `0.60` | A request is orchestrated when Jev scores it multi-part at this cutoff or above (0 to 1). |
 | `JEV_ORCH_REQUIRE_TOP` | `on` | Orchestrates only turns normal routing already sends to a top model, so planning never costs a tier the turn would not have paid for. `off`: a multi-part request on an everyday route is planned by a top model instead. |
 | `JEV_AUTO_MERGE` | `on` | Merges eligible workers after checks pass. `off` requires explicit review and merge. This does not turn worker accounting into a shared main or MCP budget ledger. |
@@ -69,7 +65,6 @@ own command.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `JEV_VERIFY` | `auto` | After a turn that answered and changed files, runs a check and reports pass or fail (shown in `/scoreboard` and `/bench`). `auto` is the project's cheap check (such as `cargo check`, an npm test script, `pytest -x` or `go build`); `off`; or a command to run in the project folder. Never runs in plan mode or after a turn that changed nothing. A missing command, a timeout or Ctrl-C counts as not checked, never as a failure. `/verify` changes it for a session. |
 | `JEV_VERIFY_REUSE` | `off` | Experimental: reuses a check reported by the model. Tool results are not correlated with calls, so concurrent or background tools can cause an incorrect pass. |
 | `JEV_DIGEST` | `on` | Keeps long outputs whole: a long `!command` output is saved to `<project>/.jev/outputs/`, and a shortened catch-up for another provider writes the missed turns to `<project>/.jev/handoff/`; the message names the file and carries a digest. `off` keeps only what fits. |
 | `JEV_AUTOCOMPACT` | `90` | Compacts before a message when reported context occupancy reaches this percent. `50` to `99`, or `off`. Unknown occupancy never triggers auto-compaction. |
@@ -78,9 +73,12 @@ own command.
 
 ## Tool permissions
 
+A session starts in `edit` mode: edits go ahead and commands ask, so use jev-code inside a git
+repository. `/mode` or Shift-Tab changes it (`ask`, `edit`, `plan`, `auto`) and is kept; `--mode`
+sets it for one session.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `CODE_PERMISSION_MODE` | `edit` (`acceptEdits`) | The mode a session starts in: `ask` (`default`) asks before every edit and command, `edit` accepts edits and asks before commands, `plan` changes nothing, `auto` accepts edits and tool requests. With `edit`, use jev-code inside a git repository. A saved `/mode` wins. |
 | `CODE_ALLOWED_TOOLS` | unset | Extra tools Claude may use without asking, for example `"Bash(cargo test) Bash(git status)"`. |
 | `CODE_CLAUDE_TOOLS` | a lean coding set | Claude Code's built-in tools offered to the model. Unset: Bash, Read, Edit, Write, Glob, Grep, WebFetch and WebSearch (plus AskUserQuestion and ExitPlanMode where they are needed), which sends about 8k fewer tokens with every Claude turn. `all` restores Claude Code's default set (Agent, Skill, ...), or list the tools, for example `Bash,Read,Edit,Write,Glob,Grep,Agent,Skill`. |
 | `CODEX_SANDBOX` | `workspace-write` | The Codex sandbox: `read-only` or `workspace-write`. Anything else is ignored. |
@@ -141,7 +139,7 @@ shell; a line in the file alone has no effect.
 ### Gateway (`jev-claude`, `jev-gateway`)
 
 Export these before starting the gateway; a running gateway keeps its startup settings.
-`JEV_ORCH` is separate from jev-code's `JEV_ORCHESTRATE`, and the Claude mod starts with it off
+`JEV_ORCH` is separate from jev-code's `/orchestrate`, and the Claude mod starts with it off
 unless `JEV_ORCH_DEFAULT` is on.
 
 | Setting | Default | What it does |
@@ -178,3 +176,16 @@ defaults vary by command; calibrate before changing them.
 | `ROUTE_JSON` | `1` | `route`: print one JSON object per prompt. |
 | `ROUTE_CREDITS` | `1` | `route`: allow pay-as-you-go models such as Fable. |
 | `ROUTE_CODEX_MODELS` | `gpt-6.1-sol,gpt-6.1-terra,gpt-6-luna` | `route`: the Codex models it treats as usable. None of these `route` settings change live provider entitlements. |
+
+## Settings that were removed
+
+jev-code no longer reads these. It starts with the default instead, and `jev-code doctor` and
+`/settings` say when one is still set.
+
+| Setting | Use instead |
+| --- | --- |
+| `JEV_PROVIDERS` | `/provider on\|off` in a session; routing is on by default. |
+| `JEV_ORCHESTRATE` | `/orchestrate on\|off` in a session; on by default, off in one-shot runs. |
+| `JEV_VERIFY` | `/verify off\|auto\|<command>` in a session; `auto` by default. |
+| `CODE_PERMISSION_MODE` | `/mode` or Shift-Tab in a session, or `--mode`; `edit` by default. |
+| `JEV_ALLOW_CREDITS` | Nothing: Fable is used on a Claude Max or Ultra plan, which include it, and not on Pro. |

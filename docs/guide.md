@@ -756,8 +756,8 @@ manages extension folders with a SHA-256 for every file (`jev-extension.json`).
 #### Settings and profiles
 
 `~/.config/jev-code/config.env`, `profiles/<name>.env` (chosen with
-`--profile <name>` or `JEV_PROFILE`) and `.jev/config.env` (a few harmless names only; a project
-may turn `JEV_PROVIDERS` and `JEV_ORCHESTRATE` off but never on) hold
+`--profile <name>` or `JEV_PROFILE`) and `.jev/config.env` (a few harmless names only: `JEV_BELL`,
+`DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`) hold
 `KEY=VALUE` settings; the environment wins, keys and tokens are refused there. `/settings` opens
 a searchable settings picker on the full screen; choose a setting to open its control. Inline it
 prints the available commands and file settings. `/settings files` shows file values and their
@@ -781,8 +781,9 @@ turns, 2h ago · /resume`); `-c` or `/resume` loads it and carries on in the sam
 Everything configurable is a `KEY=VALUE` line in `~/.jev-router.env` (or the
 file named by `JEV_ROUTER_ENV`) or an environment variable, which wins. You need nothing to start
 (the Jev key is optional). The example file [`.jev-router.env.example`](../.jev-router.env.example)
-has the few settings most people change: the Jev key, the other providers' keys, and switches for
-credits, routing, orchestration, the check after a turn and the permission mode.
+has the keys most people set: the Jev key and the other providers' keys. Routing, orchestration,
+the check after a turn and the permission mode are not settings: change them in a session with
+`/provider`, `/orchestrate`, `/verify` and `/mode`, and each choice is kept.
 [Configuration](configuration.md) lists every setting, grouped by what it changes, with its default.
 With Gemini running through the Antigravity CLI, jev-code asks `agy -p /usage` for the quota in
 the background (no tokens, updater off, at most every five minutes); `JEV_GEMINI_USAGE=off` stops
@@ -800,7 +801,7 @@ What each needs, and how far to trust it:
 
 | provider | needs                                                                                                                                                              | log in with         | billing                                                                   | tried against the real CLI                                                   |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| claude   | `claude` installed and logged in                                                                                                                                   | `claude auth login` | your plan; Fable only with `JEV_ALLOW_CREDITS=1` (automatic on Max/Ultra) | yes                                                                          |
+| claude   | `claude` installed and logged in                                                                                                                                   | `claude auth login` | your plan; Fable only on Max or Ultra, which include it                   | yes                                                                          |
 | codex    | `codex` installed and logged in (ChatGPT plan); it needs a git repository                                                                                          | `codex login`       | your plan                                                                 | yes                                                                          |
 | gemini   | `agy` (Antigravity) logged in; `gemini` with auth only when `agy` is absent                                                                                        | `agy` (sign in)     | your plan                                                                 | no, from documentation only                                                  |
 | grok     | Grok Build installed (never executed by the probe)                                                                                                                 | `grok` (sign in)    | your plan                                                                 | no, from documentation only                                                  |
@@ -1000,9 +1001,8 @@ install, or send data and access outside the project. It prints `✓ auto-allowe
 request and does not save permission rules. No mode uses
 `bypassPermissions`. The mode you pick (`Shift-Tab` or `/mode`) is kept in
 `~/.local/state/jev-router/mode` and the next `jev-code` starts in it; `--mode` wins for its own
-session without replacing it, and a one-shot `-p` never reads it. Without a kept mode,
-`CODE_PERMISSION_MODE` (`ask|edit|plan|auto`, or Claude Code's `default` and `acceptEdits`) sets
-the starting mode; any other value (`bypassPermissions` included) is ignored. Modes apply in full
+session without replacing it, and a one-shot `-p` never reads it. Without a kept mode or
+`--mode`, a session starts in `edit`. Modes apply in full
 on Claude, in one-shot `-p` runs too. DeepSeek, Gemini CLI and
 Grok auto-accept edits only in `edit` and `auto`; in `ask` and `plan` they make no edits (they
 cannot ask). Codex is read-only in `plan` and `ask` and keeps its workspace sandbox otherwise. Orchestration
@@ -1189,8 +1189,8 @@ measured evidence for video` when nothing measured the models you can use.
 #### Orchestration across providers
 
 `/orchestrate on|off`; on by default in a session, and
-what you set is kept for the next `jev-code`, like `/mode` and `/provider`; `JEV_ORCHESTRATE=on|off`
-is the start-up default when nothing was set, and a one-shot `-p` stays off unless it says on). A request that Jev scores multi-part (`multi_part` at 0.60 or above;
+what you set is kept for the next `jev-code`, like `/mode` and `/provider`; a one-shot `-p` stays
+off. A request that Jev scores multi-part (`multi_part` at 0.60 or above;
 `JEV_ORCH_TRIGGER_P` changes it, and the gateway's own `ORCH_TRIGGER_P` stays 0.70) runs on a
 PLANNER, but only when normal routing already sent the turn to a Top-tier model: that model is the
 planner. A planner plus workers cost several times one everyday model on a small task and less than
@@ -1288,7 +1288,7 @@ fake crashes and quota errors out of the real state folder, even in tests of dow
 
 #### Routing off (by tier)
 
-Routing off (`/provider off`, kept for the next `jev-code`; or `JEV_PROVIDERS=off`) judges no task:
+Routing off (`/provider off`, kept for the next `jev-code`) judges no task:
 it keeps only the tier rule below, over the models of every ready provider. No provider comes
 before another. Each tier is a ladder of models from any provider, best measured first on the work
 the tier stands for (features for everyday, hard debugging for top; the top rung leaves out
@@ -1349,7 +1349,7 @@ text.
   files. **Unverified** for everything else: an answer that changed nothing, a turn that was
   not checked, a check that timed out or could not start, a turn that did not answer. Failed
   tool calls are recorded but never decide on their own.
-- `/verify off|auto|<command>` (or `JEV_VERIFY`) chooses the check. `auto` is the default. `auto`
+- `/verify off|auto|<command>` chooses the check, and it is kept for the next `jev-code`. `auto` is the default. `auto`
   runs the project's cheapest check only after a turn that changed files: `cargo check`, an
   `npm`/`pnpm`/`yarn` `test` script, `python3 -m pytest -x -q`, or `go build ./...`, found from the
   manifests. A command is run as written in the project folder. It never runs in plan mode or
