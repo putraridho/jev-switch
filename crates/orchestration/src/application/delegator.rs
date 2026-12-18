@@ -54,6 +54,7 @@
 
 mod attempt;
 mod background;
+pub use background::TaskCounts;
 mod held;
 mod land;
 mod outcome;
@@ -129,9 +130,11 @@ pub struct Delegator {
     now: Clock,
     idle_timeout: Duration,
     log_path: Option<String>,
-    planner: String,
-    /// Models no worker may use: what the person ruled out for the planner's turn.
-    avoided: HashSet<(ProviderId, String)>,
+    /// The planner's `provider:model` and the models no worker may use (what the person
+    /// ruled out for the planner's turn): the latest planner's, since a host that outlives
+    /// planners serves the next turn's planner too ([`Delegator::replan`]).
+    planner: Mutex<String>,
+    avoided: Mutex<HashSet<(ProviderId, String)>>,
     /// The privacy policy (and audit log) briefs answer to, as the planner's own turns do,
     /// and the permission mode a worker's turn runs under.
     policy: Arc<dyn WorkerPolicy>,
@@ -184,8 +187,8 @@ impl Delegator {
             now,
             idle_timeout,
             log_path: None,
-            planner: String::new(),
-            avoided: HashSet::new(),
+            planner: Mutex::default(),
+            avoided: Mutex::default(),
             policy,
             log,
             scan,
@@ -232,15 +235,22 @@ impl Delegator {
     }
 
     /// Models no worker may use: what the person ruled out for the planner's turn.
-    pub fn with_avoided(mut self, avoided: HashSet<(ProviderId, String)>) -> Self {
-        self.avoided = avoided;
+    pub fn with_avoided(self, avoided: HashSet<(ProviderId, String)>) -> Self {
+        *lock(&self.avoided) = avoided;
         self
     }
 
     /// The planner's `provider:model`, for the log.
-    pub fn with_planner(mut self, planner: String) -> Self {
-        self.planner = planner;
+    pub fn with_planner(self, planner: String) -> Self {
+        *lock(&self.planner) = planner;
         self
+    }
+
+    /// A new planner of the same conversation took over (its next turn): log under its name
+    /// and keep its workers off the models it rules out. Workers already running keep theirs.
+    pub fn replan(&self, planner: String, avoided: HashSet<(ProviderId, String)>) {
+        *lock(&self.planner) = planner;
+        *lock(&self.avoided) = avoided;
     }
 
     /// The conversation this server plans for: its workers carry it, and only its own
@@ -337,10 +347,11 @@ impl Delegator {
         attempts: u32,
         part: &Part,
     ) -> Result<&'static ModelSpec, WorkerPickError> {
+        let avoided = lock(&self.avoided).clone();
         let mut runtime = lock(&self.runtime);
         let mut live = lock(&self.live);
         let spec = {
-            let usable = runtime.usable((self.now)()).without(excluded).without(&self.avoided).filter(|p, m| self.policy.admits(p, m, attempts));
+            let usable = runtime.usable((self.now)()).without(excluded).without(&avoided).filter(|p, m| self.policy.admits(p, m, attempts));
             let running = |p: ProviderId| live.values().filter(|w| w.running && w.provider == p).count();
             let utilization = |p: ProviderId| runtime.plan_utilization(p);
             pick_worker_for(
@@ -365,9 +376,10 @@ impl Delegator {
     /// List the models currently usable for delegation (ready, not cooling down, plan not spent,
     /// not avoided, billing allowed). Lock order is runtime, then the registry.
     pub fn list_models(&self) -> String {
+        let avoided = lock(&self.avoided).clone();
         let runtime = lock(&self.runtime);
         let live = lock(&self.live);
-        let usable = runtime.usable((self.now)()).without(&self.avoided).filter(|p, m| self.policy.admits(p, m, 0));
+        let usable = runtime.usable((self.now)()).without(&avoided).filter(|p, m| self.policy.admits(p, m, 0));
         let running = |p: ProviderId| live.values().filter(|w| w.running && w.provider == p).count();
         let utilization = |p: ProviderId| runtime.plan_utilization(p);
         let list = available_models(&WorkerView {

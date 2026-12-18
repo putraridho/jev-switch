@@ -27,6 +27,14 @@ impl Task {
     }
 }
 
+/// Background tasks by state ([`Delegator::task_counts`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TaskCounts {
+    pub running: usize,
+    /// Ended, and not yet collected by a `wait`.
+    pub uncollected: usize,
+}
+
 /// What `wait` found for one task it was asked about.
 pub(super) enum Collected {
     Ended(Task),
@@ -59,6 +67,14 @@ impl Delegator {
             let _ = tx.send(true);
         });
         task_id(n)
+    }
+
+    /// How many background tasks are still running, and how many ended and wait to be
+    /// collected: what a host that outlives its planner needs to know before it exits.
+    pub fn task_counts(&self) -> TaskCounts {
+        let tasks = lock(&self.tasks);
+        let ended = tasks.values().filter(|t| t.ended()).count();
+        TaskCounts { running: tasks.len() - ended, uncollected: ended }
     }
 
     /// Wait for background tasks (`ids`, or every one not yet collected) to end, at most

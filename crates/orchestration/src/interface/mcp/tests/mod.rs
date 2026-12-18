@@ -1,6 +1,7 @@
 //! Tests of the MCP server, with a fake delegation API that records every call.
 
 mod compose;
+mod daemon;
 mod json_rpc;
 mod tool_calls;
 mod tools_list;
@@ -28,6 +29,20 @@ pub(super) struct FakeApi {
     pub(super) shown: Mutex<Vec<(String, Option<String>, usize)>>,
     pub(super) discarded: Mutex<Vec<String>>,
     pub(super) undone: Mutex<Vec<String>>,
+    /// What the daemon is told this delegator still holds.
+    pub(super) counts: Mutex<crate::application::delegator::TaskCounts>,
+    /// The planner of every later connection that took this delegator over.
+    pub(super) renewed: Mutex<Vec<String>>,
+}
+
+impl super::daemon::Hosted for FakeApi {
+    fn counts(&self) -> crate::application::delegator::TaskCounts {
+        *self.counts.lock().unwrap()
+    }
+
+    fn renew(&self, hello: &super::daemon::Hello) {
+        self.renewed.lock().unwrap().push(hello.planner.clone());
+    }
 }
 
 /// The canned result of task t1: a worker waiting for review.

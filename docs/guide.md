@@ -1239,6 +1239,24 @@ planner; with no planner available the turn runs normally and the
 sent back for review, report only), failures by kind, worker models and the median time. Codex attaches the tool through `-c mcp_servers...` overrides of
 `codex app-server`.
 
+**Workers outlive their terminal.** The `delegate_mcp` a planner starts does not run workers
+itself: it hands the planner's calls to a background process (`delegate_mcp --daemon`, started
+the first time it is needed, in its own process group so closing the terminal or quitting
+jev-code leaves it running). The background process keeps one delegator per project and
+conversation, so a worker keeps working after its planner, jev-code or the terminal is gone, and
+when you resume the conversation (`jev-code -c`) its planner's `wait` collects what the worker
+did meanwhile; the side panel and `/worker` show it and you can steer it as before. It listens
+only on a loopback port named, with a secret, in the owner-only file
+`<state dir>/delegate-daemon-<print>.json`, where the print is a hash of the settings, keys,
+endpoints and program paths workers run with (`JEV_*`, `CODE_*`, `CODEX_*`, `*_API_KEY`,
+`*_BASE_URL`, `*_BIN` and the like), so a terminal with other keys gets a background process
+of its own. It serves only the jev-code build that started it, and exits by itself once nobody
+is connected and nothing runs for 10 minutes (24 hours while finished work waits to be
+collected). `jev-code agents` lists every worker still open on the machine, of any project and
+conversation: running, done and waiting for review, or stopped (its server is gone).
+`JEV_DELEGATE_DAEMON=off` runs workers inside the planner's own `delegate_mcp` again, so they
+stop with it; when the background process cannot be reached, that is what happens too.
+
 When a provider CLI's output line is a failure, the line itself (secrets masked, cut at 4000
 characters) is also appended to `<state dir>/provider-failures.jsonl` as
 `{ts_ms, provider, message, truncated, raw}`. The turn log keeps only the extracted message,

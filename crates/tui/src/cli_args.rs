@@ -35,6 +35,8 @@ pub enum Action {
     Update { yes: bool },
     /// `uninstall [--yes]`: remove the installed programs and the orchestrate mod.
     Uninstall { yes: bool },
+    /// `agents`: list every worker still open on this machine, of any project.
+    Agents,
     /// `check <comments|feature-map> [args]`: run one of the project checks jev-code ships.
     Check { check: Builtin, args: Vec<String> },
     Help,
@@ -79,7 +81,7 @@ impl std::fmt::Display for UsageError {
 impl std::error::Error for UsageError {}
 
 /// The short usage printed under a usage error.
-pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code check <comments|feature-map> [args]\ntry `jev-code --help`";
+pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code agents [--no-color]\n       jev-code check <comments|feature-map> [args]\ntry `jev-code --help`";
 
 fn err<T>(message: impl Into<String>) -> Result<T, UsageError> {
     Err(UsageError(message.into()))
@@ -119,6 +121,16 @@ where
                 ["--yes" | "-y"] => Action::Uninstall { yes: true },
                 _ => return err("usage: jev-code uninstall [--yes]"),
             };
+            return Ok(out);
+        }
+        if first && arg == "agents" {
+            for extra in it {
+                if extra != "--no-color" {
+                    return err(format!("unexpected argument `{extra}`: usage: jev-code agents [--no-color]"));
+                }
+                out.no_color = true;
+            }
+            out.action = Action::Agents;
             return Ok(out);
         }
         if first && arg == "check" {
@@ -229,6 +241,8 @@ USAGE:
                                      (also `jev-code -u`, `--update` or `--upgrade`)
   jev-code uninstall [--yes]         remove the installed jev-code programs and the jev-orchestrate
                                      mod; settings, API key, sessions and the audit log stay
+  jev-code agents [--no-color]       list the workers still open on this machine, in any project:
+                                     they keep running after their terminal closes
   jev-code check comments [--count|--max N|--dry-run|--fix] [dir]
                                      list (or count, ratchet, remove) non-doc `//` comments in
                                      the Rust files under dir's crates, src and tests
@@ -275,6 +289,8 @@ ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
   JEV_LEARNED_ROUTING        off stops accepted outcomes from reordering equal-tier models; default on
   JEV_DELEGATE_BIN           the delegate tool (default: jev-delegate-mcp or delegate_mcp next to jev-code)
   JEV_DELEGATE_LOG           orchestration log (default <state dir>/orchestration.jsonl)
+  JEV_DELEGATE_DAEMON        off runs workers inside the planner's own delegate tool, so they stop
+                             with it; default on: a background process keeps them going
   JEV_PROVIDERS              off starts with routing off (by tier); default on; /provider is kept
   JEV_ALLOW_CREDITS          1 allows models billed as extra credits (e.g. Claude Fable); default off
   JEV_CHAINS                 JSON file replacing the model order per task type
@@ -372,6 +388,15 @@ mod tests {
     }
 
     #[test]
+    fn agents_is_a_subcommand_of_its_own() {
+        assert_eq!(ok(&["agents"]).action, Action::Agents);
+        assert!(bad(&["agents", "now"]).contains("usage: jev-code agents"));
+        assert!(ok(&["agents", "--no-color"]).no_color);
+        assert_eq!(ok(&["./agents"]).dir, Some(PathBuf::from("./agents")));
+        assert_eq!(ok(&["--", "agents"]).action, Action::Session, "after -- it is a project folder");
+    }
+
+    #[test]
     fn help_and_version_win_at_once() {
         assert_eq!(ok(&["-h"]).action, Action::Help);
         assert_eq!(ok(&["--help"]).action, Action::Help);
@@ -423,7 +448,7 @@ mod tests {
     fn help_mentions_every_option_the_parser_accepts() {
         for flag in [
             "-p, --print", "-c, --continue", "-m, --model", "--mode", "--no-color", "--startup-profile", "--trace", "-h, --help", "-v, -V, --version", "doctor",
-            "--output-format", "jev-code ext", "--profile", "--every",
+            "--output-format", "jev-code ext", "--profile", "--every", "jev-code agents", "JEV_DELEGATE_DAEMON",
         ] {
             assert!(HELP.contains(flag), "{flag}");
         }

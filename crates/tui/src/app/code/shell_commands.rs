@@ -1,4 +1,5 @@
-//! Owns the two commands that need no providers and no terminal setup: `update` and `ext`.
+//! Owns the commands that need no providers and no terminal setup: `update`, `uninstall`,
+//! `ext`, `check` and `agents`.
 
 use std::io::IsTerminal;
 use crate::render::Style;
@@ -132,4 +133,32 @@ pub(super) fn check_command(check: jev_checks::interface::Builtin, args: &[Strin
             1
         }
     }
+}
+
+/// `jev-code agents`: every worker still open on this machine. Exit code 0, or 1 without
+/// a state folder to read.
+pub(super) fn agents_command(no_color: bool) -> i32 {
+    let style = if no_color { Style::off() } else { Style::detect(std::io::stdout().is_terminal()) };
+    let Some(state) = jev_shared::infrastructure::jsonl_log::state_dir() else {
+        eprintln!("jev-code agents: no state folder (HOME is not set)");
+        return 1;
+    };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let rows: Vec<crate::render::AgentRow> = jev_orchestration::infrastructure::worker_file::every_open_worker(&state)
+        .into_iter()
+        .map(|w| crate::render::AgentRow {
+            id: w.worker_id,
+            provider: w.provider,
+            model: w.model,
+            state: w.state.word(),
+            age_ms: now.saturating_sub(w.created_ms),
+            repo: w.repo,
+            part: w.part.title,
+            activity: w.activity,
+        })
+        .collect();
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let width = if std::io::stdout().is_terminal() { crate::tty::terminal_guard::width() } else { crate::render::terminal_width() };
+    println!("{}", crate::render::agents_list_text(&rows, home.as_deref(), style, width));
+    0
 }

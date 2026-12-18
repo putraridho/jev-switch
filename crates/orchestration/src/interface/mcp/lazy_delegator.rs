@@ -1,8 +1,9 @@
 //! The real delegator, built on first use: probing providers takes seconds and the MCP
 //! handshake must not wait for it.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -24,15 +25,23 @@ use jev_shared::infrastructure::jsonl_log as log;
 /// and the project: the binary supplies it (it lives outside this context).
 pub type PolicyFor = Box<dyn Fn(&Path, &Path) -> Arc<dyn WorkerPolicy> + Send + Sync>;
 
+/// A planner's `provider:model` and the models its workers may not use.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Plan {
+    pub(super) planner: String,
+    pub(super) avoid: HashSet<(jev_shared::ProviderId, String)>,
+}
+
 /// Builds the real [`Delegator`] on first use: probing providers takes seconds and the
 /// MCP handshake must not wait for it.
 pub(super) struct Lazy {
     pub(super) dir: PathBuf,
-    pub(super) planner: String,
-    pub(super) avoid: std::collections::HashSet<(jev_shared::ProviderId, String)>,
+    /// The latest planner and the models it rules out: a daemon's delegator serves the
+    /// conversation's next planner too, which may rule out others ([`Lazy::replan`]).
+    pub(super) plan: Mutex<Plan>,
     pub(super) conversation: Option<String>,
     pub(super) cell: OnceCell<Arc<Delegator>>,
-    pub(super) policy_for: PolicyFor,
+    pub(super) policy_for: Arc<PolicyFor>,
 }
 
 impl Lazy {
@@ -44,8 +53,6 @@ impl Lazy {
         runtime.attach_project(&self.dir);
         let delegator = Delegator::new(runtime, router_judge(router), Box::new(worktrees), adapters::real((self.policy_for)(&state, &self.dir)))
             .with_log(log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl"))
-            .with_planner(self.planner.clone())
-            .with_avoided(self.avoid.clone())
             .with_session(self.conversation.clone())
             .with_auto_merge(auto_merge_on(jev_shared::infrastructure::env_file::lookup("JEV_AUTO_MERGE").as_deref()))
             .with_records(Arc::new(Store { dir: state.join("workers") }))
@@ -54,8 +61,17 @@ impl Lazy {
         Ok(Arc::new(delegator))
     }
 
+    /// The delegator, built on first use, under the latest planner's plan.
     pub(super) async fn delegator(&self) -> Result<&Arc<Delegator>> {
-        self.cell.get_or_try_init(|| self.build()).await
+        let d = self.cell.get_or_try_init(|| self.build()).await?;
+        let Plan { planner, avoid } = self.plan.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        d.replan(planner, avoid);
+        Ok(d)
+    }
+
+    /// The conversation's next planner took over: its plan holds from the next call on.
+    pub(super) fn replan(&self, plan: Plan) {
+        *self.plan.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = plan;
     }
 
     /// The delegator, built on demand (after a restart a worker lives only in the saved

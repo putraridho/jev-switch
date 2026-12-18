@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Workers keep running after their terminal closes.** The delegate tool a planner starts now hands its workers to a background process that jev-code starts on first use, so a worker carries on when you quit jev-code or close the terminal, and resuming the conversation with `jev-code -c` collects its work, shows it in the side panel and lets you steer it. The background process listens only on a loopback port behind an owner-only secret, serves only planners of the same jev-code build and the same keys and settings, and exits on its own once nothing runs and nobody is connected for 10 minutes (a day while finished work waits). `jev-code agents` lists every open worker on the machine, of any project. `JEV_DELEGATE_DAEMON=off` keeps the old behaviour.
+
 ## 1.56.0
 
 Workers you can steer while you watch them.

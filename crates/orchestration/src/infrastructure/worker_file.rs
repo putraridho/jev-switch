@@ -200,6 +200,8 @@ pub fn stored_workers(state: &Path, conversation: &str) -> Vec<StoredWorker> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenWorker {
     pub worker_id: String,
+    /// The project it works on.
+    pub repo: PathBuf,
     pub provider: String,
     pub model: String,
     pub created_ms: u64,
@@ -226,16 +228,31 @@ pub fn open_workers(state_dir: &Path, repo: &Path, conversation: &str) -> Vec<Op
 /// [`open_workers`], asking `liveness` whether each worker's server still runs.
 pub fn open_workers_with(state_dir: &Path, repo: &Path, conversation: &str, liveness: &dyn Liveness) -> Vec<OpenWorker> {
     let key = handoff_key(repo);
+    open_workers_where(state_dir, liveness, &|s| handoff_key(&s.repo) == key && s.conversation.as_deref() == Some(conversation))
+}
+
+/// Every open worker on record, of any project and conversation, oldest first: what
+/// `jev-code agents` lists from any terminal. Read only.
+pub fn every_open_worker(state_dir: &Path) -> Vec<OpenWorker> {
+    every_open_worker_with(state_dir, &super::process_liveness::ProcLiveness)
+}
+
+/// [`every_open_worker`], asking `liveness` whether each worker's server still runs.
+pub fn every_open_worker_with(state_dir: &Path, liveness: &dyn Liveness) -> Vec<OpenWorker> {
+    open_workers_where(state_dir, liveness, &|_| true)
+}
+
+fn open_workers_where(state_dir: &Path, liveness: &dyn Liveness, keep: &dyn Fn(&Saved) -> bool) -> Vec<OpenWorker> {
     let store = Store { dir: state_dir.join("workers") };
     let mut out: Vec<OpenWorker> = store
         .load()
         .into_iter()
-        .filter(|s| handoff_key(&s.repo) == key && s.conversation.as_deref() == Some(conversation))
+        .filter(|s| keep(s))
         .map(|s| {
             let (tools, activity) = store.activity(&s.worker_id).map_or((0, None), |(n, a)| (n, Some(a)));
             let owner_alive = s.owner.as_ref().is_some_and(|o| liveness.alive(o));
             let state = WorkerState::of_record(s.running, owner_alive, tools);
-            OpenWorker { worker_id: s.worker_id, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity, part: s.part, state }
+            OpenWorker { worker_id: s.worker_id, repo: s.repo, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity, part: s.part, state }
         })
         .collect();
     out.sort_by_key(|w| w.created_ms);
@@ -346,6 +363,10 @@ mod step_log_tests {
         assert_eq!(ids("conv-b"), ["w2-0"]);
         assert!(ids("conv-c").is_empty());
         assert_eq!(open_workers_with(&dir, &repo, "conv-b", &OnlyPid(7)).len(), 1);
+        let every: Vec<(String, WorkerState)> = every_open_worker_with(&dir, &OnlyPid(7)).into_iter().map(|w| (w.worker_id, w.state)).collect();
+        assert_eq!(every.len(), 6, "agents lists every conversation's workers and unclaimed ones too");
+        assert_eq!(every[4], ("w2-0".to_string(), WorkerState::Stopped), "its server, pid 8, is gone");
+        assert!(every_open_worker_with(&dir, &OnlyPid(7)).iter().all(|w| w.repo == repo));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
