@@ -34,7 +34,14 @@ fn the_header_names_the_branch_the_folder_and_the_context_window() {
     assert!(header.starts_with("JEV ── /nonexistent ── main ±3 ── \u{201c}parser\u{201d} ─"), "{header}");
     assert!(header.ends_with("─ auto · no provider ready · /doctor · context 30%"), "{header}");
     a.context = Some(85);
-    assert!(render(&a, 140, Instant::now(), OFF).rows[0].ends_with("context 85% · /compact"));
+    assert!(render(&a, 140, Instant::now(), OFF).rows[0].ends_with("context 85% · compacts at 90%"), "on by default, it compacts itself");
+    let on = render(&a, 140, Instant::now(), ON).rows[0].clone();
+    assert!(!on.contains(&format!("{}context", crate::render::look_tests::sgr::DECIDE)), "nothing for the person to decide, so not amber: {on:?}");
+    a.compacts_next = true;
+    assert!(render(&a, 140, Instant::now(), OFF).rows[0].ends_with("context 85% · compacts before next message"));
+    a.compacts_next = false;
+    a.compact_at = None;
+    assert!(render(&a, 140, Instant::now(), OFF).rows[0].ends_with("context 85% · /compact"), "with it off, /compact is the person's");
     let on = render(&a, 140, Instant::now(), ON).rows[0].clone();
     assert!(on.contains(&format!("{}context 85% · /compact{}", crate::render::look_tests::sgr::DECIDE, crate::render::look_tests::sgr::RESET)), "{on:?}");
     let cut = render(&a, 102, Instant::now(), OFF).rows[0].clone();

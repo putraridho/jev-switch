@@ -42,8 +42,9 @@ struct Fact {
 
 /// How turns are routed, what each subscription has left and how full the context window is,
 /// `auto · claude 32% · codex 71% · gemini (agy) cooling 1h20m · orchestrate on · context 12%`,
-/// cut to `room` columns by leaving off whole facts. A plan window or context at 80% or more is
-/// amber: the person decides (move off it, `/compact`).
+/// cut to `room` columns by leaving off whole facts. A plan window at 80% or more is amber: the
+/// person decides (move off it). The context says what happens as it fills, as the panel does
+/// ([`super::side_panel::compaction`]): amber only when `/compact` is the person's to run.
 /// With the side panel up (`panel`) the plans and the context are left out: they are its PLANS
 /// and CONTEXT, and are said once.
 fn router_text(app: &App, lk: &Look, room: usize, panel: bool) -> String {
@@ -68,7 +69,13 @@ fn router_text(app: &App, lk: &Look, room: usize, panel: bool) -> String {
         facts.push(Fact { text: "orchestrate on".into(), drop: u8::MAX });
     }
     if let Some(pct) = app.context.filter(|_| !panel) {
-        let text = if pct >= 80 { lk.decide(&format!("context {pct}% · /compact")) } else { format!("context {pct}%") };
+        use super::side_panel::Compaction;
+        let text = match super::side_panel::compaction(app, pct) {
+            Some(Compaction::ByHand) => lk.decide(&format!("context {pct}% · /compact")),
+            Some(Compaction::At(at)) => format!("context {pct}% · compacts at {at}%"),
+            Some(Compaction::Next) => format!("context {pct}% · compacts before next message"),
+            None => format!("context {pct}%"),
+        };
         facts.push(Fact { text, drop: 0 });
     }
     let join = |facts: &[Fact]| facts.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join(DOT);
