@@ -12,11 +12,12 @@ use jev_shared::ALL_PROVIDERS;
 
 /// Collect the facts. Thin IO: every probe is bounded and a failure becomes a fact.
 pub async fn gather(runtime: &Runtime, dir: &Path) -> Inputs {
-    let (jev_key_present, jev_reachable) = jev_status().await;
+    let (jev_key_present, jev_reachable, jev_model) = jev_status().await;
     Inputs {
         avail: runtime.avail.clone(),
         jev_key_present,
         jev_reachable,
+        jev_model,
         in_git_repo: in_git_repo(dir).await,
         state_dir_writable: Some(state_dir_writable()),
         env_file: env_file_facts(),

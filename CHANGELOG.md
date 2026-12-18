@@ -4,6 +4,11 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Codex takes a message typed during a turn into that turn.** Like Claude, a Codex turn now gets the queued message at its next step (the app-server's `turn/steer`), shown as `↳ message (taken into the running turn)`. If Codex refuses it because the turn just ended, it runs as the next turn. Antigravity, Grok, DeepSeek and Gemini CLI still run it after the turn: ACP version 1 has no message during a turn other than a cancel, and Gemini CLI runs one prompt per process.
+- **`jev-code -p` prints the answer, not the narration before it.** When the model wrote between tool calls ("I'll check the news first…"), the one-shot answer on stdout and the JSON `answer` held every piece. They now hold the last piece, what the model wrote after its last tool call, as `claude -p` does. The interactive screen and the session history keep every piece.
+- **Antigravity, Grok and DeepSeek answers keep their pieces apart.** What an ACP agent wrote before a tool call used to run straight into what it wrote after ("…the news first.Here is the digest"). Each piece is now its own paragraph, as on Claude.
+- **Routing asks Jev 1.16, pinned, and `JEV_MODEL` picks another.** jev-code used to ask `jev-latest`, which TypeSafe can move to a newer model whose scores shift. It now asks `jev-1.16.0`, TypeSafe's long-term-support model (supported through at least 2028-12-16). On the 30 `tune` cases, 1.16 sends every case to the same model as `jev-1.14.0`, which the thresholds were tuned on; `JEV_MODEL=jev-1.14.0` goes back to it. `jev-code doctor` names the model it asked. `JEV_TYPESAFE_URL=https://api.us.typesafe.ai/v1/systemone` sends Jev requests to TypeSafe's US-only endpoint (billed at 1.1x).
+
 ## 1.54.3
 
 - **Full-width conversation layout.** Assistant prose, user messages, narration and grouped tool rows use the

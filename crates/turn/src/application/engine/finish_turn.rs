@@ -24,7 +24,7 @@ const ASKED_HINT: &str = "say \"back to auto\" or /model asks clear to let routi
 
 impl Engine {
     pub(super) fn finish(&mut self, prompt: &str, attempt: Attempt, out: TurnOutcome, attempts: u32) -> TurnReport {
-        let Attempt { chosen, tools, seen, steps, tool_errors, swap, .. } = attempt;
+        let Attempt { chosen, tools, seen, steps, tool_errors, swap, last_piece, .. } = attempt;
         self.quality.tool_errors = tool_errors;
         self.quality.steps = steps;
         let tool_calls = tools.len() as u32;
@@ -61,6 +61,7 @@ impl Engine {
             None => (Some(spec.id.to_string()), None),
         };
         TurnReport {
+            last_piece,
             status: TurnStatus::Answered,
             text: out.text,
             message: String::new(),
@@ -124,6 +125,7 @@ impl Engine {
         let spec = attempt.chosen.spec;
         self.sessions.record_interrupted(prompt, spec.provider, spec.id, attempt.tools.clone());
         TurnReport {
+            last_piece: None,
             provider: Some(spec.provider),
             model: Some(spec.id.to_string()),
             tool_calls: attempt.tools.len() as u32,

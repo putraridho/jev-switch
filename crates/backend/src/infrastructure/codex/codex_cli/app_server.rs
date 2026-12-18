@@ -24,6 +24,9 @@ mod user_input;
 const INITIALIZE: u64 = 1;
 const THREAD: u64 = 2;
 const TURN: u64 = 3;
+/// The first id a `turn/steer` (a message typed during the turn) may use; each one takes the
+/// next id, below [`FIRST_LOOKUP_ID`].
+pub(super) const FIRST_STEER_ID: u64 = 500;
 /// The first id a `thread/read` nickname lookup may use (see [`CodexBackend::lookup_nickname`]);
 /// every fixed id above is free for jev's own per-turn requests, which never repeat.
 pub(super) const FIRST_LOOKUP_ID: u64 = 1000;
@@ -68,6 +71,9 @@ impl CodexBackend {
         if id >= FIRST_LOOKUP_ID {
             return self.lookup_response(id, message);
         }
+        if id >= FIRST_STEER_ID {
+            return self.steer_response(id, message);
+        }
         if !(INITIALIZE..=TURN).contains(&id) {
             return vec![];
         }
@@ -111,6 +117,30 @@ impl CodexBackend {
         state.next_lookup_id += 1;
         state.agent_lookups.insert(id, agent_id.to_string());
         state.outbound.push(request(id, "thread/read", json!({"threadId": agent_id})));
+    }
+
+    /// A message the person typed during the turn, as `turn/steer`: the server adds it to the
+    /// turn that is running, which the model reads at its next step. `None` until the turn
+    /// has an id (`turn/start` has not answered yet) or once it ended: the message then waits
+    /// in the person's queue and runs as the next turn.
+    pub(super) fn steer_request(&self, text: &str) -> Option<String> {
+        let mut state = self.state();
+        let (Some(thread), Some(turn)) = (state.thread_id.clone(), state.turn_id.clone()) else { return None };
+        let id = FIRST_STEER_ID + state.next_steer_id;
+        state.next_steer_id += 1;
+        state.steers.insert(id, text.to_string());
+        let params = json!({"threadId": thread, "input": [{"type": "text", "text": text, "text_elements": []}], "expectedTurnId": turn});
+        Some(json!({"id": id, "method": "turn/steer", "params": params}).to_string())
+    }
+
+    /// The server took the message into the running turn ([`Event::Steered`]), or refused it
+    /// (the turn had just ended): then it stays queued for the next turn.
+    fn steer_response(&self, id: u64, message: &Value) -> Vec<Event> {
+        let Some(text) = self.state().steers.remove(&id) else { return vec![] };
+        if message.get("error").is_some() || message["result"].is_null() {
+            return vec![];
+        }
+        vec![Event::Steered(text)]
     }
 
     fn lookup_response(&self, id: u64, message: &Value) -> Vec<Event> {

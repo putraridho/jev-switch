@@ -15,13 +15,14 @@ use jev_judgment::infrastructure::typesafe_http::TypeSafe;
 /// The Jev ping and the `git` check each get this long, so `doctor` never hangs.
 const IO_CAP: Duration = Duration::from_secs(3);
 
-/// `(key present, reachable)`. Reachable is not asked without a key.
-pub async fn jev_status() -> (bool, Option<bool>) {
-    let Ok(client) = TypeSafe::from_env() else { return (false, None) };
+/// `(key present, reachable, model asked for)`. Reachable is not asked without a key.
+pub async fn jev_status() -> (bool, Option<bool>, Option<String>) {
+    let Ok(client) = TypeSafe::from_env() else { return (false, None, None) };
+    let model = Some(client.model_name().to_string());
     let question = choice_question("Pick option a.", json!({ "a": "the only real option", "b": "never pick this" }));
     let ping = client.ask_many(json!("ping"), json!({ "q": question }));
     let ok = matches!(tokio::time::timeout(IO_CAP, ping).await, Ok(Ok(answers)) if decode_choice(&answers, "q").is_ok());
-    (true, Some(ok))
+    (true, Some(ok), model)
 }
 
 /// `Some(true/false)` from `git rev-parse`; `None` when git cannot be run at all.

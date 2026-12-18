@@ -657,7 +657,7 @@ checked.
 | key                  | what it does                                                                                                                                                                                                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/`, `@`             | open the command menu or the file menu (above); Tab completes the selected item, Enter runs it                                                                                                                                                                                        |
-| typing during a turn | the box stays usable; Enter queues the message (queued ones are listed above the box, in order). On Claude the model takes it into the turn that is running, at its next step, as in Claude Code; on the other providers it runs after the turn                                       |
+| typing during a turn | the box stays usable; Enter queues the message (queued ones are listed above the box, in order). On Claude and Codex the model takes it into the turn that is running, at its next step; on the other providers it runs after the turn                                                |
 | Esc                  | while a turn runs: stop it; a message typed before Esc is sent right after (queued ones keep waiting)                                                                                                                                                                                 |
 | Ctrl-C               | while a turn runs: stop it (the model CLI and everything it started are killed), drop the queue, and carry on; in the box: clear it; on an empty box, press again within 2 s to exit                                                                                                  |
 | Ctrl-D               | exit (on an empty box)                                                                                                                                                                                                                                                                |
@@ -677,11 +677,14 @@ animation.
 #### Messages typed during a turn
 
 Enter during a turn queues the message and shows it under the working row. When the turn runs on
-Claude, the message is also sent to the running turn: Claude
-Code has it at its next step (after the tool it is running), so the model can change course
-without waiting for the whole turn, and the line `↳ message (taken into the running turn)` shows
-when it did. The message stays in the queue until then. If the turn ends first, or the provider
-cannot take a message mid-turn (Codex, Antigravity), it runs as the next turn, as before. The
+Claude or Codex, the message is also sent to the running turn: Claude Code has it at its next
+step (after the tool it is running), and Codex adds it to the running turn with its app-server's
+`turn/steer`, so the model can change course without waiting for the whole turn. The line
+`↳ message (taken into the running turn)` shows when it did. The message stays in the queue until
+then. If the turn ends first, it runs as the next turn, as before. The other providers have no way
+to take a message mid-turn, so there it always runs as the next turn: Antigravity, Grok and
+DeepSeek speak ACP version 1, whose only message during a turn is a cancel, and Gemini CLI runs
+one prompt per process. The
 privacy policy and the secret scan apply to the message as to any prompt; a message the policy
 keeps from the provider is not sent in and waits for the next turn, where routing decides. A message
 taken into a turn is kept with that turn's prompt in the session history. Esc (stop, then send what
@@ -759,7 +762,12 @@ need nothing to start (the Jev key is optional): `JEV_API_KEY` (or `TYPESAFE_API
 With Gemini running through the Antigravity CLI, jev-code asks `agy -p /usage` for the quota in
 the background (no tokens, updater off, at most every five minutes); `JEV_GEMINI_USAGE=off` stops
 that.
-`JEV_TYPESAFE_URL` points the Jev client at a proxy or a test server. `jev-code --help` lists them.
+`JEV_TYPESAFE_URL` points the Jev client at a proxy or a test server, or at TypeSafe's US-only
+endpoint (`https://api.us.typesafe.ai/v1/systemone`, billed at 1.1x). `JEV_MODEL` picks the Jev
+model: the default is `jev-1.16.0`, TypeSafe's long-term-support model, pinned so routing does not
+change when TypeSafe moves its `jev-latest` alias. The routing thresholds were tuned on
+`jev-1.14.0`; on the `tune` cases 1.16 routes the same, and `JEV_MODEL=jev-1.14.0` goes back to it.
+`jev-code doctor` names the model it asked. `jev-code --help` lists them.
 
 #### Providers
 

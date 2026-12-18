@@ -233,11 +233,13 @@ impl Engine {
         };
         let discarded = result.is_err() && (!held.is_empty() || streamed_any);
         let mut unshown: Vec<Event> = Vec::new();
+        let mut last_piece = None;
         if let Ok(out) = &mut result {
             let pieces: Vec<&str> = held.iter().filter_map(|e| if let Event::Text(s) = e { Some(s.as_str()) } else { None }).collect();
             let rejoined = answer_segments::rejoin(&out.text, &pieces);
             let streamed = rejoined.is_some() || pieces.iter().any(|s| s.trim() == out.text.trim());
             if let Some(text) = rejoined {
+                last_piece = answer_segments::last_piece(&pieces);
                 out.text = text;
             }
             let answer = out.text.trim();
@@ -255,6 +257,6 @@ impl Engine {
             }
         }
         let shown_live = stream && (!held.is_empty() || streamed_any);
-        Attempt { chosen, tools, seen, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, thrashing: thrashing && !said_no, tool_denied: said_no, background_results, background_noticed, saved_rule, swap, blocked, unshown, shown_live, kept_answer: None }
+        Attempt { chosen, tools, seen, steps, tool_errors, steered, wall_ms: started.elapsed().as_millis() as u64, result, discarded, cancelled, thrashing: thrashing && !said_no, tool_denied: said_no, background_results, background_noticed, saved_rule, swap, blocked, unshown, shown_live, kept_answer: None, last_piece }
     }
 }

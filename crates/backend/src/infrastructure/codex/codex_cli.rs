@@ -61,6 +61,11 @@ struct TurnState {
     /// [`app_server::FIRST_LOOKUP_ID`] for each one's id, so it never collides with jev's own
     /// fixed-id requests.
     next_lookup_id: u64,
+    /// Messages typed during the turn and sent as `turn/steer`, by request id, until the server
+    /// answers (see [`app_server::FIRST_STEER_ID`]).
+    steers: std::collections::HashMap<u64, String>,
+    /// How many `turn/steer` requests this turn has sent.
+    next_steer_id: u64,
 }
 
 /// `on`, `true`, `yes` or `1`, in any case.
@@ -181,6 +186,15 @@ impl Backend for CodexBackend {
 
     fn interactive(&self) -> bool {
         true
+    }
+
+    /// `turn/steer` adds a typed message to the running turn, as Claude Code's stdin does.
+    fn steerable(&self) -> bool {
+        true
+    }
+
+    fn steer_line(&self, text: &str) -> Option<String> {
+        self.steer_request(text)
     }
 
     fn refine_capabilities(&self, capabilities: &mut crate::Capabilities) {

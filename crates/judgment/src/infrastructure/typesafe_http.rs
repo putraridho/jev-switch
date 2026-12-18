@@ -12,9 +12,25 @@ pub struct TypeSafe {
     http: std::sync::OnceLock<reqwest::Client>,
     /// Whether secrets in what is sent are masked first (see [`TypeSafe::masking`]).
     mask: bool,
+    /// The Jev model every request asks for (see [`model`]).
+    model: String,
 }
 
 const TYPESAFE_URL: &str = "https://api.typesafe.ai/v1/systemone";
+
+/// The Jev model asked for when `JEV_MODEL` is not set: a pinned version, as TypeSafe advises
+/// for production, so routing does not shift when TypeSafe moves its `jev-latest` alias.
+/// Jev 1.16 is TypeSafe's long-term-support model (supported through at least 2028-12-16).
+/// The routing thresholds were tuned on 1.14; on the 30 `tune` cases (2026-12-18), 1.16 sent
+/// every case to the same model as 1.14, with its scores varying by up to about 0.07 between
+/// runs. `JEV_MODEL=jev-1.14.0` goes back to 1.14.
+pub const DEFAULT_MODEL: &str = "jev-1.16.0";
+
+/// The Jev model to ask for: `JEV_MODEL` (environment or env file) when it is set, such as
+/// `jev-1.14.0` or `jev-latest`; otherwise [`DEFAULT_MODEL`].
+pub fn model(setting: Option<&str>) -> String {
+    setting.map(str::trim).filter(|m| !m.is_empty()).unwrap_or(DEFAULT_MODEL).to_string()
+}
 
 /// Backstop for every Jev request. Routing applies its own shorter limit
 /// (`Router::jev_timeout`); batch tools (`route`, `tune`) rely on this one.
@@ -45,17 +61,18 @@ impl TypeSafe {
         let key = key_lookup()
             .context("Jev key not found: set TYPESAFE_API_KEY or JEV_API_KEY, or put JEV_API_KEY=... in ~/.jev-router.env")?;
         let url = endpoint(jev_shared::infrastructure::env_file::lookup("JEV_TYPESAFE_URL").as_deref());
-        Ok(Self { key, url, http: std::sync::OnceLock::new(), mask: false })
+        let model = model(jev_shared::infrastructure::env_file::lookup("JEV_MODEL").as_deref());
+        Ok(Self { key, url, http: std::sync::OnceLock::new(), mask: false, model })
     }
 
     /// A client for a different endpoint (tests, proxies).
     pub fn with_url(key: &str, url: &str) -> Self {
-        Self { key: key.into(), url: url.into(), http: std::sync::OnceLock::new(), mask: false }
+        Self { key: key.into(), url: url.into(), http: std::sync::OnceLock::new(), mask: false, model: DEFAULT_MODEL.into() }
     }
 
     /// A placeholder client when no Jev key is configured, so routing falls back cleanly.
     pub fn unconfigured() -> Self {
-        Self { key: String::new(), url: String::new(), http: std::sync::OnceLock::new(), mask: false }
+        Self { key: String::new(), url: String::new(), http: std::sync::OnceLock::new(), mask: false, model: DEFAULT_MODEL.into() }
     }
 
     /// Mask secrets (token shapes, `KEY=value` settings, bearer tokens, private keys) in every
@@ -65,6 +82,11 @@ impl TypeSafe {
         self
     }
 
+    /// The Jev model this client asks for.
+    pub fn model_name(&self) -> &str {
+        &self.model
+    }
+
     async fn ask(&self, mut state: Value, questions: Value) -> Result<Value> {
         if self.mask {
             mask_strings(&mut state);
@@ -72,7 +94,7 @@ impl TypeSafe {
         if self.key.is_empty() {
             bail!("Jev key not configured");
         }
-        let req = json!({ "state": state, "model": "jev-latest", "questions": questions });
+        let req = json!({ "state": state, "model": self.model, "questions": questions });
         let resp = self
             .http
             .get_or_init(http_client)
@@ -140,6 +162,15 @@ mod tests {
         assert_eq!(endpoint(Some("")), TYPESAFE_URL);
         assert_eq!(endpoint(Some("  ")), TYPESAFE_URL);
         assert_eq!(endpoint(Some(" http://127.0.0.1:9/v1/systemone ")), "http://127.0.0.1:9/v1/systemone");
+    }
+
+    #[test]
+    fn the_model_is_pinned_unless_jev_model_names_another() {
+        assert_eq!(model(None), DEFAULT_MODEL);
+        assert_eq!(model(Some(" ")), DEFAULT_MODEL);
+        assert_eq!(model(Some(" jev-1.14.0 ")), "jev-1.14.0");
+        assert_eq!(model(Some("jev-latest")), "jev-latest");
+        assert_eq!(TypeSafe::with_url("k", "http://x").model_name(), DEFAULT_MODEL);
     }
 
     /// A loopback server that answers one request with `answers` and returns the exact

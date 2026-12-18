@@ -93,7 +93,8 @@ impl From<&FileChange> for FileOut {
 pub struct JsonResult {
     status: Status,
     exit_code: i32,
-    /// The answer; empty unless the turn answered.
+    /// The answer, as the text output prints it ([`TurnReport::deliverable`]); empty unless
+    /// the turn answered.
     answer: String,
     /// Why the turn did not answer; empty when it did.
     message: String,
@@ -110,7 +111,7 @@ impl JsonResult {
         Self {
             status: report.status.into(),
             exit_code: views::turns::exit_code(report.status),
-            answer: report.text.trim_end().to_string(),
+            answer: report.deliverable().trim_end().to_string(),
             message: report.message.clone(),
             provider: report.provider.map(|p| p.as_str().to_string()),
             model: report.model.clone(),
@@ -134,6 +135,7 @@ mod tests {
 
     fn report(status: TurnStatus, text: &str) -> TurnReport {
         TurnReport {
+            last_piece: None,
             status,
             text: text.to_string(),
             message: String::new(),
@@ -163,6 +165,13 @@ mod tests {
             line,
             "{\"status\":\"answered\",\"exit_code\":0,\"answer\":\"done\",\"message\":\"\",\"provider\":\"claude\",\"model\":\"claude-sonnet-5-5\",\"attempts\":1,\"elapsed_ms\":1500,\"usage\":{\"input_tokens\":10,\"cached_input_tokens\":4,\"output_tokens\":2},\"files\":[]}"
         );
+    }
+
+    #[test]
+    fn an_answer_written_in_pieces_is_its_last_piece() {
+        let mut r = report(TurnStatus::Answered, "I'll check the news first.\n\nThe digest.\n\nThe digest is sent.");
+        r.last_piece = Some("The digest is sent.".into());
+        assert!(JsonResult::of(&r, 5).line().contains("\"answer\":\"The digest is sent.\""));
     }
 
     #[test]

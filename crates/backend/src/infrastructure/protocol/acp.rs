@@ -87,7 +87,11 @@ pub(crate) struct Acp {
     /// The session id: taken from `session/new`'s answer, or recorded from the request when
     /// resuming, since `session/resume` does not echo it.
     session: Option<String>,
+    /// Every piece of answer text of the turn, run together as the agent streamed it.
     text: String,
+    /// Where the piece being written starts in `text`: what came before it was sent as
+    /// [`Event::Text`] when a tool call ended it (see [`Acp::piece_so_far`]).
+    piece_start: usize,
     usage: Usage,
     outbound: Vec<String>,
     calls: HashMap<String, Value>,
@@ -386,6 +390,7 @@ impl Acp {
         let prompt = self.prompt_blocks(req);
         self.active = true;
         self.text.clear();
+        self.piece_start = 0;
         self.calls.clear();
         self.announced.clear();
         self.awaiting.clear();
@@ -423,6 +428,7 @@ impl Acp {
         let running = self.calls.values().filter(|c| c["kind"] == "execute" && c["status"] == "in_progress").count();
         let mut out: Vec<Event> = self.thought_so_far().into_iter().collect();
         out.extend(self.results_in_order(true));
+        out.extend(self.piece_so_far());
         out.extend(jev_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint));
         if let Some(usage) = prompt_usage::reported(&result["usage"], self.usage.context_tokens,
                 self.usage.window_tokens) {

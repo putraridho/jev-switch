@@ -113,7 +113,9 @@ impl Repl {
     }
 
     /// `-p`: one turn; the answer alone on stdout (laid out for the terminal when stdout is
-    /// one), everything else on stderr. The process exit code.
+    /// one), everything else on stderr. The answer is what the model wrote after its last
+    /// tool call ([`TurnReport::deliverable`]): what it said before, such as "I'll check the
+    /// news first", narrates work nobody watched. The process exit code.
     pub async fn one_shot(&mut self, prompt: &str, interrupt: &mut dyn Interrupt) -> i32 {
         let prompt = self.take_attachments(prompt);
         self.engine.read_prompt_route(&prompt);
@@ -122,7 +124,7 @@ impl Repl {
             TurnEnd::Aborted => 130,
             TurnEnd::Done(report, elapsed) => {
                 if report.status == TurnStatus::Answered {
-                    let text = uifmt::answer_text(report.text.trim_end(), self.out_style(), self.console.width());
+                    let text = uifmt::answer_text(report.deliverable().trim_end(), self.out_style(), self.console.width());
                     self.console.out(&text);
                 }
                 self.finish(&report, elapsed);
