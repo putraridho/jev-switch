@@ -43,7 +43,8 @@ Type a request and press Enter. Press `/` for the command list and `Shift-Tab` t
 permission modes. `jev-code doctor` checks your setup and says what to run for each gap; `/update`
 installs a newer version when one is out. To route inside Claude Code instead, run `jev-claude`.
 
-No key is needed. A Jev key (`JEV_API_KEY` in `~/.jev-router.env`) is optional: it adds per-turn
+No key is needed. A Jev key is optional (the first start asks for one once; `jev-code key` adds or
+changes it, in `~/.kael.env`): it adds per-turn
 judgment of task type and difficulty, at the cost of one extra call per turn (see below).
 
 ## Data flow & privacy

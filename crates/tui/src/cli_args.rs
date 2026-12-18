@@ -37,6 +37,8 @@ pub enum Action {
     Uninstall { yes: bool },
     /// `agents`: list every worker still open on this machine, of any project.
     Agents,
+    /// `key`: ask for the Jev key and save it in the key file.
+    Key,
     /// `check <comments|feature-map> [args]`: run one of the project checks jev-code ships.
     Check { check: Builtin, args: Vec<String> },
     /// `trial export [file]` / `trial report [files]`: the routing trial's numbers.
@@ -92,7 +94,7 @@ impl std::fmt::Display for UsageError {
 impl std::error::Error for UsageError {}
 
 /// The short usage printed under a usage error.
-pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code agents [--no-color]\n       jev-code check <comments|feature-map> [args]\n       jev-code trial export [file] | report [exports...]\ntry `jev-code --help`";
+pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code key\n       jev-code agents [--no-color]\n       jev-code check <comments|feature-map> [args]\n       jev-code trial export [file] | report [exports...]\ntry `jev-code --help`";
 
 fn err<T>(message: impl Into<String>) -> Result<T, UsageError> {
     Err(UsageError(message.into()))
@@ -132,6 +134,13 @@ where
                 ["--yes" | "-y"] => Action::Uninstall { yes: true },
                 _ => return err("usage: jev-code uninstall [--yes]"),
             };
+            return Ok(out);
+        }
+        if first && arg == "key" {
+            if let Some(extra) = it.next() {
+                return err(format!("unexpected argument `{extra}`: usage: jev-code key (the key is asked for, so it never lands in your shell history)"));
+            }
+            out.action = Action::Key;
             return Ok(out);
         }
         if first && arg == "agents" {
@@ -262,6 +271,8 @@ USAGE:
                                      (also `jev-code -u`, `--update` or `--upgrade`)
   jev-code uninstall [--yes]         remove the installed jev-code programs and the jev-orchestrate
                                      mod; settings, API key, sessions and the audit log stay
+  jev-code key                       save your Jev key (optional) in the key file without editing it;
+                                     the key is asked for and not shown
   jev-code agents [--no-color]       list the workers still open on this machine, in any project:
                                      they keep running after their terminal closes
   jev-code check comments [--count|--max N|--dry-run|--fix] [dir]
@@ -512,6 +523,8 @@ mod tests {
         }
         assert!(bad(&["proj", "-u"]).contains("-u"), "only first, like `update`");
         assert_eq!(ok(&["./update"]).dir, Some(PathBuf::from("./update")), "a folder called update is reachable");
+        assert_eq!(ok(&["key"]).action, Action::Key);
+        assert!(bad(&["key", "ts_abc"]).contains("usage: jev-code key"), "a key on the command line would land in shell history");
         assert_eq!(ok(&["uninstall"]).action, Action::Uninstall { yes: false });
         assert_eq!(ok(&["uninstall", "--yes"]).action, Action::Uninstall { yes: true });
         assert!(bad(&["uninstall", "now"]).contains("jev-code uninstall [--yes]"));

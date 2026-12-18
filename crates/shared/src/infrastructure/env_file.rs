@@ -117,6 +117,50 @@ pub fn parse_any(text: &str, names: &[&str]) -> Option<String> {
     })
 }
 
+/// `text` with `name` set to `value`: the first line that sets `name` is replaced (so it wins,
+/// since the first non-empty value is read), else the first commented-out `# name=` line, else a
+/// new line is added at the end. Every other line is kept as it was.
+pub fn set_line(text: &str, name: &str, value: &str) -> String {
+    let key_of = |line: &str| -> Option<String> {
+        let line = line.trim().trim_start_matches("export ").trim();
+        line.split_once('=').map(|(k, _)| k.trim().to_string())
+    };
+    let commented = |line: &str| line.trim_start().strip_prefix('#').and_then(key_of).is_some_and(|k| k == name);
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let target = lines.iter().position(|l| key_of(l).as_deref() == Some(name)).or_else(|| lines.iter().position(|l| commented(l)));
+    let new_line = format!("{name}={value}");
+    match target {
+        Some(i) => lines[i] = new_line,
+        None => lines.push(new_line),
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+/// Set `name` to `value` in the key file at `path`, creating it when it is missing. The file
+/// holds secrets, so on Unix it is made readable by its owner only (mode 600).
+pub fn save_setting(path: &Path, name: &str, value: &str) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(path)?, set_line(&text, name, value).as_bytes())?;
+    #[cfg(unix)]
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    Ok(())
+}
+
+/// Where the key file is for this process: the override, else the one in the home folder.
+pub fn key_file() -> Option<PathBuf> {
+    env_file_path(env_file_override(), std::env::var("HOME").ok())
+}
+
 /// [`parse_any`] for a single name.
 pub fn parse(text: &str, name: &str) -> Option<String> {
     parse_any(text, &[name])
@@ -335,6 +379,32 @@ mod tests {
         assert_eq!(std::fs::read_to_string(home.join(".jev-router.env")).unwrap(), "JEV_THEME=dark\n", "old readers still see the keys");
         assert!(!move_key_file_to_kael(&home).unwrap(), "a second start moves nothing");
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn setting_a_line_replaces_the_first_setting_or_comment_or_appends() {
+        assert_eq!(set_line("", "JEV_API_KEY", "k"), "JEV_API_KEY=k\n");
+        assert_eq!(set_line("A=1\n", "JEV_API_KEY", "k"), "A=1\nJEV_API_KEY=k\n");
+        assert_eq!(set_line("A=1\nexport JEV_API_KEY=old\nB=2\n", "JEV_API_KEY", "k"), "A=1\nJEV_API_KEY=k\nB=2\n");
+        assert_eq!(set_line("# the Jev key\n# JEV_API_KEY=\nA=1\n", "JEV_API_KEY", "k"), "# the Jev key\nJEV_API_KEY=k\nA=1\n");
+        assert_eq!(set_line("JEV_API_KEY_OLD=x\n", "JEV_API_KEY", "k"), "JEV_API_KEY_OLD=x\nJEV_API_KEY=k\n", "a longer name is another setting");
+        assert_eq!(parse(&set_line("JEV_API_KEY=\nJEV_API_KEY=old\n", "JEV_API_KEY", "new"), "JEV_API_KEY").as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn saving_a_setting_creates_an_owner_only_file_and_keeps_other_lines() {
+        let dir = std::env::temp_dir().join(format!("jev-save-setting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(".kael.env");
+        save_setting(&path, "JEV_API_KEY", "first").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "JEV_API_KEY=first\n");
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions()) & 0o777, 0o600);
+        std::fs::write(&path, "JEV_THEME=dark\nJEV_API_KEY=first\n").unwrap();
+        save_setting(&path, "JEV_API_KEY", "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "JEV_THEME=dark\nJEV_API_KEY=second\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

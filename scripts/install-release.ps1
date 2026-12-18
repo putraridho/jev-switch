@@ -116,7 +116,7 @@ try {
         if (Test-Path $old) {
             Write-Host "note: an older jev-code is in $(Split-Path $old) and may come first on PATH; remove it to use the installed one"
         }
-        Write-Host "next: add your JEV_API_KEY to $env:USERPROFILE\.jev-router.env, then run: jev-code doctor"
+        Write-Host "next: run jev-code (it asks once for a Jev key, which is optional; jev-code key adds or changes it later), or jev-code doctor to check the setup"
         return
     }
     if (-not $Portable) { Write-Host "note: release $tag has no MSI for $platform; using the portable zip" }
@@ -147,7 +147,7 @@ try {
     if (($env:PATH -split ';') -notcontains $Dest) {
         Write-Host "note: $Dest is not on your PATH; add it to run jev-code from anywhere"
     }
-    Write-Host "next: add your JEV_API_KEY to $env:USERPROFILE\.jev-router.env, then run: jev-code doctor"
+    Write-Host "next: run jev-code (it asks once for a Jev key, which is optional; jev-code key adds or changes it later), or jev-code doctor to check the setup"
 } finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }

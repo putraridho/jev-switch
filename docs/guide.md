@@ -282,8 +282,7 @@ moves to the next one if it hits a limit.
 ```bash
 ./scripts/install.sh          # builds release; installs jev-code, jev-ask, jev-delegate-mcp,
                               # jev-chat, jev-gateway and jev-claude into ~/.local/bin
-cp .jev-router.env.example ~/.jev-router.env && chmod 600 ~/.jev-router.env
-$EDITOR ~/.jev-router.env     # optional: put a Jev key on the JEV_API_KEY= line
+kael key                      # optional: save a Jev key in ~/.kael.env (the first start also asks)
 ```
 
 `jev-delegate-mcp` is the tool `/orchestrate` hands to a planner model; `jev-code` finds it next
