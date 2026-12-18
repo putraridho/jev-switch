@@ -1,6 +1,7 @@
 //! A picker open over the full screen (`/model`, `/mode`, …) and the screen-wide shortcuts:
-//! Ctrl-P opens the command menu, Ctrl-N starts a new session, Ctrl-T watches a worker and
-//! goes back. Choosing in a picker sends the line a person would type (`/model claude`), so it
+//! Ctrl-P opens the command menu, Ctrl-N starts a new session, Ctrl-T watches the worker that
+//! needs the person (else the newest) and, from a worker's view, goes to the next one that
+//! needs them or back. Choosing in a picker sends the line a person would type (`/model claude`), so it
 //! runs exactly what typing it runs (`/worker <id>` from `/agents` opens the worker's view as
 //! typing it does). Inline the picker's sheet is printed instead.
 
@@ -63,8 +64,12 @@ impl App {
             }
             KeyCode::Char('n') => Some(vec![Action::Submit("/new".into())]),
             KeyCode::Char('t') if self.fullscreen => {
-                if self.worker_view.take().is_none() {
+                if self.worker_view.is_none() {
                     return self.worker_command("/worker");
+                }
+                match self.needs_you().first().map(|n| n.worker().id.clone()) {
+                    Some(id) => self.open_worker(&id),
+                    None => self.worker_view = None,
                 }
                 Some(Vec::new())
             }

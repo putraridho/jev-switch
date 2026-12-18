@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{json, Value};
 
 use crate::application::ports::Pilot;
-use crate::domain::worker_pilot::{PilotMessage, PilotQuestion};
+use crate::domain::worker_pilot::{PilotMessage, PilotQuestion, UNWATCHED_GRACE};
 use crate::infrastructure::worker_file::plain_id;
 
 /// A worker counts as watched while jev-code touched its watch file this recently.
@@ -186,6 +186,17 @@ pub fn question(state_dir: &Path, id: &str) -> Option<PilotQuestion> {
     decode_question(&fs::read_to_string(path).ok()?)
 }
 
+/// jev-code's side: how long until worker `id`'s rules answer its question if nobody opens
+/// it: [`WATCH_FRESH`] and then [`UNWATCHED_GRACE`] after jev-code last watched it. `None`
+/// when it was never watched (it cannot have asked then).
+#[must_use]
+pub fn answers_in(state_dir: &Path, id: &str) -> Option<Duration> {
+    let path = file(&pilot_dir(state_dir), id, "watch")?;
+    let at = fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    let since = SystemTime::now().duration_since(at).unwrap_or_default();
+    Some((WATCH_FRESH + UNWATCHED_GRACE).saturating_sub(since))
+}
+
 /// jev-code's side: the person has worker `id` open (call about every second).
 pub fn watching(state_dir: &Path, id: &str) {
     let dir = pilot_dir(state_dir);
@@ -330,6 +341,25 @@ mod tests {
         assert!(!FilePilot::new(&st).watched("w1-6"), "a minute old is stale");
         watching(&st, "w1-6");
         assert!(FilePilot::new(&st).watched("w1-6"));
+        let _ = fs::remove_dir_all(&st);
+    }
+
+    #[test]
+    fn a_question_is_answered_by_the_rules_a_grace_after_the_last_watch() {
+        let st = state("grace");
+        assert_eq!(answers_in(&st, "w1-8"), None, "never watched, never asked");
+        watching(&st, "w1-8");
+        let left = answers_in(&st, "w1-8").unwrap();
+        assert!(left <= WATCH_FRESH + UNWATCHED_GRACE && left > UNWATCHED_GRACE, "{left:?}");
+        let path = pilot_dir(&st).join("w1-8.watch");
+        let set = |ago: u64| fs::File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() - Duration::from_secs(ago)).unwrap();
+        set(20);
+        let left = answers_in(&st, "w1-8").unwrap();
+        assert!(left > Duration::from_secs(13) && left <= Duration::from_secs(15), "{left:?}");
+        set(600);
+        assert_eq!(answers_in(&st, "w1-8"), Some(Duration::ZERO), "long gone: the rules have answered");
+        fs::File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() + Duration::from_secs(60)).unwrap();
+        assert_eq!(answers_in(&st, "w1-8"), Some(WATCH_FRESH + UNWATCHED_GRACE), "a clock that ran ahead counts as just now");
         let _ = fs::remove_dir_all(&st);
     }
 }

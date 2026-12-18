@@ -20,7 +20,7 @@ pub(super) fn read_agent_view(app: &mut App, state: Option<&Path>) {
     if app.agent_saved.is_none() {
         app.agent_saved = Some(saved_rows(state));
     }
-    let asking: Vec<String> = app.workers.iter().filter(|w| w.asks && w.running).map(|w| w.id.clone()).collect();
+    let asking: Vec<String> = app.workers.iter().filter(|w| w.asks.is_some() && w.running).map(|w| w.id.clone()).collect();
     app.agent_questions.retain(|id, _| asking.contains(id));
     for id in asking {
         let answered = app.agent_answered.get(&id).copied();

@@ -6,7 +6,7 @@ fn lk() -> Look {
 }
 
 fn worker(id: &str, running: bool, asks: bool, age_ms: u64) -> WorkerChip {
-    WorkerChip { id: id.into(), provider: "codex".into(), model: "gpt".into(), running, asks, age_ms, tools: 3, ..Default::default() }
+    WorkerChip { id: id.into(), provider: "codex".into(), model: "gpt".into(), running, asks: asks.then(|| crate::app::screen_state::Asked { tool: "Bash".into(), detail: "rm -rf target".into(), answers_in_ms: None }), age_ms, tools: 3, ..Default::default() }
 }
 
 fn rows() -> Vec<Row> {
@@ -32,6 +32,7 @@ fn rows_land_in_their_groups_in_order() {
 fn a_question_beats_running_and_pinned_beats_both() {
     let asking = Row::from_worker(&worker("w1-1", true, true, 0), false, false, "");
     assert_eq!(asking.group, Group::NeedsYou);
+    assert_eq!(asking.approval.as_deref(), Some("Bash rm -rf target"), "the digest names the call it asks about, not its last step");
     assert_eq!(Row::from_worker(&worker("w1-1", true, true, 0), false, true, "").group, Group::Pinned);
     assert_eq!(Row::from_worker(&worker("w1-1", false, false, 0), false, false, "").group, Group::Recent);
 }

@@ -11,6 +11,9 @@ use crate::domain::worker_step::WorkerStep;
 /// its inbox reads, however much the text grows when it is written down.
 pub const MAX_MESSAGE_BYTES: usize = 32 * 1024;
 
+/// How long a worker's question stands once nobody watches it; then its rules answer.
+pub const UNWATCHED_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Something the person sent a running worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PilotMessage {

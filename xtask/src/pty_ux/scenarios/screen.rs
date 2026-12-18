@@ -849,9 +849,12 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
 
     // Back in the chat, a question from w1 shows in the panel, and ctrl t opens it.
     std::fs::write(path_in(&pilot, "w8-1.ask"), r#"{"n":3,"tool":"Bash","detail":"git push"}"#)?;
-    p.expect("asks you", 5, "the panel's mark for a waiting question")?;
+    on_screen(&mut p, "? w1 asks · Bash", 5, "the panel's NEEDS YOU card for a waiting question")?;
+    on_screen(&mut p, "no in 0:", 2, "how long until its rules answer no")?;
+    on_screen(&mut p, "  git push", 2, "what the question would run")?;
+    on_screen(&mut p, "ctrl t, then y or n", 2, "the card says how to answer")?;
     p.send("\x14")?;
-    p.expect("git push", 5, "ctrl t opens the worker that asks, with its card")?;
+    p.expect("asks to run", 5, "ctrl t opens the worker that asks, with its card")?;
     std::fs::remove_file(path_in(&pilot, "w8-1.ask"))?;
     p.send("\x1b")?;
     p.settle(0.4)?;
@@ -885,8 +888,8 @@ fn agents_lists_only_this_conversations_workers_marks_what_ran_while_away_and_en
     std::fs::write(path_in(&path_in(&workers, "logs"), "w7-2.jsonl"), "")?;
     let mut p = Pty::start(w, &["-c", &w.repo], "agents", Some(w.env(FULL)), 140, 34)?;
     p.expect("ask anything", 15, "the input")?;
-    p.expect("ran on while you were away", 10, "the mark on the worker that kept running")?;
-    p.expect("finished while you were away", 10, "the mark on the worker that finished")?;
+    on_screen(&mut p, "◆ w1 codex ran on while away", 10, "the NEEDS YOU line of the worker that kept running")?;
+    on_screen(&mut p, "◆ w2 codex finished while away", 10, "the NEEDS YOU line of the worker that finished")?;
 
     p.send("/agents\r")?;
     p.expect("This conversation's workers.", 10, "the picker")?;
@@ -901,7 +904,7 @@ fn agents_lists_only_this_conversations_workers_marks_what_ran_while_away_and_en
     p.expect("message it", 5, "the view takes messages")?;
     p.send("\x1b")?;
     let fresh = redrawn(&mut p)?;
-    if fresh.contains("ran on while you were away") || !fresh.contains("finished while you were away") {
+    if fresh.contains("ran on while away") || !fresh.contains("finished while away") {
         fail!("opening a worker should clear its mark and only its mark:\n{fresh}");
     }
 
@@ -913,7 +916,7 @@ fn agents_lists_only_this_conversations_workers_marks_what_ran_while_away_and_en
     p.expect("done, waiting for the planner", 10, "a finished worker of this conversation opens")?;
     p.send("\x1b")?;
     let fresh = redrawn(&mut p)?;
-    if fresh.contains("while you were away") || !fresh.contains("w2 codex") {
+    if fresh.contains("while away") || fresh.contains("NEEDS YOU") || !fresh.contains("w2 codex") {
         fail!("every mark is gone once each worker was opened:\n{fresh}");
     }
     if p.printed().contains("elsewhere") {
@@ -969,6 +972,21 @@ fn a_file_another_conversation_changed_during_the_turn_is_not_listed_shown_or_un
 
 /// What a whole redraw of the screen prints, forced by a resize there and back once the
 /// last key has been taken in.
+/// Wait up to `secs` for `needle` in a frame drawn whole (see [`redrawn`]): a row drawn over
+/// an older one in place arrives in pieces, so the bytes printed may never hold it in one go.
+fn on_screen(p: &mut Pty, needle: &str, secs: u64, what: &str) -> R {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        let fresh = redrawn(p)?;
+        if fresh.contains(needle) {
+            return Ok(());
+        }
+        if std::time::Instant::now() >= deadline {
+            fail!("{what}: {needle:?} in a whole frame within {secs}s, got:\n{fresh}");
+        }
+    }
+}
+
 fn redrawn(p: &mut Pty) -> R<String> {
     p.settle(0.6)?;
     let mark = p.raw.len();

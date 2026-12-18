@@ -195,8 +195,8 @@ pub struct WorkerChip {
     pub failure: Option<String>,
     /// The files a finished worker changed (from the orchestration log).
     pub files: Vec<String>,
-    /// A running worker's question waits for the person.
-    pub asks: bool,
+    /// The question a running worker waits on the person for.
+    pub asks: Option<Asked>,
     /// It worked on while nobody watched: started before this terminal took the
     /// conversation up (a resume, or a new terminal on it).
     pub away: Option<Away>,
@@ -211,6 +211,34 @@ pub struct TakenUp {
     /// When it was last saved before that, about when the person left it: a worker that
     /// finished earlier finished while they were still here.
     pub left_ms: Option<u64>,
+}
+
+/// A worker's question for the person, as the panel shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// The tool (`Bash`) and what it would do (`rm -rf target`).
+    pub tool: String,
+    pub detail: String,
+    /// How long, when it was read, until its rules answer no if nobody opens the worker.
+    pub answers_in_ms: Option<u64>,
+}
+
+/// A worker waiting on the person (see [`App::needs_you`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need<'a> {
+    /// It waits on the answer to a question.
+    Asks(&'a WorkerChip, &'a Asked),
+    /// It ran on, or finished, while the conversation was away, and has not been opened since.
+    Away(&'a WorkerChip, Away),
+}
+
+impl<'a> Need<'a> {
+    /// The worker that waits.
+    pub fn worker(&self) -> &'a WorkerChip {
+        match self {
+            Need::Asks(w, _) | Need::Away(w, _) => w,
+        }
+    }
 }
 
 /// What a worker did while the conversation was away (see [`WorkerChip::away`]).
@@ -477,6 +505,22 @@ impl App {
     /// Whether `key` is the conversation already taken up.
     pub fn has_taken_up(&self, key: &str) -> bool {
         self.taken_up.as_ref().is_some_and(|t| t.key == key)
+    }
+
+    /// The workers waiting on the person, most pressing first: those with a question (the one
+    /// whose rules answer soonest first), then those that ran on or finished while the
+    /// conversation was away. The worker being watched is not among them: its view already
+    /// shows its question. `ctrl t` opens the first.
+    pub fn needs_you(&self) -> Vec<Need<'_>> {
+        let watched = self.worker_view.as_ref().map(|v| v.id.as_str());
+        let others = || self.workers.iter().filter(move |w| Some(w.id.as_str()) != watched);
+        let mut asking: Vec<Need<'_>> = others().filter(|w| w.running).filter_map(|w| w.asks.as_ref().map(|q| Need::Asks(w, q))).collect();
+        asking.sort_by_key(|n| match n {
+            Need::Asks(_, q) => q.answers_in_ms.unwrap_or(u64::MAX),
+            Need::Away(..) => u64::MAX,
+        });
+        let away = others().filter(|w| !(w.running && w.asks.is_some())).filter_map(|w| w.away.map(|a| Need::Away(w, a)));
+        asking.into_iter().chain(away).collect()
     }
 
     /// Take the workers as read at `now`, noting when each became ready to review. Workers

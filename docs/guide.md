@@ -464,7 +464,8 @@ stopped it. Both work in any case. A line that starts with a path (`/src/main.rs
 a message; another `/` command goes back to the chat and runs there, and a mistyped one is kept
 in the box. A message can be 32 KB at most. A tool call the worker's rules would refuse is put
 to you while you watch (`w3 asks to run`, `y` allows it, `n` refuses it, with caps lock too);
-while it waits, the panel marks the worker `asks you` and Ctrl-T opens it. Once you leave the
+while it waits, the panel's NEEDS YOU card shows the question, what it runs and how long until
+the rule answers it (`? w3 asks · Bash … no in 0:24`), and Ctrl-T opens it. Once you leave the
 view for 30 seconds, the rule answers. Only workers whose CLI asks jev-code about tool calls (Antigravity,
 and Grok over ACP) can ask; Claude Code and Codex workers decide inside their own CLI. The privacy policy and the secret scan apply to every message, as to a brief.
 A turn given a team shows the gate's score and the planner under its route row
