@@ -1,9 +1,7 @@
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use super::found::{find, find_one, program, valid_name, PanelDef};
 use super::ink::{ink_lines, paint, Span, Tone};
-use super::*;
 use crate::render::look::{Look, DARK};
 use crate::render::{ColorDepth, Style};
 
@@ -123,7 +121,9 @@ fn a_line_is_cut_to_the_panel_and_no_colour_means_no_escapes() {
 
 #[cfg(unix)]
 mod running {
+    use super::super::*;
     use super::*;
+    use std::time::{Duration, Instant};
     use super::super::runner::{run_once, Outcome, OUTPUT_MOST, TIMEOUT};
 
     fn script(dir: &Path, name: &str, body: &str) -> PanelDef {
