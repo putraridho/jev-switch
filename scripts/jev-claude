@@ -4,7 +4,9 @@
 # Starts the gateway if it isn't running. Plain `claude` is unaffected.
 set -euo pipefail
 ADDR="${JEV_GATEWAY_ADDR:-127.0.0.1:18780}"
-STATE="${XDG_STATE_HOME:-$HOME/.local/state}/jev-router"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+STATE="$STATE_HOME/kael"
+[ ! -e "$STATE" ] && [ -d "$STATE_HOME/jev-router" ] && STATE="$STATE_HOME/jev-router"
 mkdir -p "$STATE"
 # Start on a clean screen, right before handing the terminal to Claude Code. Only on a
 # terminal, and never on a dumb one: a piped or dumb run must not get escape codes. This
