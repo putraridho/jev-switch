@@ -62,7 +62,7 @@ if ($Uninstall) {
     Remove-Item (Join-Path $mods 'jev-orchestrate') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $mods 'jev-orchestrate.new') -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "removed the portable jev-code programs from $Dest and the jev-orchestrate mod from $mods"
-    Write-Host "kept your settings, API key, sessions and audit log ($env:USERPROFILE\.jev-router.env and $env:USERPROFILE\.local\state\jev-router)"
+    Write-Host "kept your settings, API key, sessions and audit log ($env:USERPROFILE\.kael.env and $env:USERPROFILE\.local\state\kael, or the older .jev-router.env and state\jev-router)"
     exit $status
 }
 

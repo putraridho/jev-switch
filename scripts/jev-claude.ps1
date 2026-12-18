@@ -6,7 +6,9 @@ $ErrorActionPreference = 'Stop'
 $addr = if ($env:JEV_GATEWAY_ADDR) { $env:JEV_GATEWAY_ADDR } else { '127.0.0.1:18780' }
 $home_dir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
 $stateRoot = if ($env:XDG_STATE_HOME) { $env:XDG_STATE_HOME } else { Join-Path $home_dir '.local\state' }
-$state = Join-Path $stateRoot 'jev-router'
+$state = Join-Path $stateRoot 'kael'
+$oldState = Join-Path $stateRoot 'jev-router'
+if (-not (Test-Path $state) -and (Test-Path $oldState)) { $state = $oldState }
 New-Item -ItemType Directory -Force -Path $state | Out-Null
 
 function Test-GatewayUp {
