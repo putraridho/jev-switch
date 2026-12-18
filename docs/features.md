@@ -82,6 +82,7 @@ not-yet-asserted proof).
 | `/cache` | Cache hit rate per provider | `cache_reports_the_hit_rate_and_what_is_warm` |
 | `/worker` | Watch a worker | `agents_and_orchestration_views_show_recorded_workers` |
 | `/agents` | The workers and their state | `agents_and_orchestration_views_show_recorded_workers` |
+| `/agentview` | Every agent and saved session on one screen, grouped by what needs you | `slash_agentview_opens_the_list_on_the_first_row_and_needs_the_full_screen`, `one_and_two_answer_the_selected_workers_question_once` |
 | `/orchestration` | Orchestration state and flow | `workflows_shows_orchestration_and_is_in_the_menu` |
 | `/budget` | Spend, quota and caps | `budget_sets_a_cap_that_the_sheet_and_the_next_start_show` |
 | `/privacy` | Privacy rules and audit trail | `privacy_local_only_switches_on_and_the_sheet_says_so` |
