@@ -140,6 +140,7 @@ impl Engine {
             steered.extend(attempt.steered.iter().cloned());
             tool_calls = tool_calls.saturating_add(attempt.tools.len() as u32);
             self.turn_activity.add_tools(&attempt.tools);
+            self.claim_tools(&attempt.tools);
             if attempt.saved_rule {
                 self.turn_activity.own.push(jev_approval::domain::settings_document::LOCAL_SETTINGS.to_string());
             }

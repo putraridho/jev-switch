@@ -100,6 +100,7 @@ impl Engine {
         self.undone = None;
         self.turn_asked_ms.get_or_insert_with(|| (self.now)());
         self.turn_activity = TurnActivity::default();
+        self.turn_started_ms = self.host.now_ms();
         self.quality.begin_turn();
         if judged.signals(prompt).is_some_and(|s| s.source == jev_routing::domain::decide::SignalSource::Jev && s.correction_p.is_some_and(|p| p >= 0.8))
             && self.previous.is_some() && self.quality.prior.is_some()
@@ -119,6 +120,7 @@ impl Engine {
             }
             self.grade(&mut report, self.quality.verify_ms);
             self.last_changes = report.changes.clone();
+            self.claim_summaries(report.changes.as_ref());
             if let Some(changes) = report.changes.clone() {
                 self.checkpoints.push(Checkpoint { turn: logged_from, changes });
             }
@@ -143,6 +145,7 @@ impl Engine {
     pub(super) async fn changes_since(&self, before: Option<Snapshot>, activity: TurnActivity, cancel: &Cancel, honor_cancel: bool) -> Option<ChangeSummary> {
         let before = before?;
         let after = self.snapshot_tree(cancel, honor_cancel).await?;
+        let activity = self.with_others(activity);
         let summary = summarize_until(self.working_tree.clone()?, self.dir.clone(), before, after, activity, stop_signal(cancel, honor_cancel)).await?;
         (!summary.is_empty()).then_some(summary)
     }

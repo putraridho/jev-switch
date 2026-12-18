@@ -184,6 +184,10 @@ pub trait DelegationLog: Send + Sync {
     /// Append the row for one attempt to the log at `path`; `repo` is the repository the
     /// worker was cut from.
     fn append(&self, path: &str, planner: &str, repo: &Path, a: &AttemptLog);
+    /// Write down in the record at `path` that `conversation` changed `files` (absolute) in
+    /// the main tree just now (see [`jev_shared::application::claimed_changes`]), so another
+    /// conversation's turn in the same folder does not count them as its own.
+    fn claim(&self, _path: &Path, _conversation: &str, _files: &[std::path::PathBuf]) {}
 }
 
 /// What the privacy policy says about a brief.

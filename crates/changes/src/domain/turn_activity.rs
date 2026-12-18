@@ -15,6 +15,10 @@ pub struct TurnActivity {
     /// Files jev-code itself wrote during the turn (the rule an "always" answer saves), as
     /// paths absolute or relative to the turn's folder: never the turn's change, never undone.
     pub own: Vec<String>,
+    /// Files another conversation changed while this turn ran (its edits, its workers'
+    /// merges, its undo), as absolute paths: never this turn's change, listed as changed
+    /// outside it, never undone by it.
+    pub others: Vec<String>,
 }
 
 /// Tools that write the one file their line names.

@@ -84,6 +84,7 @@ impl Engine {
             images: Vec::new(),
             session_dirs: Vec::new(),
             turn_activity: TurnActivity::default(),
+            turn_started_ms: 0,
             persist: None,
             settings: None,
             git_snapshot: None,

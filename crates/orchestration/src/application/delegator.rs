@@ -130,6 +130,8 @@ pub struct Delegator {
     now: Clock,
     idle_timeout: Duration,
     log_path: Option<String>,
+    /// The record of which conversation changed which files; `None` writes nothing there.
+    claims_path: Option<std::path::PathBuf>,
     /// The planner's `provider:model` and the models no worker may use (what the person
     /// ruled out for the planner's turn): the latest planner's, since a host that outlives
     /// planners serves the next turn's planner too ([`Delegator::replan`]).
@@ -187,6 +189,7 @@ impl Delegator {
             now,
             idle_timeout,
             log_path: None,
+            claims_path: None,
             planner: Mutex::default(),
             avoided: Mutex::default(),
             policy,
@@ -232,6 +235,21 @@ impl Delegator {
     pub fn with_log(mut self, path: Option<String>) -> Self {
         self.log_path = path;
         self
+    }
+
+    /// Write down the files this conversation's workers land in the main tree in the
+    /// record at `path` (see [`DelegationLog::claim`]).
+    pub fn with_claims(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.claims_path = path;
+        self
+    }
+
+    /// Write down that this conversation changed `files` (relative to the main tree).
+    fn claim(&self, files: &[String]) {
+        let (Some(path), Some(conversation)) = (&self.claims_path, &self.conversation) else { return };
+        let repo = self.worktrees.repo();
+        let files: Vec<std::path::PathBuf> = files.iter().map(|f| repo.join(f)).collect();
+        self.log.claim(path, conversation, &files);
     }
 
     /// Models no worker may use: what the person ruled out for the planner's turn.

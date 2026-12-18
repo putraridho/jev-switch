@@ -56,6 +56,7 @@ impl Lazy {
         runtime.attach_project(&self.dir);
         let delegator = Delegator::new(runtime, router_judge(router), Box::new(worktrees), adapters::real((self.policy_for)(&state, &self.dir)))
             .with_log(log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl"))
+            .with_claims(Some(state.join(jev_shared::application::claimed_changes::FILE)))
             .with_session(self.conversation.clone())
             .with_auto_merge(auto_merge_on(jev_shared::infrastructure::env_file::lookup("JEV_AUTO_MERGE").as_deref()))
             .with_records(Arc::new(Store { dir: state.join("workers") }))
