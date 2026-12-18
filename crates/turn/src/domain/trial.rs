@@ -15,7 +15,10 @@ pub const SETTING: &str = "JEV_TRIAL";
 
 /// A repository's own check for the trial: one line, the command that tells whether a turn's
 /// changes work (`cargo test -q`). Without it the repository's turns are recorded as unmeasured.
-pub const CHECK_FILE: &str = ".jev/trial-check";
+pub const CHECK_FILE: &str = ".kael/trial-check";
+/// [`CHECK_FILE`]'s name inside the project's folder, which is `.jev/` in a project from before
+/// the rename.
+pub const CHECK_NAME: &str = "trial-check";
 
 /// What `JEV_TRIAL` says: no trial, or a trial whose control side pins this model.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

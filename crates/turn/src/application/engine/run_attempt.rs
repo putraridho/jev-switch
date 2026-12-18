@@ -25,8 +25,8 @@ use super::{Engine, CATCH_UP_TOKENS};
 const KEPT_FAILED_TOOLS: usize = 20;
 const KEPT_FAILED_CHARS: usize = 500;
 
-/// Where the missed turns in full go, under the project.
-const HANDOFF_DIRS: [&str; 2] = [".jev", "handoff"];
+/// Where the missed turns in full go, under the project's folder.
+const HANDOFF_DIR: &str = "handoff";
 
 impl Engine {
     /// The prompt for `provider`: with the catch-up in front when its own session
@@ -54,7 +54,7 @@ impl Engine {
     }
 
     /// When the catch-up for `provider` had to be shrunk, the missed turns in full in
-    /// `<project>/.jev/handoff/<provider>.md` (secrets blanked as in a prompt), and that path
+    /// `<project>/.kael/handoff/<provider>.md` (`.jev/` in a project from before the rename) (secrets blanked as in a prompt), and that path
     /// as the model should name it. Not written when `JEV_DIGEST=off`, when the privacy policy
     /// would keep the full text from `provider`, or when nothing was left out.
     fn handoff_file(&self, provider: ProviderId, catch_up: &str) -> Option<String> {
@@ -67,10 +67,12 @@ impl Engine {
             return None;
         }
         let full = self.guards.blank_secrets(&full);
-        self.host.write_private_under(&self.dir, &HANDOFF_DIRS, ".gitignore", "*\n").ok()?;
+        let folder = jev_shared::domain::kael_names::project_folder_name_with(&self.dir, &|p| self.host.exists(p));
+        let dirs = [folder, HANDOFF_DIR];
+        self.host.write_private_under(&self.dir, &dirs, ".gitignore", "*\n").ok()?;
         let name = format!("{provider}.md");
-        self.host.write_private_under(&self.dir, &HANDOFF_DIRS, &name, &full).ok()?;
-        Some(format!(".jev/handoff/{name}"))
+        self.host.write_private_under(&self.dir, &dirs, &name, &full).ok()?;
+        Some(format!("{folder}/{HANDOFF_DIR}/{name}"))
     }
 
     pub(super) async fn run_attempt(&mut self, chosen: Chosen, prompt: &str, ui: &mut dyn Ui, cancel: &Cancel, may_escalate: bool) -> Attempt {

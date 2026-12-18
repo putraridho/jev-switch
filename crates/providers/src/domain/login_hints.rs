@@ -4,7 +4,7 @@
 use jev_backend::ProviderId;
 
 /// Where keys live when `$JEV_ROUTER_ENV` does not say otherwise; shown in fixes.
-pub const DEFAULT_ENV_PATH: &str = "~/.jev-router.env";
+pub const DEFAULT_ENV_PATH: &str = "~/.kael.env";
 
 /// How to install the CLI behind `provider`: the one source of install hints.
 pub fn install_hint(provider: ProviderId) -> &'static str {

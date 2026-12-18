@@ -76,7 +76,7 @@ pub const COMMANDS: [Cmd; 65] = [
     Cmd { name: "/settings", args: "[files]", group: Group::Info, about: "Browse settings controls, or show file settings and profiles", short: "Settings and controls", example: "", hint: "[files]" },
     Cmd { name: "/commit", args: "[hint]", group: Group::Project, about: "Have the agent commit the changes, in this repo's message style", short: "Commit the changes", example: "/commit the parser fix", hint: "[what changed]" },
     Cmd { name: "/pr", args: "[base]", group: Group::Project, about: "Have the agent prepare (and with gh, open) a pull request", short: "Prepare a pull request", example: "/pr develop", hint: "[base branch]" },
-    Cmd { name: "/team", args: "", group: Group::Project, about: "Show the repo's shared rules from .jev/team.json", short: "The repo's shared team rules", example: "", hint: "" },
+    Cmd { name: "/team", args: "", group: Group::Project, about: "Show the repo's shared rules from .kael/team.json", short: "The repo's shared team rules", example: "", hint: "" },
     Cmd { name: "/profile", args: "[name]", group: Group::Session, about: "Set a permission profile: locked, careful, standard or trusted", short: "Set a permission profile", example: "/profile careful", hint: "locked|careful|standard|trusted" },
     Cmd { name: "/audit", args: "[n]", group: Group::Info, about: "Show the audit log: what was run, with which model, when", short: "What was run, with which model", example: "/audit 10", hint: "[n]" },
     Cmd { name: "/history", args: "", group: Group::Info, about: "Show turns and tokens per day", short: "Turns and tokens per day", example: "", hint: "" },

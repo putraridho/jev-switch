@@ -211,7 +211,7 @@ impl SkillLibrary {
         }
         if let Some(offer) = &s.offer {
             rows.push(section("safety", "", width, lk));
-            rows.extend(crate::render::wrap_to_width("not installed: ⏎ saves it in .jev/skills; read it before you run it", width).iter().map(|l| lk.secondary(l)));
+            rows.extend(crate::render::wrap_to_width("not installed: ⏎ saves it in this project's skills; read it before you run it", width).iter().map(|l| lk.secondary(l)));
             rows.push(String::new());
             rows.push(section("source", "", width, lk));
             rows.push(fit(lk.secondary(&crate::render::clean(&offer.source))));

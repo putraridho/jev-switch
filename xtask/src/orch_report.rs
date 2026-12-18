@@ -360,7 +360,7 @@ const USAGE: &str = "usage: orch-report [-h] [--state STATE] [--since SINCE] [--
 /// argparse's behaviour for these three options: `--opt value`, `--opt=value`, unique prefixes.
 fn parse(args: &[String]) -> Result<Options, String> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let mut o = Options { state: format!("{home}/.local/state/jev-router"), since: String::new(), exclude: Vec::new() };
+    let mut o = Options { state: crate::util::state_folder(&std::path::Path::new(&home).join(".local/state")).display().to_string(), since: String::new(), exclude: Vec::new() };
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];

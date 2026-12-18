@@ -4,7 +4,7 @@
 use crate::domain::orchestration_gate::GateSettings;
 use jev_shared::infrastructure::env_file as envfile;
 
-/// The gate settings as the environment and `~/.jev-router.env` give them now.
+/// The gate settings as the environment and `~/.kael.env` give them now.
 pub fn from_env() -> GateSettings {
     GateSettings::from_settings(envfile::lookup("JEV_ORCH_TRIGGER_P").as_deref(), envfile::lookup("JEV_ORCH_REQUIRE_TOP").as_deref())
 }

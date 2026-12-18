@@ -13,3 +13,14 @@ pub fn lines(program: &str, args: &[&str]) -> Option<Vec<String>> {
     let out = Command::new(program).args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect())
 }
+
+/// Kael's state folder under `base` (`~/.local/state` or `$XDG_STATE_HOME`): `kael`, or the
+/// older `jev-router` while only that one exists (Kael moves it on its next start).
+pub fn state_folder(base: &std::path::Path) -> PathBuf {
+    let (kael, old) = (base.join("kael"), base.join("jev-router"));
+    if !kael.exists() && old.exists() {
+        old
+    } else {
+        kael
+    }
+}

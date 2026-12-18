@@ -179,8 +179,8 @@ case "$last" in
     emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Bash","input":{"command":"./gen.sh"}}]}}'
     echo mine > mine.txt
     echo theirs > theirs.txt
-    mkdir -p "$XDG_STATE_HOME/jev-router"
-    printf '{"ts_ms":99999999999999,"conversation":"1700000000001-9","files":["%s/theirs.txt"]}\n' "$PWD" >> "$XDG_STATE_HOME/jev-router/claimed-changes.jsonl"
+    mkdir -p "$XDG_STATE_HOME/kael"
+    printf '{"ts_ms":99999999999999,"conversation":"1700000000001-9","files":["%s/theirs.txt"]}\n' "$PWD" >> "$XDG_STATE_HOME/kael/claimed-changes.jsonl"
     emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"generated"}]}}'
     answer="Generated mine.txt."
     ;;

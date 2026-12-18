@@ -323,7 +323,7 @@ cooling down after a usage limit, and its billing is allowed. When a turn hits a
 or fails, the next best model gets the same prompt; the failed attempt's output is
 never shown as an answer. Security work never goes to DeepSeek or Grok.
 
-ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
+ENVIRONMENT (each may also be a KEY=VALUE line in ~/.kael.env):
   TYPESAFE_API_KEY | JEV_API_KEY   the Jev key (optional: without one, local rules route)
   JEV_MODEL                  the Jev model to ask (default jev-1.16.0, the LTS model; jev-1.14.0 before)
   JEV_TYPESAFE_URL           a different Jev endpoint (US-only, proxy, test server)

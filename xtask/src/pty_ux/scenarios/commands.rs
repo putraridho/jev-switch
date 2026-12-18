@@ -239,7 +239,7 @@ fn skill_starts_lists_shows_and_completes_a_skill(w: &World) -> R {
     p.send("/skill new db query the database\r")?;
     p.expect("started skill /db", 10, "the new skill")?;
     wait_prompt(&mut p, 5, "the prompt")?;
-    if !exists(&path_in(&w.repo, ".jev/skills/db/SKILL.md")) {
+    if !exists(&path_in(&w.repo, ".kael/skills/db/SKILL.md")) {
         fail!("the skill file should be written in the project");
     }
     p.send("/skill\r")?;

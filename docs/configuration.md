@@ -8,16 +8,23 @@ for the next session.
 
 ## Where settings live
 
-- **`~/.jev-router.env`**: one `KEY=VALUE` per line. Lines starting with `#` are ignored, quotes
+- **`~/.kael.env`**: one `KEY=VALUE` per line. Lines starting with `#` are ignored, quotes
   are optional, and a leading `export ` is allowed. Keep it private with `chmod 600`, because it
-  holds keys. `JEV_ROUTER_ENV`, exported in your shell, names a different file.
+  holds keys. `KAEL_ENV` (or the older `JEV_ROUTER_ENV`), exported in your shell, names a
+  different file. An older `~/.jev-router.env` is still read, after `~/.kael.env`.
 - **Your shell**: a variable set in the environment wins over the file. A few settings are read
   from the shell only; they are listed under [Shell only](#shell-only).
-- **Layered files**: `~/.config/jev-code/config.env` (your defaults),
-  `~/.config/jev-code/profiles/<name>.env` (chosen with `--profile <name>` or `JEV_PROFILE`) and a
-  project's `.jev/config.env` (only `JEV_BELL`, `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`).
-  These win over `~/.jev-router.env`, and the shell wins over them. Keys never go in them.
+- **Layered files**: `~/.config/kael/config.env` (your defaults),
+  `~/.config/kael/profiles/<name>.env` (chosen with `--profile <name>` or `JEV_PROFILE`) and a
+  project's `.kael/config.env` (only `JEV_BELL`, `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`).
+  These win over `~/.kael.env`, and the shell wins over them. Keys never go in them.
   `/config` shows the effective settings and the file each one came from.
+- **Older folders**: on Linux and macOS, the first start moves `~/.config/jev-code` to
+  `~/.config/kael` and `~/.local/state/jev-router` to `~/.local/state/kael`, leaving a link at
+  each old name so older versions still find them. On Windows they stay where they are. A
+  project's `.jev` folder keeps working: Kael still reads it, a file in `.kael` wins over the
+  same file in `.jev`, and a project with only `.jev` gets its new files there too. Rename it
+  to `.kael` once everyone on the project uses Kael.
 
 Login-based providers (Claude, Codex, Grok, Gemini) need nothing here: log in with that tool's
 own command.
@@ -95,7 +102,7 @@ never asked. The screens follow `NO_COLOR` and `--no-color`, and fall back to pl
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `JEV_VERIFY_REUSE` | `off` | Experimental: reuses a check reported by the model. Tool results are not correlated with calls, so concurrent or background tools can cause an incorrect pass. |
-| `JEV_DIGEST` | `on` | Keeps long outputs whole: a long `!command` output is saved to `<project>/.jev/outputs/`, and a shortened catch-up for another provider writes the missed turns to `<project>/.jev/handoff/`; the message names the file and carries a digest. `off` keeps only what fits. |
+| `JEV_DIGEST` | `on` | Keeps long outputs whole: a long `!command` output is saved to `<project>/.kael/outputs/`, and a shortened catch-up for another provider writes the missed turns to `<project>/.kael/handoff/`; the message names the file and carries a digest. `off` keeps only what fits. |
 | `JEV_AUTOCOMPACT` | `90` | Compacts before a message when reported context occupancy reaches this percent. `50` to `99`, or `off`. Unknown occupancy never triggers auto-compaction. |
 | `JEV_BELL` | `on` | Rings the terminal bell after turns taking at least 15 seconds. `off` disables it. |
 | `CODE_IDLE_TIMEOUT_SECS` | `900` | Stops a turn when the tool prints nothing for this long. |
@@ -114,7 +121,7 @@ alike: which front end ran it, the side, whether Jev or the local rules judged i
 provider changed from the turn before, and whether you overrode the side (with `/model`, or by
 naming or ruling out a provider in the message).
 
-A folder is measured when it holds `.jev/trial-check`: its first line that is not blank or a
+A folder is measured when it holds `.kael/trial-check`: its first line that is not blank or a
 `#` comment is the command that checks a turn's changes (for example `cargo test -q`). In a trial
 it runs after each turn that changed files, in place of `/verify`, even when verify is off. A
 folder without it is counted as unmeasured, so its pass rate is not mistaken for one.
@@ -157,7 +164,7 @@ sets it for one session.
 
 ## Logs
 
-All are JSON lines in `~/.local/state/jev-router` unless you name another file.
+All are JSON lines in `~/.local/state/kael` unless you name another file.
 
 | Setting | Default file | What it holds |
 | --- | --- | --- |
@@ -179,7 +186,7 @@ shell; a line in the file alone has no effect.
 | Setting | What it does |
 | --- | --- |
 | `JEV_ROUTER_ENV` | Uses another settings file instead of `~/.jev-router.env`. Must be exported before startup. |
-| `JEV_PROFILE` | The profile in `~/.config/jev-code/profiles/<name>.env`, like `--profile`. |
+| `JEV_PROFILE` | The profile in `~/.config/kael/profiles/<name>.env`, like `--profile`. |
 | `JEV_THEME` | `light` or `dark` palette (default: the terminal's background); `mono` for no colour. |
 | `NO_COLOR` | Set to turn colours off. |
 | `JEV_REDUCED_MOTION`, `REDUCE_MOTION` | `1` keeps the screen still (no animated meter, blink or eased scroll). |
@@ -190,7 +197,7 @@ shell; a line in the file alone has no effect.
 | `JEV_SHOW_NARRATION` | `1` prints what the model says between tool calls into the scrollback. |
 | `JEV_CODE_GUTTER` | `1` adds the speaker column beside an answer printed outside the interactive screen (pipes, `-p`). Off so plain output stays flush left. |
 | `JEV_TOOL_ROWS` | `all` prints every tool call as it comes, with its result and an edit's diff, instead of one row per run. |
-| `JEV_KEYBINDINGS` | Your keybindings file, for example `$HOME/.config/jev-router/keybindings`. |
+| `JEV_KEYBINDINGS` | Your keybindings file. The default is `~/.config/kael/keybindings`; an older `~/.config/jev-router/keybindings` is still read when that one is missing. |
 | `JEV_LOG_MAX_MB` | Log rotation size in MB. Default `50`; `0` disables rotation. |
 | `CODEX_HOME` | Codex's home folder, so both the CLI and its telemetry reader see it. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | Where config, data and state folders go. |

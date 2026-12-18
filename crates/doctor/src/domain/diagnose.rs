@@ -62,7 +62,7 @@ pub struct Report {
     pub routing_note: String,
 }
 
-/// What `~/.jev-router.env` (or `$JEV_ROUTER_ENV`) looks like on disk.
+/// What `~/.kael.env` (or `$JEV_ROUTER_ENV`) looks like on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EnvFileFacts {
     pub path: PathBuf,

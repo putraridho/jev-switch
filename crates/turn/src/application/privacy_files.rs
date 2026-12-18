@@ -7,14 +7,15 @@ use crate::domain::privacy::{Policy, PolicyError, Source};
 
 const RULES_FILE: &str = "privacy.rules";
 
-/// The policy files, user's first: `<state>/privacy.rules`, then `<project>/.jev/privacy.rules`.
+/// The policy files, user's first: `<state>/privacy.rules`, then `<project>/.kael/privacy.rules`
+/// (or the `.jev/privacy.rules` of a project from before the rename).
 /// A missing file is an empty policy; an unreadable file forces local-only mode.
 pub fn load(host: &dyn Host, state_dir: Option<&Path>, project: &Path) -> (Policy, Vec<(PathBuf, PolicyError)>) {
     let mut policy = Policy::default();
     let mut errors = Vec::new();
     let files = [
         (state_dir.map(|d| d.join(RULES_FILE)), Source::User),
-        (Some(project.join(".jev").join(RULES_FILE)), Source::Project),
+        (Some(jev_shared::domain::kael_names::project_file_with(project, RULES_FILE, &|p| host.exists(p))), Source::Project),
     ];
     for (path, source) in files {
         let Some(path) = path else { continue };

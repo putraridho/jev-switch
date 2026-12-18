@@ -100,7 +100,7 @@ impl PastOutcomes {
     }
 }
 
-/// Settings come from the environment or `~/.jev-router.env`, like every other setting.
+/// Settings come from the environment or `~/.kael.env`, like every other setting.
 /// `console`: whether it can put an approval question to a person ([`Console::can_ask`];
 /// otherwise the CLIs run without the host prompt protocol) and whether it can also show the
 /// model's own questions ([`Console::can_question`]; only then is Claude's `AskUserQuestion` left on).

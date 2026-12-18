@@ -226,7 +226,7 @@ pub fn report_text(rows: &[ExportRow]) -> String {
         lines.push(format!("  Every folder ({}) has its own check.", measured.len()));
     } else {
         lines.push(format!(
-            "  Unmeasured (turns without a .jev/trial-check, so their pass rate is left out): {} of {} folders: {}",
+            "  Unmeasured (turns without a .kael/trial-check, so their pass rate is left out): {} of {} folders: {}",
             unmeasured.len(),
             measured.len(),
             unmeasured.join(", ")

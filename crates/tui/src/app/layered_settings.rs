@@ -10,9 +10,9 @@
 //!    ([`PROJECT_KEYS`]): a repository must not pick the binaries that run or the model
 //!    order for whoever opens it.
 //!
-//! The process environment always wins, and these files win over `~/.jev-router.env`. Keys
+//! The process environment always wins, and these files win over `~/.kael.env`. Keys
 //! and tokens never come from these files (they would be committed or shared): they stay in
-//! `~/.jev-router.env`. Everything here is pure over text, so each rule is a unit test;
+//! `~/.kael.env`. Everything here is pure over text, so each rule is a unit test;
 //! [`Layered::load`] only reads the three files.
 
 use crate::render::Notice;
@@ -38,7 +38,7 @@ impl std::fmt::Display for Source {
         match self {
             Self::User => f.write_str("config.env"),
             Self::Profile(name) => write!(f, "profile {name}"),
-            Self::Project => f.write_str(".jev/config.env"),
+            Self::Project => f.write_str(".kael/config.env"),
         }
     }
 }
@@ -104,7 +104,7 @@ impl Layered {
                 if let Some(instead) = jev_shared::domain::retired_settings::replacement(&key) {
                     problems.push(format!("{source}: {key} is no longer read; use {instead}"));
                 } else if is_secret(&key) {
-                    problems.push(format!("{source}: {key} is a secret and stays in ~/.jev-router.env"));
+                    problems.push(format!("{source}: {key} is a secret and stays in ~/.kael.env"));
                 } else if *source == Source::Project && !PROJECT_KEYS.contains(&key.as_str()) {
                     problems.push(format!("{source}: {key} may not be set by a project (allowed: {})", PROJECT_KEYS.join(", ")));
                 } else if !value.is_empty() {
@@ -140,7 +140,7 @@ impl Layered {
             }
             (None, _) => None,
         };
-        let project_text = read(&places.project.join(".jev").join("config.env"));
+        let project_text = read(&jev_shared::application::kael_paths::project_file(&places.project, "config.env"));
         let mut layers: Vec<(Source, &str)> = Vec::new();
         if let Some(t) = &user_text {
             layers.push((Source::User, t));
@@ -200,9 +200,9 @@ pub fn settings_text(layered: &Layered, active: Option<&str>, available: &[Strin
     }
     lines.push(String::new());
     lines.push(style.bold("settings from files"));
-    lines.push(style.dim("  Environment variables win; keys stay in ~/.jev-router.env."));
+    lines.push(style.dim("  Environment variables win; keys stay in ~/.kael.env."));
     if layered.settings.is_empty() {
-        lines.push(style.dim("  none (config.env, profiles/<name>.env, .jev/config.env)"));
+        lines.push(style.dim("  none (config.env, profiles/<name>.env, .kael/config.env)"));
     }
     let width = layered.settings.iter().map(|s| s.key.len()).max().unwrap_or(0);
     for s in &layered.settings {
@@ -265,7 +265,7 @@ mod tests {
         let l = Layered::merge(&[(Source::User, "JEV_PROVIDERS=off\nCODE_PERMISSION_MODE=plan\n"), (Source::Project, "JEV_ORCHESTRATE=off\n")]);
         assert!(l.settings.is_empty(), "{:?}", l.settings);
         let all = l.problems.join("\n");
-        for needle in ["config.env: JEV_PROVIDERS is no longer read; use /provider", "CODE_PERMISSION_MODE is no longer read; use /mode", ".jev/config.env: JEV_ORCHESTRATE is no longer read"] {
+        for needle in ["config.env: JEV_PROVIDERS is no longer read; use /provider", "CODE_PERMISSION_MODE is no longer read; use /mode", ".kael/config.env: JEV_ORCHESTRATE is no longer read"] {
             assert!(all.contains(needle), "{needle} in {all}");
         }
     }

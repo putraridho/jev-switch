@@ -23,7 +23,7 @@ fn provider_state_table_gives_severity_and_exact_first_fix() {
         (Grok, NotLoggedIn, Severity::Warn, "grok (first run installs it, which can take minutes)"),
         (Grok, NotInstalled, Severity::Info, "Install the Grok CLI"),
         (DeepSeek, Ready, Severity::Ok, ""),
-        (DeepSeek, NoKey, Severity::Warn, "Add DEEPSEEK_API_KEY=<key> to ~/.jev-router.env (billed per token)"),
+        (DeepSeek, NoKey, Severity::Warn, "Add DEEPSEEK_API_KEY=<key> to ~/.kael.env (billed per token)"),
         (DeepSeek, NotInstalled, Severity::Info, "Install the DeepSeek Harness (`dsh`)"),
     ];
     for (provider, state, severity, step) in table {
@@ -61,7 +61,7 @@ fn not_installed_gives_install_then_login_steps() {
 fn gemini_fix_offers_the_agy_login_or_a_key_and_says_gemini_cli_is_retired() {
     let r = diagnose(&inputs(vec![av(Gemini, State::NotLoggedIn)]));
     let fix = find(&r, "provider-gemini").fix.join("\n");
-    assert!(fix.contains("GEMINI_API_KEY=<key> in ~/.jev-router.env"));
+    assert!(fix.contains("GEMINI_API_KEY=<key> in ~/.kael.env"));
     assert!(fix.contains("Run `agy` once and sign in"), "{fix}");
     assert!(fix.contains("Gemini CLI's own login is retired"), "{fix}");
 }

@@ -6,7 +6,7 @@
 //!
 //!   cargo run --bin orch_tune [gateway.jsonl] > scores.tsv
 //!
-//! Input: the gateway's decision log (default `~/.local/state/jev-router/gateway.jsonl`).
+//! Input: the gateway's decision log (default `~/.local/state/kael/gateway.jsonl`).
 //! It keeps only the first 200 characters of each prompt and no conversation context,
 //! so long prompts are scored on their start. Output, highest trigger score first:
 //! `multi_part<TAB>sequential<TAB>veto<TAB>prompt` on stdout (see [`columns`]; `veto` is

@@ -43,5 +43,5 @@ fn a_retired_setting_still_set_is_named_with_what_replaces_it() {
     assert_eq!(c.severity, Severity::Warn);
     assert_eq!(c.title, "No longer read: JEV_PROVIDERS, JEV_ALLOW_CREDITS");
     assert!(c.detail.contains("JEV_PROVIDERS: /provider on|off") && c.detail.contains("Max or Ultra"), "{}", c.detail);
-    assert_eq!(c.fix, vec!["Remove them from ~/.jev-router.env or your shell".to_string()]);
+    assert_eq!(c.fix, vec!["Remove them from ~/.kael.env or your shell".to_string()]);
 }

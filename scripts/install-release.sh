@@ -88,7 +88,7 @@ if [ "$mode" = uninstall ]; then
   done
   rm -rf -- "$mods/jev-orchestrate" "$mods/jev-orchestrate.new" || status=1
   echo "removed the portable jev-code programs from $dest and the jev-orchestrate mod from $mods"
-  echo "kept your settings, API key, sessions and audit log (~/.jev-router.env and ~/.local/state/jev-router)"
+  echo "kept your settings, API key, sessions and audit log (~/.kael.env and ~/.local/state/kael)"
   exit "$status"
 fi
 
