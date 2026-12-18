@@ -26,6 +26,7 @@ use crate::render::Style;
 
 mod actions;
 mod agents;
+mod signal;
 mod status;
 mod tty_io;
 mod turn;
@@ -163,11 +164,15 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let mut answer_seen: Option<String> = idle.as_ref().and_then(|(r, _)| r.engine.last_answer()).map(String::from);
 
     let mut title: Option<String> = None;
+    let mut seen_waits = signal::Seen::default();
+    let mut last_input = Instant::now();
+    let mut hooks = idle.as_ref().map(|(r, _)| r.engine.hooks().clone());
     let mut was_working = false;
     let code = loop {
         if let Some((repl, _)) = idle.as_mut() {
             repl.engine.runtime.absorb_late();
             repl.console.flush_notices();
+            hooks = Some(repl.engine.hooks().clone());
             app.providers = provider_chips(repl);
             app.conversation = repl.engine.conversation_key();
             if let Some(key) = app.conversation.clone().filter(|k| !app.has_taken_up(k)) {
@@ -190,7 +195,17 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             }
         }
         if !app.suspended {
-            let activity = if app.approval.is_some() || app.confirm.is_some() || app.elicitation.is_some() || app.asking.is_some() {
+            let waits = signal::waits(&app);
+            let news = seen_waits.news(&waits);
+            if !news.is_empty() && signal::rings(last_input.elapsed(), jev_shared::infrastructure::env_file::lookup("JEV_BELL").as_deref()) {
+                screen.raw("\x07");
+            }
+            if let Some(hooks) = &hooks {
+                for wait in news {
+                    jev_approval::application::extension_hooks::runner::fire(hooks, jev_approval::application::extension_hooks::Event::NeedsYou, wait.tool.as_deref(), Some(&wait.summary));
+                }
+            }
+            let activity = if !waits.is_empty() {
                 Activity::Waiting
             } else if app.working.is_some() {
                 Activity::Running
@@ -216,13 +231,18 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                     && k.kind != KeyEventKind::Release
                     && app.approval.is_none() && app.confirm.is_none()
                     && app.keymap.action(&k).is_none() => {
+                    last_input = Instant::now();
                     match crate::app::host::clipboard::paste_from_clipboard(state_dir.as_deref()).await {
                         Ok(text) => { app.on_paste(&text); Vec::new() }
                         Err(error) => vec![problem_action(&mut app, &error, style)],
                     }
                 }
-                Some(Ok(Event::Key(k))) => key_after_updates(&mut app, &mut rx, k, Instant::now()),
+                Some(Ok(Event::Key(k))) => {
+                    last_input = Instant::now();
+                    key_after_updates(&mut app, &mut rx, k, Instant::now())
+                }
                 Some(Ok(Event::Paste(text))) => {
+                    last_input = Instant::now();
                     let pasted = crate::tty::terminal_environment::sanitize_paste(&text);
                     app.on_paste(&pasted.text);
                     if pasted.truncated {
@@ -242,7 +262,10 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                     last_width = w;
                     Vec::new()
                 }
-                Some(Ok(Event::Mouse(m))) => app.on_mouse(m, Instant::now()),
+                Some(Ok(Event::Mouse(m))) => {
+                    last_input = Instant::now();
+                    app.on_mouse(m, Instant::now())
+                }
                 Some(Ok(_)) => Vec::new(),
                 Some(Err(_)) | None => vec![Action::Quit],
             },

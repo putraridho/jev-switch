@@ -147,6 +147,5 @@ const BELL_AFTER: Duration = Duration::from_secs(15);
 
 /// Whether a turn that took `elapsed` rings the bell: long enough, and `JEV_BELL` is not off.
 pub(super) fn bell_after(elapsed: Duration, setting: Option<&str>) -> bool {
-    let off = setting.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"));
-    elapsed >= BELL_AFTER && !off
+    elapsed >= BELL_AFTER && !crate::tty::title::bell_off(setting)
 }

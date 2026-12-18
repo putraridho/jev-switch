@@ -1,7 +1,6 @@
-//! Look away from a long turn: the terminal's title bar says what the agent is doing and a
-//! bell rings when it needs you or is done.
-
-use std::time::Duration;
+//! Look away from a long turn: the terminal's title bar says what the agent is doing. The
+//! bell rings when a long turn ends (see `repl::session::turn`) and when something new waits
+//! on you (see `app::frontend_loop::signal`).
 
 /// What the agent is doing, as the title bar says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,26 +35,9 @@ pub fn title_sequence(activity: Activity, session: &str) -> String {
     format!("\x1b]0;{} {name}\x07", activity.mark())
 }
 
-pub const BELL: &str = "\x07";
-
-/// A turn shorter than this does not ring: you were still looking.
-pub const BELL_AFTER: Duration = Duration::from_secs(20);
-
-/// Whether moving to `to` after `elapsed` should ring the bell: always when the agent needs
-/// you, and when a turn that took a while is over.
-pub fn should_ring(to: Activity, elapsed: Duration) -> bool {
-    match to {
-        Activity::Waiting => true,
-        Activity::Done | Activity::Failed => elapsed >= BELL_AFTER,
-        Activity::Idle | Activity::Running => false,
-    }
-}
-
-/// What to write to the terminal when the activity changes: the title, and the bell when it
-/// is worth one.
-pub fn on_change(to: Activity, session: &str, elapsed: Duration) -> String {
-    let bell = if should_ring(to, elapsed) { BELL } else { "" };
-    format!("{}{bell}", title_sequence(to, session))
+/// Whether a `JEV_BELL` value turns the bell off (`off`, `0`, `false`, `no`, any case).
+pub fn bell_off(setting: Option<&str>) -> bool {
+    setting.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"))
 }
 
 #[cfg(test)]
@@ -77,15 +59,8 @@ mod tests {
     }
 
     #[test]
-    fn bell_policy() {
-        let long = Duration::from_secs(45);
-        let short = Duration::from_secs(3);
-        assert!(should_ring(Activity::Waiting, short));
-        assert!(should_ring(Activity::Done, long));
-        assert!(should_ring(Activity::Failed, long));
-        assert!(!should_ring(Activity::Done, short));
-        assert!(!should_ring(Activity::Running, long));
-        assert!(on_change(Activity::Done, "s", long).ends_with("\x07\x07"));
-        assert_eq!(on_change(Activity::Done, "s", short).matches('\x07').count(), 1);
+    fn bell_setting() {
+        assert!(!bell_off(None) && !bell_off(Some("on")) && !bell_off(Some("1")));
+        assert!(bell_off(Some("off")) && bell_off(Some(" No ")) && bell_off(Some("FALSE")) && bell_off(Some("0")));
     }
 }

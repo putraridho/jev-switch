@@ -726,7 +726,9 @@ bad command line). A one-shot starts a fresh conversation and leaves your saved 
 `-c` / `--continue` resumes the most recent saved session of the folder (in a session, or with `-p`).
 `-m`/`--model <target>` starts pinned (as `/model`), `--mode <mode>` starts in a permission mode (as `/mode`).
 `--no-color` or `NO_COLOR=1` turns colours and the live line off. A turn of 15 s or more rings
-the terminal bell when it ends (`JEV_BELL=off` to silence it). `jev-code doctor` exits 1 when
+the terminal bell when it ends (`JEV_BELL=off` to silence it). On the full screen the window
+title starts with `?` while anything waits on you (an approval, a question, a worker's question),
+and a new wait rings the bell once when you have not pressed a key for 15 s. `jev-code doctor` exits 1 when
 something is a Problem.
 
 `-p ... --output-format json` prints one JSON object on stdout
@@ -740,7 +742,9 @@ not stop the loop.
 Custom commands, skills and recipes are markdown files in `.jev/commands/`,
 `.jev/skills/` and `.jev/recipes/` (or the same folders in `~/.config/jev-code`): `$ARGUMENTS`
 and `$1` fill in, a `## step` heading per turn in a recipe. `/extensions`, `/recipe`, `/hooks`
-list them; hooks (`hooks.json`) run shell commands before and after tool calls and at turn end,
+list them; hooks (`hooks.json`) run shell commands before and after tool calls, at turn end, and when
+something new waits on you on the full screen (`needs_you`, with the tool and one line such as
+`w2: Bash rm -rf target` in its JSON, so `notify-send` can tell you while you are away),
 and a project's own hooks stay off until `/hooks trust`, which shows the exact commands it
 approves. The trust is for the file as it is then: any change to `.jev/hooks.json` (a pull, a
 branch switch, an agent's edit) turns the project's hooks off again until you trust it anew.
