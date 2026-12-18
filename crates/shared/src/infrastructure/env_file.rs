@@ -117,6 +117,197 @@ pub fn parse_any(text: &str, names: &[&str]) -> Option<String> {
     })
 }
 
+/// The name a `NAME=value` line sets (`export ` allowed), or `None` for a comment, a blank
+/// line or anything else.
+fn setting_name(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let line = line.strip_prefix("export ").map(str::trim_start).unwrap_or(line);
+    let (name, _) = line.split_once('=')?;
+    let name = name.trim();
+    (!name.is_empty() && !name.starts_with('#')).then_some(name)
+}
+
+/// `lines` joined back with the line ending `text` used (`\r\n` when it had one), ending in one.
+fn join_like(text: &str, lines: &[String]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = lines.join(end);
+    out.push_str(end);
+    out
+}
+
+/// `text` with `name` set to `value`. The first line that sets `name` is replaced in place
+/// (keeping an `export ` in front), else the first commented-out `# name=` line, else a line is
+/// added at the end. Any later line that sets `name` again is dropped, so the file holds one
+/// value for it. Every other line, comments included, is kept as it was.
+pub fn set_line(text: &str, name: &str, value: &str) -> String {
+    let commented = |line: &str| line.trim_start().strip_prefix('#').and_then(setting_name) == Some(name);
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let set_at = lines.iter().position(|l| setting_name(l) == Some(name));
+    let exported = set_at.is_some_and(|i| lines[i].trim_start().starts_with("export "));
+    let new_line = format!("{}{name}={value}", if exported { "export " } else { "" });
+    let at = set_at.or_else(|| lines.iter().position(|l| commented(l)));
+    match at {
+        Some(i) => lines[i] = new_line,
+        None => lines.push(new_line),
+    }
+    let at = at.unwrap_or(lines.len() - 1);
+    let kept: Vec<String> = lines.into_iter().enumerate().filter(|(i, l)| *i == at || setting_name(l) != Some(name)).map(|(_, l)| l).collect();
+    join_like(text, &kept)
+}
+
+/// `text` without the lines that set any of `names`; comments and other settings stay.
+pub fn remove_settings(text: &str, names: &[&str]) -> String {
+    let kept: Vec<String> = text.lines().filter(|l| !setting_name(l).is_some_and(|n| names.contains(&n))).map(str::to_string).collect();
+    join_like(text, &kept)
+}
+
+/// The file a write to `path` lands in: `path` itself, or the file it points to when it is a
+/// symlink (a key file kept in a dotfiles folder), so the link stays a link.
+fn link_target(path: &Path) -> PathBuf {
+    let mut at = path.to_path_buf();
+    for _ in 0..8 {
+        match std::fs::read_link(&at) {
+            Ok(to) => at = at.parent().map(|dir| dir.join(&to)).unwrap_or(to),
+            Err(_) => break,
+        }
+    }
+    at
+}
+
+/// How long a save waits for another program saving the same file. It is longer than
+/// [`STALE_LOCK`], so a lock left by a crash is always cleared within one wait.
+const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
+/// A lock file older than this was left by a program that stopped mid-save (a save itself
+/// takes milliseconds).
+const STALE_LOCK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Held while one program saves the key file; the lock file goes when it is dropped.
+struct SaveLock(PathBuf);
+
+impl Drop for SaveLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Take `<file>.lock` next to `target`, so two programs saving at once do not undo each other.
+fn lock(target: &Path) -> std::io::Result<SaveLock> {
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let lock = target.with_file_name(format!("{name}.lock"));
+    let started = std::time::Instant::now();
+    loop {
+        match super::private_file::new_private_file(&lock) {
+            Ok(_) => return Ok(SaveLock(lock)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let age = std::fs::symlink_metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                if age.is_some_and(|age| age > STALE_LOCK) {
+                    let _ = std::fs::remove_file(&lock);
+                } else if started.elapsed() > SAVE_WAIT {
+                    return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, format!("another program is saving {}", target.display())));
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Change the key file at `path` with `edit`, which gets its text (empty when it is missing) and
+/// returns the new text. The file is replaced whole through a temporary file and a rename, so a
+/// crash or a full disk never leaves half a file and never loses the other keys in it. A
+/// symlinked key file is written through, and two programs saving at once take turns.
+///
+/// The file is made readable by its owner only: mode 600 on Unix; on Windows its inherited
+/// access is replaced by one grant to the signed-in user (with `icacls`, as OpenSSH advises for
+/// key files). Returns whether that worked; on Windows a failure leaves the home folder's own
+/// access, which already keeps other users out.
+pub fn update_settings(path: &Path, edit: impl FnOnce(&str) -> String) -> std::io::Result<bool> {
+    let target = link_target(path);
+    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let _lock = lock(&target)?;
+    let text = match std::fs::read_to_string(&target) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let text = edit(&text);
+    retry_while_held(|| super::private_file::write_atomic(&target, &text))?;
+    Ok(restrict_to_owner(&target))
+}
+
+/// Run `write` again a few times while Windows says the file is held (an antivirus or indexer
+/// that has it open for a moment makes the rename fail with access denied).
+#[cfg(windows)]
+fn retry_while_held(write: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match write() {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 8 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50 * tries));
+            }
+            done => return done,
+        }
+    }
+}
+
+/// On Unix a refused write is final.
+#[cfg(not(windows))]
+fn retry_while_held(write: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
+    write()
+}
+
+/// Make `path` readable by its owner only. On Unix the file was written with mode 600.
+#[cfg(unix)]
+fn restrict_to_owner(_path: &Path) -> bool {
+    true
+}
+
+/// Make `path` readable by its owner only: drop the access it inherits and grant the signed-in
+/// user full control, nobody else. The user goes by their security ID (from `whoami /user`),
+/// which is plain ASCII, so a name in another script or code page cannot break the grant.
+#[cfg(windows)]
+fn restrict_to_owner(path: &Path) -> bool {
+    let quiet = |program: &str| {
+        let mut c = std::process::Command::new(program);
+        c.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        c
+    };
+    let Some(sid) = quiet("whoami").args(["/user", "/fo", "csv", "/nh"]).output().ok().filter(|o| o.status.success()).and_then(|o| sid_of(&String::from_utf8_lossy(&o.stdout))) else {
+        return false;
+    };
+    quiet("icacls")
+        .arg(path)
+        .args(["/inheritance:r", "/grant:r"])
+        .arg(format!("*{sid}:F"))
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// The security ID in `whoami /user /fo csv /nh` output (`"DOMAIN\\name","S-1-5-21-…"`).
+#[cfg(any(windows, test))]
+fn sid_of(csv: &str) -> Option<String> {
+    let sid = csv.trim().rsplit(',').next()?.trim().trim_matches('"');
+    (sid.starts_with("S-1-") && sid.chars().all(|c| c.is_ascii_digit() || c == '-' || c == 'S')).then(|| sid.to_string())
+}
+
+/// Set `name` to `value` in the key file at `path` ([`set_line`] through [`update_settings`]).
+pub fn save_setting(path: &Path, name: &str, value: &str) -> std::io::Result<()> {
+    update_settings(path, |text| set_line(text, name, value)).map(|_| ())
+}
+
+/// Where the key file is for this process: the override, else the one in the home folder.
+pub fn key_file() -> Option<PathBuf> {
+    env_file_path(env_file_override(), std::env::var("HOME").ok())
+}
+
 /// [`parse_any`] for a single name.
 pub fn parse(text: &str, name: &str) -> Option<String> {
     parse_any(text, &[name])
@@ -188,6 +379,13 @@ pub fn parse_f64(value: Option<&str>, default: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_security_id_is_read_from_whoami_csv() {
+        assert_eq!(sid_of("\"PC\\Jos\u{e9}\",\"S-1-5-21-1004336348-1177238915-682003330-1001\"\r\n").as_deref(), Some("S-1-5-21-1004336348-1177238915-682003330-1001"));
+        assert_eq!(sid_of("ERROR: something"), None);
+        assert_eq!(sid_of(""), None);
+    }
 
     #[test]
     fn number_settings_fall_back_to_the_default_when_unset_or_not_a_number() {
@@ -335,6 +533,131 @@ mod tests {
         assert_eq!(std::fs::read_to_string(home.join(".jev-router.env")).unwrap(), "JEV_THEME=dark\n", "old readers still see the keys");
         assert!(!move_key_file_to_kael(&home).unwrap(), "a second start moves nothing");
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn setting_a_line_replaces_the_first_setting_or_comment_or_appends() {
+        assert_eq!(set_line("", "JEV_API_KEY", "k"), "JEV_API_KEY=k\n");
+        assert_eq!(set_line("A=1", "JEV_API_KEY", "k"), "A=1\nJEV_API_KEY=k\n", "a file without a last line break gets one");
+        assert_eq!(set_line("A=1\nexport JEV_API_KEY=old\nB=2\n", "JEV_API_KEY", "k"), "A=1\nexport JEV_API_KEY=k\nB=2\n", "`export` is kept");
+        assert_eq!(set_line("# the Jev key\n# JEV_API_KEY=\nA=1\n", "JEV_API_KEY", "k"), "# the Jev key\nJEV_API_KEY=k\nA=1\n");
+        assert_eq!(set_line("JEV_API_KEY_OLD=x\n", "JEV_API_KEY", "k"), "JEV_API_KEY_OLD=x\nJEV_API_KEY=k\n", "a longer name is another setting");
+        assert_eq!(set_line("JEV_API_KEY=\nA=1\nJEV_API_KEY=old\n", "JEV_API_KEY", "new"), "JEV_API_KEY=new\nA=1\n", "a later duplicate is dropped");
+        assert_eq!(set_line("# JEV_API_KEY=\nJEV_API_KEY=old\n", "JEV_API_KEY", "new"), "# JEV_API_KEY=\nJEV_API_KEY=new\n", "a real setting wins over a comment");
+        assert_eq!(set_line("A=1\r\nB=2\r\n", "JEV_API_KEY", "k"), "A=1\r\nB=2\r\nJEV_API_KEY=k\r\n", "Windows line endings are kept");
+    }
+
+    #[test]
+    fn removing_settings_drops_every_line_for_those_names_and_keeps_the_rest() {
+        let text = "# keys\nTYPESAFE_API_KEY=t\nA=1\nexport JEV_API_KEY=k\n# JEV_API_KEY=\nJEV_API_KEY_OLD=x\n";
+        assert_eq!(remove_settings(text, &["JEV_API_KEY", "TYPESAFE_API_KEY"]), "# keys\nA=1\n# JEV_API_KEY=\nJEV_API_KEY_OLD=x\n");
+        assert_eq!(remove_settings("JEV_API_KEY=k\n", &["JEV_API_KEY"]), "");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("jev-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(path).unwrap().permissions()) & 0o777
+    }
+
+    #[test]
+    fn saving_a_setting_creates_an_owner_only_file_and_keeps_other_lines() {
+        let dir = scratch("save-setting");
+        let path = dir.join(".kael.env");
+        save_setting(&path, "JEV_API_KEY", "first").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "JEV_API_KEY=first\n");
+        #[cfg(unix)]
+        assert_eq!(mode(&path), 0o600);
+        std::fs::write(&path, "DEEPSEEK_API_KEY=d\nJEV_API_KEY=first\n").unwrap();
+        save_setting(&path, "JEV_API_KEY", "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "DEEPSEEK_API_KEY=d\nJEV_API_KEY=second\n");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, vec![std::ffi::OsString::from(".kael.env")], "no temporary or lock file is left behind");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_readable_key_file_becomes_owner_only_and_the_key_is_never_written_into_it_while_readable() {
+        let dir = scratch("save-perms");
+        let path = dir.join(".kael.env");
+        std::fs::write(&path, "DEEPSEEK_API_KEY=d\n").unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+        let before = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&path).unwrap());
+        save_setting(&path, "JEV_API_KEY", "k").unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_ne!(std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(&path).unwrap()), before, "a new owner-only file replaced the readable one");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "DEEPSEEK_API_KEY=d\nJEV_API_KEY=k\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_key_file_is_written_through_and_stays_a_link() {
+        let dir = scratch("save-link");
+        std::fs::create_dir(dir.join("dotfiles")).unwrap();
+        std::fs::write(dir.join("dotfiles/kael.env"), "A=1\n").unwrap();
+        let path = dir.join(".kael.env");
+        std::os::unix::fs::symlink("dotfiles/kael.env", &path).unwrap();
+        save_setting(&path, "JEV_API_KEY", "k").unwrap();
+        assert!(std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(dir.join("dotfiles/kael.env")).unwrap(), "A=1\nJEV_API_KEY=k\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_key_file_is_open_to_the_signed_in_user_only() {
+        let dir = scratch("save-acl");
+        let path = dir.join(".kael.env");
+        assert!(update_settings(&path, |_| "JEV_API_KEY=k\n".into()).unwrap(), "icacls narrowed the access");
+        let acl = String::from_utf8_lossy(&std::process::Command::new("icacls").arg(&path).output().unwrap().stdout).to_string();
+        let user = String::from_utf8_lossy(&std::process::Command::new("whoami").output().unwrap().stdout).trim().to_lowercase();
+        assert!(acl.to_lowercase().contains(&user), "{acl}");
+        assert!(!acl.contains("BUILTIN\\Users") && !acl.contains("Everyone") && !acl.contains("(I)"), "nothing inherited, no one else: {acl}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_save_waits_for_another_one_and_clears_a_lock_left_by_a_crash() {
+        let dir = scratch("save-lock");
+        let path = dir.join(".kael.env");
+        let lock = dir.join(".kael.env.lock");
+        std::fs::write(&lock, "").unwrap();
+        let release = std::thread::spawn({
+            let lock = lock.clone();
+            move || {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                std::fs::remove_file(lock).unwrap();
+            }
+        });
+        save_setting(&path, "A", "1").unwrap();
+        release.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "A=1\n");
+        std::fs::write(&lock, "").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+        std::fs::File::options().write(true).open(&lock).unwrap().set_modified(old).unwrap();
+        save_setting(&path, "B", "2").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "A=1\nB=2\n");
+        assert!(!lock.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn many_saves_at_once_lose_nothing() {
+        let dir = scratch("save-race");
+        let path = dir.join(".kael.env");
+        let saves: Vec<_> = (0..8).map(|i| { let path = path.clone(); std::thread::spawn(move || save_setting(&path, &format!("K{i}"), "v").unwrap()) }).collect();
+        saves.into_iter().for_each(|t| t.join().unwrap());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!((0..8).all(|i| text.contains(&format!("K{i}=v\n"))), "{text}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

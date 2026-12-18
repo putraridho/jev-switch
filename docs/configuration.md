@@ -35,6 +35,35 @@ own command.
 | `GEMINI_API_KEY`, `GOOGLE_API_KEY` | unset | Gemini with an API key, instead of `gemini` or `agy` login. |
 | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_GENAI_USE_GCA` | unset | Set one to `1` for Vertex AI or Google Cloud auth with Gemini. |
 
+### Adding the Jev key
+
+`jev-code key` (or `kael key`) is the easy way to set `JEV_API_KEY`. Get a key at
+console.typesafe.ai, under API Keys, then run it and paste the key:
+
+- The key shows as dots with a count, never as text, and Enter checks it with Jev before saving
+  (one small test request; no prompt or file is sent). A key Jev turns down is not saved and you
+  can paste again. A paste of several lines is refused rather than joined into one key. If Jev
+  can't be reached, the key is saved anyway and marked as not checked; `jev-code doctor` checks
+  it later. Esc while Jev checks stops the check and saves nothing.
+- It is saved as `JEV_API_KEY` in `~/.kael.env` (or the file `KAEL_ENV` names). Other lines in the
+  file stay as they are, an older `TYPESAFE_API_KEY` line is replaced, and the file is written in
+  one step and kept readable by you only (on Windows, by your user only).
+- Enter with nothing typed keeps the current key; Esc cancels and changes nothing (exit 130).
+- `jev-code key status` shows whether a key is set, its last four characters (none for a key
+  shorter than 12) and where it comes from. It exits 1 when no key is set, so scripts can check.
+- `jev-code key remove` asks, then takes the line out of the file. `--yes` skips the question,
+  which is needed when no terminal can answer.
+- Piped in (`echo "$KEY" | jev-code key`), it checks and saves without questions; a refused key
+  or an empty pipe exits 2 and nothing is saved. A key on the command line itself is refused, so
+  it never lands in your shell history.
+- A key your shell sets (`JEV_API_KEY` or `TYPESAFE_API_KEY`) is read before the file. The screens
+  say so when that is the case.
+
+The first interactive start with no key and no key file shows a welcome screen that asks for the
+key once. Enter skips, and the skip is remembered. Scripts, `-p` runs and the editor bridge are
+never asked. The screens follow `NO_COLOR` and `--no-color`, and fall back to plain lines on a
+`TERM=dumb` terminal.
+
 ## Routing
 
 | Setting | Default | What it does |

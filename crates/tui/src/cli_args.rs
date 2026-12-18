@@ -37,6 +37,8 @@ pub enum Action {
     Uninstall { yes: bool },
     /// `agents`: list every worker still open on this machine, of any project.
     Agents,
+    /// `key [status | remove [--yes]]`: add, show or remove the Jev key.
+    Key(crate::app::key_setup::KeyAction),
     /// `check <comments|feature-map> [args]`: run one of the project checks jev-code ships.
     Check { check: Builtin, args: Vec<String> },
     /// `trial export [file]` / `trial report [files]`: the routing trial's numbers.
@@ -92,7 +94,7 @@ impl std::fmt::Display for UsageError {
 impl std::error::Error for UsageError {}
 
 /// The short usage printed under a usage error.
-pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code agents [--no-color]\n       jev-code check <comments|feature-map> [args]\n       jev-code trial export [file] | report [exports...]\ntry `jev-code --help`";
+pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code key [status | remove [--yes]]\n       jev-code agents [--no-color]\n       jev-code check <comments|feature-map> [args]\n       jev-code trial export [file] | report [exports...]\ntry `jev-code --help`";
 
 fn err<T>(message: impl Into<String>) -> Result<T, UsageError> {
     Err(UsageError(message.into()))
@@ -132,6 +134,21 @@ where
                 ["--yes" | "-y"] => Action::Uninstall { yes: true },
                 _ => return err("usage: jev-code uninstall [--yes]"),
             };
+            return Ok(out);
+        }
+        if first && arg == "key" {
+            use crate::app::key_setup::KeyAction;
+            let rest: Vec<String> = it.collect();
+            out.action = Action::Key(match rest.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                [] => KeyAction::Set,
+                ["status"] => KeyAction::Status,
+                ["remove"] => KeyAction::Remove { yes: false },
+                ["remove", "--yes" | "-y"] => KeyAction::Remove { yes: true },
+                [extra, ..] if !matches!(*extra, "status" | "remove") => {
+                    return err(format!("unexpected argument `{extra}`: usage: jev-code key [status | remove [--yes]] (the key itself is asked for, so it never lands in your shell history)"))
+                }
+                _ => return err("usage: jev-code key [status | remove [--yes]]"),
+            });
             return Ok(out);
         }
         if first && arg == "agents" {
@@ -262,6 +279,9 @@ USAGE:
                                      (also `jev-code -u`, `--update` or `--upgrade`)
   jev-code uninstall [--yes]         remove the installed jev-code programs and the jev-orchestrate
                                      mod; settings, API key, sessions and the audit log stay
+  jev-code key                       add your Jev key (optional): it is asked for, checked with Jev
+                                     and saved in the key file, readable only by you
+  jev-code key status | remove       show whether a key is set, or remove it
   jev-code agents [--no-color]       list the workers still open on this machine, in any project:
                                      they keep running after their terminal closes
   jev-code check comments [--count|--max N|--dry-run|--fix] [dir]
@@ -512,6 +532,13 @@ mod tests {
         }
         assert!(bad(&["proj", "-u"]).contains("-u"), "only first, like `update`");
         assert_eq!(ok(&["./update"]).dir, Some(PathBuf::from("./update")), "a folder called update is reachable");
+        use crate::app::key_setup::KeyAction;
+        assert_eq!(ok(&["key"]).action, Action::Key(KeyAction::Set));
+        assert_eq!(ok(&["key", "status"]).action, Action::Key(KeyAction::Status));
+        assert_eq!(ok(&["key", "remove"]).action, Action::Key(KeyAction::Remove { yes: false }));
+        assert_eq!(ok(&["key", "remove", "--yes"]).action, Action::Key(KeyAction::Remove { yes: true }));
+        assert!(bad(&["key", "ts_abc"]).contains("usage: jev-code key"), "a key on the command line would land in shell history");
+        assert!(bad(&["key", "status", "x"]).contains("usage: jev-code key"));
         assert_eq!(ok(&["uninstall"]).action, Action::Uninstall { yes: false });
         assert_eq!(ok(&["uninstall", "--yes"]).action, Action::Uninstall { yes: true });
         assert!(bad(&["uninstall", "now"]).contains("jev-code uninstall [--yes]"));
