@@ -328,7 +328,7 @@ fn the_full_screen_draws_in_the_light_palette_and_at_256_colours() {
 #[test]
 fn the_worker_view_keeps_working_beside_the_panel() {
     let mut a = team_app();
-    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0 });
+    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0, question: None });
     let (f, _) = render_full(&a, 140, 30, Instant::now(), OFF);
     assert!(f.rows[1].starts_with("w1 · codex ─") && f.rows[1].contains(" ┊ "), "{}", f.rows[1]);
     let (f, _) = render_full(&a, 80, 30, Instant::now(), OFF);
@@ -341,7 +341,7 @@ fn while_a_worker_is_watched_the_working_row_offers_ctrl_c_since_esc_goes_back()
     a.working = Some(crate::app::screen_state::Working { label: "claude · opus".into(), activity: None, started: Instant::now() });
     let joined = |a: &App| render_full(a, 100, 30, Instant::now(), OFF).0.rows.join("\n");
     assert!(joined(&a).contains("[esc] stop"));
-    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0 });
+    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0, question: None });
     let f = joined(&a);
     assert!(f.contains("[ctrl c] stop") && !f.contains("[esc] stop"), "{f}");
     assert!(f.contains("[esc] back"), "{f}");

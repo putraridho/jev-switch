@@ -70,6 +70,10 @@ impl App {
             self.history.remember(&text);
             return actions;
         }
+        if let Some(actions) = self.pilot_command(text.trim()) {
+            self.history.remember(&text);
+            return actions;
+        }
         self.suggestion = None;
         self.history.remember(&text);
         if self.working.is_some() {

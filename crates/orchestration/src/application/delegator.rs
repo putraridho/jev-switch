@@ -57,6 +57,7 @@ mod background;
 mod held;
 mod land;
 mod outcome;
+mod piloted;
 mod recover;
 mod reservation;
 mod review;
@@ -80,7 +81,7 @@ use crate::domain::worker_part::Part;
 use crate::domain::worker_pick::{available_models, pick_worker_for, render_available_models, WorkerPickError, WorkerView};
 use jev_providers::application::provider_registry::Runtime;
 
-use super::ports::{Adapters, BoxFut, Checks, DelegateApi, DelegationLog, Judge, Liveness, Records, Scanner, WorkerPolicy, Worktrees};
+use super::ports::{Adapters, BoxFut, Checks, DelegateApi, DelegationLog, Judge, Liveness, Pilot, Records, Scanner, WorkerPolicy, Worktrees};
 use background::Task;
 
 type Clock = Box<dyn Fn() -> u64 + Send + Sync>;
@@ -108,6 +109,8 @@ pub struct Delegator {
     /// The registry. Never held across IO or an await.
     live: Mutex<HashMap<String, Worker>>,
     records: Option<Arc<dyn Records>>,
+    /// The person's line to each running worker from jev-code; `None` runs workers alone.
+    pilot: Option<Arc<dyn Pilot>>,
     /// One record write at a time. Each takes a fresh snapshot of the registry when its turn
     /// comes, so the file always ends up as the registry is, whatever the order of writers.
     gate: Arc<tokio::sync::Mutex<()>>,
@@ -165,6 +168,7 @@ impl Delegator {
             backend_factory,
             live: Mutex::new(HashMap::new()),
             records: None,
+            pilot: None,
             gate: Arc::new(tokio::sync::Mutex::new(())),
             owner: liveness.me(),
             conversation: None,
@@ -245,6 +249,13 @@ impl Delegator {
     /// workers. Call [`Delegator::recover`] after.
     pub fn with_records(mut self, records: Arc<dyn Records>) -> Self {
         self.records = Some(records);
+        self
+    }
+
+    /// Let the person steer, stop and restart running workers from jev-code, and answer the
+    /// tool calls a worker's rules would refuse while they watch it.
+    pub fn with_pilot(mut self, pilot: Arc<dyn Pilot>) -> Self {
+        self.pilot = Some(pilot);
         self
     }
 

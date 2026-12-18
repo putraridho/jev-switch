@@ -40,8 +40,11 @@ impl ClaudeBackend {
         if let Some(effort) = self.effort.filter(|_| self.provider == crate::ProviderId::Claude) {
             cmd.args(["--effort", effort.name()]);
         }
-        if self.interactive || sends_image_blocks(self.provider, req) {
+        if self.interactive || self.steering || sends_image_blocks(self.provider, req) {
             cmd.args(["--input-format", "stream-json"]);
+        }
+        if self.steering && !self.interactive {
+            cmd.arg("--replay-user-messages");
         }
         if self.interactive {
             cmd.arg("--replay-user-messages");

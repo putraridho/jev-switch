@@ -74,6 +74,22 @@ pub trait Records: Send + Sync {
     fn note_step(&self, _id: &str, _step: &crate::domain::worker_step::WorkerStep) {}
 }
 
+/// The person's line to a running worker, from jev-code's worker view: what they send it, and
+/// the questions it puts to them while they watch. The delegate server holds one per state
+/// directory; [`crate::infrastructure::worker_pilot_file`] keeps it in files.
+pub trait Pilot: Send + Sync {
+    /// What the person sent worker `id` since the last call, oldest first.
+    fn take(&self, id: &str) -> Vec<crate::domain::worker_pilot::PilotMessage>;
+    /// Whether the person has worker `id` open in jev-code right now.
+    fn watched(&self, id: &str) -> bool;
+    /// Put `question` to the person watching worker `id`, in place of any earlier one.
+    fn ask(&self, id: &str, question: &crate::domain::worker_pilot::PilotQuestion);
+    /// The question to worker `id`'s watcher was answered or withdrawn.
+    fn clear_question(&self, id: &str);
+    /// Worker `id`'s run is over: what was sent it and any question go.
+    fn finish(&self, id: &str);
+}
+
 /// What the MCP server calls. Implemented by [`Delegator`]; tests use a fake.
 pub trait DelegateApi: Send + Sync {
     /// List usable provider/model options currently available for delegation.
@@ -225,7 +241,8 @@ pub trait WorkerPolicy: Send + Sync {
     /// The request that runs a worker in `dir`: plan mode when `read_only`.
     fn request(&self, dir: &Path, model: &str, prompt: String, read_only: bool) -> TurnRequest;
     /// Who answers the tool calls a worker's CLI asks jev-code about, for a worker in `dir`.
-    /// Nobody watches a worker, so the answer is a rule, never a question.
+    /// The rule; while the person watches the worker in jev-code, what it refuses is put to them
+    /// instead (see [`Pilot`]).
     fn approver(&self, dir: &Path, read_only: bool) -> Arc<dyn Approver>;
 }
 

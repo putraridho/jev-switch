@@ -125,3 +125,33 @@ fn left_and_right_go_to_the_other_workers_when_the_box_is_empty() {
     a.on_key(key(KeyCode::Left), now);
     assert!(a.worker_view.is_none(), "← from the first worker goes back to the chat");
 }
+
+#[test]
+fn what_is_typed_in_a_running_workers_view_goes_to_that_worker() {
+    use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+    let mut a = app();
+    screen(&mut a);
+    a.open_worker("w7-1");
+    let now = Instant::now();
+    typed(&mut a, "use the old parser");
+    let out = a.on_key(key(KeyCode::Enter), now);
+    assert!(matches!(out.as_slice(), [Action::Pilot { worker, message: PilotMessage::Say(t) }] if worker == "w7-1" && t == "use the old parser"), "{out:?}");
+    for (line, wanted) in [("/stop", PilotMessage::Stop), ("/restart", PilotMessage::Restart)] {
+        typed(&mut a, line);
+        let out = a.on_key(key(KeyCode::Enter), now);
+        assert!(matches!(out.as_slice(), [Action::Pilot { message, .. }] if *message == wanted), "{line}: {out:?}");
+    }
+    typed(&mut a, "/worker");
+    assert!(!matches!(a.on_key(key(KeyCode::Enter), now).as_slice(), [Action::Pilot { .. }]), "other commands still run as commands");
+
+    a.worker_view.as_mut().unwrap().question = Some(PilotQuestion { number: 4, tool: "Bash".into(), detail: "rm -rf target".into() });
+    let out = a.on_key(key(KeyCode::Char('y')), now);
+    assert!(matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Answer { question: 4, allow: true }, .. }]), "{out:?}");
+    assert!(a.worker_view.as_ref().unwrap().question.is_none());
+
+    a.workers[0].running = false;
+    typed(&mut a, "too late");
+    assert!(a.on_key(key(KeyCode::Enter), now).is_empty(), "a finished worker gets nothing");
+    assert_eq!(a.editor.text(), "too late", "and the text is kept");
+    assert!(a.notice.as_ref().is_some_and(|(n, _)| n.contains("not running")));
+}

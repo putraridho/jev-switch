@@ -3,28 +3,55 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use tokio::sync::mpsc;
+
 use serde_json::Value;
 
-use jev_backend::{self as backend, Effort, Event, Measurement, ProviderId, TurnError, TurnOutcome, Usage};
+use jev_backend::{self as backend, Approver, Effort, Event, Measurement, ProviderId, Steering, TurnError, TurnOutcome, Usage};
 use jev_catalog::domain::model_table::ModelSpec;
 use crate::domain::brief_signals::{worker_task, BriefSignals};
 use crate::domain::delegation::{DelegateRequest, DelegateResult, Landing, ReviewReason};
 use crate::domain::file_patch::{split_patch, truncate_with_note, FileDiff, FileStat, MAX_SUMMARY_CHARS};
 use crate::domain::worker_prompt::{plan_mode_enforced, worker_prompt};
 use crate::domain::worker_part::Part;
+use crate::domain::worker_pilot::{restart_prompt, PilotMessage};
 use crate::domain::worker_step::WorkerStep;
 
 use crate::application::ports::{AttemptLog, CheckRun};
 use super::outcome::{AttemptFailure, AttemptOutcome, Finished, Pending, Verdict};
 use super::held::Held;
+use super::piloted::{Answers, PilotedApprover, LOOK_EVERY};
 use super::reservation::{create_unless_cancelled, CreateSlot, Reservation};
 use super::{lock, Delegator};
 
+/// How one worker's run ended.
+pub(super) enum Ran {
+    /// Its turn ended on its own: an answer or an error.
+    Turn(Box<Result<TurnOutcome, TurnError>>),
+    /// The person stopped it from jev-code.
+    Stopped,
+}
+
+/// How one leg of a worker's run (one CLI turn) ended.
+pub(super) enum Leg {
+    Ended(Result<TurnOutcome, TurnError>),
+    Stop,
+    /// Run it again from its brief, with this message when there is one.
+    Restart(Option<String>),
+}
+
 impl Delegator {
     /// Run the worker CLI in its worktree. Plan usage it reports feeds the spreading.
+    ///
+    /// With a [`crate::application::ports::Pilot`] the person can steer the run from
+    /// jev-code meanwhile: a message goes into the running turn where the CLI takes one, and
+    /// elsewhere the turn is cut and run again from the brief with the message (the
+    /// worktree keeps what it changed); a restart does the same without one, and a stop ends
+    /// the run.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn run_worker(
         &self,
@@ -35,40 +62,149 @@ impl Delegator {
         read_only: bool,
         effort: Option<Effort>,
         hold: Held<'_>,
-    ) -> (Result<TurnOutcome, TurnError>, Vec<String>) {
+    ) -> (Ran, Vec<String>) {
         let mut backend = (self.backend_factory)(spec.provider);
         if let Some(level) = effort {
             backend.set_effort(level);
         }
-        let req = self.policy.request(dir, spec.id, prompt, read_only);
         let mut tools: Vec<String> = Vec::new();
+        let history: Mutex<Vec<WorkerStep>> = Mutex::new(Vec::new());
         let step = |s: WorkerStep| {
+            let s = s.capped();
             if let Some(records) = &self.records {
-                records.note_step(id, &s.capped());
+                records.note_step(id, &s);
+            }
+            let mut kept = lock(&history);
+            kept.push(s);
+            if kept.len() > 64 {
+                kept.drain(..32);
             }
         };
-        let mut on_event = |e: &Event| match e {
-            Event::Tool(summary) => {
-                tools.push(summary.clone());
-                if let Some(records) = &self.records {
-                    records.note_activity(id, tools.len(), summary);
+        let rules = self.policy.approver(dir, read_only);
+        let answers: Answers = Arc::default();
+        let approver: Arc<dyn Approver> = match &self.pilot {
+            Some(pilot) => Arc::new(PilotedApprover { rules, pilot: pilot.clone(), records: self.records.clone(), id: id.to_string(), answers: answers.clone(), asked: AtomicU64::new(0) }),
+            None => rules,
+        };
+        let steerable = backend.steerable();
+        let repo = self.worktrees.repo();
+        let prepare = |text: &str| Some(self.policy.outgoing(text, spec.provider, spec.id, (self.now)()));
+        let brief_prompt = prompt.clone();
+        let mut prompt = prompt;
+        let mut cut = false;
+        let ran = loop {
+            let req = self.policy.request(dir, spec.id, prompt.clone(), read_only);
+            let (tx, rx) = mpsc::unbounded_channel();
+            let steering = steerable.then_some(Steering { rx, prepare: &prepare });
+            let mut on_event = |e: &Event| match e {
+                Event::Tool(summary) => {
+                    tools.push(summary.clone());
+                    if let Some(records) = &self.records {
+                        records.note_activity(id, tools.len(), summary);
+                    }
+                    step(WorkerStep::Tool(summary.clone()));
                 }
-                step(WorkerStep::Tool(summary.clone()));
+                Event::ToolResult { ok, text, .. } => step(WorkerStep::Result { ok: *ok, text: text.clone() }),
+                Event::Text(text) if !text.trim().is_empty() => step(WorkerStep::Said(text.clone())),
+                Event::Thinking(text) if !text.trim().is_empty() => step(WorkerStep::Thought(text.clone())),
+                Event::Steered(_) => step(WorkerStep::Note("it has your message".into())),
+                Event::Plan(plan) => lock(&self.runtime).note_plan(spec.provider, plan.clone()),
+                _ => {}
+            };
+            let turn = backend::run_turn_steered(&*backend, &req, self.idle_timeout, &mut on_event, &*approver, steering);
+            let leg = match &self.pilot {
+                None => Leg::Ended(turn.await),
+                Some(pilot) => {
+                    tokio::pin!(turn);
+                    loop {
+                        tokio::select! {
+                            result = &mut turn => break Leg::Ended(result),
+                            () = tokio::time::sleep(LOOK_EVERY) => {
+                                let sent = pilot.take(id);
+                                if let Some(leg) = self.steer(sent, &repo, spec, steerable, &tx, &answers, &step) {
+                                    break leg;
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            match leg {
+                Leg::Ended(result) => break Ran::Turn(Box::new(result)),
+                Leg::Stop => {
+                    step(WorkerStep::Note("you stopped it".into()));
+                    cut = true;
+                    break Ran::Stopped;
+                }
+                Leg::Restart(message) => {
+                    step(WorkerStep::Note(if message.is_some() { "stopped to restart with your message".into() } else { "you restarted it".into() }));
+                    cut = true;
+                    let recap = restart_prompt(&brief_prompt, &lock(&history), message.as_deref());
+                    prompt = self.policy.outgoing(&recap, spec.provider, spec.id, (self.now)());
+                }
             }
-            Event::ToolResult { ok, text, .. } => step(WorkerStep::Result { ok: *ok, text: text.clone() }),
-            Event::Text(text) if !text.trim().is_empty() => step(WorkerStep::Said(text.clone())),
-            Event::Thinking(text) if !text.trim().is_empty() => step(WorkerStep::Thought(text.clone())),
-            Event::Plan(plan) => lock(&self.runtime).note_plan(spec.provider, plan.clone()),
-            _ => {}
         };
-        let approver = self.policy.approver(dir, read_only);
-        let result = backend::run_turn_with(&*backend, &req, self.idle_timeout, &mut on_event, &*approver).await;
-        let usage = match &result {
-            Ok(outcome) => outcome.usage,
-            Err(error) => error.usage.unwrap_or(Usage { measurement: Measurement::Unavailable, ..Usage::default() }),
+        if let Some(pilot) = &self.pilot {
+            pilot.finish(id);
+        }
+        let usage = match &ran {
+            _ if cut => Usage { measurement: Measurement::Unavailable, ..Usage::default() },
+            Ran::Turn(result) => match result.as_ref() {
+                Ok(outcome) => outcome.usage,
+                Err(error) => error.usage.unwrap_or(Usage { measurement: Measurement::Unavailable, ..Usage::default() }),
+            },
+            Ran::Stopped => Usage { measurement: Measurement::Unavailable, ..Usage::default() },
         };
         hold.settle(&usage);
-        (result, tools)
+        (ran, tools)
+    }
+
+    /// What the person sent the worker since the last look, acted on: answers stored for the
+    /// question that waits, messages passed into the running turn, and a stop or a restart
+    /// (with the messages a CLI could not take mid-turn) returned to end the turn.
+    #[allow(clippy::too_many_arguments)]
+    fn steer(
+        &self,
+        sent: Vec<PilotMessage>,
+        repo: &Path,
+        spec: &'static ModelSpec,
+        steerable: bool,
+        tx: &mpsc::UnboundedSender<String>,
+        answers: &Answers,
+        step: &dyn Fn(WorkerStep),
+    ) -> Option<Leg> {
+        let mut held: Vec<String> = Vec::new();
+        let mut end = None;
+        for message in sent {
+            match message {
+                PilotMessage::Answer { question, allow } => {
+                    lock(answers).insert(question, allow);
+                }
+                PilotMessage::Say(text) => {
+                    step(WorkerStep::You(text.clone()));
+                    let screen = self.policy.screen(repo, &text, &text);
+                    if !screen.permitted.contains(&spec.provider) {
+                        let why = if screen.refusal.is_empty() { format!("{} may not have it", spec.provider) } else { screen.refusal };
+                        step(WorkerStep::Note(format!("not sent: {why}")));
+                    } else if steerable {
+                        let _ = tx.send(text);
+                    } else {
+                        held.push(text);
+                    }
+                }
+                PilotMessage::Stop => end = Some(Leg::Stop),
+                PilotMessage::Restart => {
+                    if end.is_none() {
+                        end = Some(Leg::Restart(None));
+                    }
+                }
+            }
+        }
+        match end {
+            Some(Leg::Stop) => Some(Leg::Stop),
+            _ if !held.is_empty() => Some(Leg::Restart(Some(held.join("\n\n")))),
+            other => other,
+        }
     }
 
     pub(super) fn log_attempt(&self, a: &AttemptLog) {
@@ -141,8 +277,22 @@ impl Delegator {
             Some(note) => self.policy.outgoing(&format!("{note}\n\n{base}"), spec.provider, spec.id, (self.now)()),
             None => self.policy.outgoing(&base, spec.provider, spec.id, (self.now)()),
         };
-        let (result, tools) = self.run_worker(&id, spec, &path, prompt, req.read_only, req.effort, hold).await;
+        let (ran, tools) = self.run_worker(&id, spec, &path, prompt, req.read_only, req.effort, hold).await;
         self.update(&id, |w| w.running = false).await;
+        let result = match ran {
+            Ran::Turn(result) => *result,
+            Ran::Stopped => {
+                if in_place {
+                    self.take(&id).await;
+                } else {
+                    let _ = self.forget(&id).await;
+                }
+                return Err(AttemptOutcome::Stop(format!(
+                    "the person stopped worker {id} ({} {}) from jev-code; nothing of its work was kept. Ask them what they want before delegating this again.",
+                    spec.provider, spec.id
+                )));
+            }
+        };
         let wall_ms = started.elapsed().as_millis() as u64;
         let task = worker_task(signals);
         let log = |result: &Result<TurnOutcome, TurnError>, files: &[String], landing: Option<&'static str>| {

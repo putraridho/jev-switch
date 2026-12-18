@@ -230,8 +230,14 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 if workers_read.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                     workers_read = Some(Instant::now());
                     app.set_workers(worker_chips(state_dir.as_deref(), &project, app.conversation.as_deref(), app.team_since_ms()), Instant::now());
+                    let running = app.worker_view.as_ref().is_some_and(|v| app.workers.iter().any(|w| w.id == v.id && w.running));
                     if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir.as_deref()) {
                         view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
+                        view.question = None;
+                        if running {
+                            jev_orchestration::infrastructure::worker_pilot_file::watching(state, &view.id);
+                            view.question = jev_orchestration::infrastructure::worker_pilot_file::question(state, &view.id);
+                        }
                     }
                 }
                 Vec::new()
@@ -275,7 +281,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
         while let Ok(msg) = rx.try_recv() {
             actions.extend(app.on_front(msg));
         }
-        let next = carry_out(actions, &mut app, &mut screen, &mut events, &stop_tx, &mut idle, &mut mode_picked_during_turn, style, &console);
+        let next = carry_out(actions, &mut app, &mut screen, &mut events, &stop_tx, &mut idle, &mut mode_picked_during_turn, style, &console, state_dir.as_deref());
         if let Some(started) = next.start {
             task = Some(started);
         }

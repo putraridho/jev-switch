@@ -29,6 +29,7 @@ pub(super) fn carry_out(
     mode_picked_during_turn: &mut bool,
     style: Style,
     console: &crate::console::terminal_ui::Console,
+    state_dir: Option<&std::path::Path>,
 ) -> Next {
     let mut next = Next::default();
     for action in actions {
@@ -90,6 +91,14 @@ pub(super) fn carry_out(
                     std::thread::spawn(move || child.wait());
                 } else {
                     super::report_problem(screen, app, &format!("could not open {url}: {opener} is missing"), style);
+                }
+            }
+            Action::Pilot { worker, message } => {
+                let sent = state_dir.ok_or_else(|| "no state directory".to_string()).and_then(|state| {
+                    jev_orchestration::infrastructure::worker_pilot_file::send(state, &worker, &message).map_err(|e| e.to_string())
+                });
+                if let Err(why) = sent {
+                    super::report_problem(screen, app, &format!("could not reach worker {worker}: {why}"), style);
                 }
             }
             Action::Suspend(ack) => {

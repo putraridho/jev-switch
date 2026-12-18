@@ -1,0 +1,233 @@
+//! The [`Pilot`] kept in files under `<state dir>/workers/pilot`, so jev-code and the delegate
+//! server (separate processes, on any platform) need nothing but the state directory:
+//!
+//! - `<id>.in`: what the person sent the worker, one [`PilotMessage`] a line. jev-code
+//!   appends; the server reads on from where it stopped.
+//! - `<id>.ask`: the question the worker has for the person, while there is one.
+//! - `<id>.watch`: touched by jev-code every second while the person has the worker open.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
+
+use serde_json::{json, Value};
+
+use crate::application::ports::Pilot;
+use crate::domain::worker_pilot::{PilotMessage, PilotQuestion};
+use crate::infrastructure::worker_file::plain_id;
+
+/// A worker counts as watched while jev-code touched its watch file this recently.
+pub const WATCH_FRESH: Duration = Duration::from_secs(5);
+/// An inbox stops being read past this size (nothing a person types comes near it).
+const INBOX_MAX_BYTES: u64 = 1024 * 1024;
+
+/// Where the pilot files of the workers under `state_dir` live.
+#[must_use]
+pub fn pilot_dir(state_dir: &Path) -> PathBuf {
+    state_dir.join("workers").join("pilot")
+}
+
+fn file(dir: &Path, id: &str, ext: &str) -> Option<PathBuf> {
+    plain_id(id).then(|| dir.join(format!("{id}.{ext}")))
+}
+
+/// One line of the inbox (without the newline).
+#[must_use]
+pub fn encode_message(message: &PilotMessage) -> String {
+    match message {
+        PilotMessage::Say(text) => json!({ "say": text }),
+        PilotMessage::Stop => json!({ "stop": true }),
+        PilotMessage::Restart => json!({ "restart": true }),
+        PilotMessage::Answer { question, allow } => json!({ "answer": question, "allow": allow }),
+    }
+    .to_string()
+}
+
+/// A line of the inbox; `None` for a line that is not a message (torn, or from a later
+/// version), which is skipped.
+#[must_use]
+pub fn decode_message(line: &str) -> Option<PilotMessage> {
+    let v: Value = serde_json::from_str(line.trim()).ok()?;
+    if let Some(text) = v.get("say").and_then(Value::as_str) {
+        return (!text.trim().is_empty()).then(|| PilotMessage::Say(text.to_string()));
+    }
+    if v.get("stop").and_then(Value::as_bool) == Some(true) {
+        return Some(PilotMessage::Stop);
+    }
+    if v.get("restart").and_then(Value::as_bool) == Some(true) {
+        return Some(PilotMessage::Restart);
+    }
+    let question = v.get("answer")?.as_u64()?;
+    let allow = v.get("allow")?.as_bool()?;
+    Some(PilotMessage::Answer { question, allow })
+}
+
+fn encode_question(q: &PilotQuestion) -> String {
+    json!({ "n": q.number, "tool": q.tool, "detail": q.detail }).to_string()
+}
+
+fn decode_question(text: &str) -> Option<PilotQuestion> {
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    Some(PilotQuestion {
+        number: v.get("n")?.as_u64()?,
+        tool: v.get("tool")?.as_str()?.to_string(),
+        detail: v.get("detail").and_then(Value::as_str).unwrap_or_default().to_string(),
+    })
+}
+
+/// The server's side.
+pub struct FilePilot {
+    dir: PathBuf,
+    /// How far each worker's inbox has been read.
+    read: Mutex<HashMap<String, u64>>,
+}
+
+impl FilePilot {
+    #[must_use]
+    pub fn new(state_dir: &Path) -> Self {
+        Self { dir: pilot_dir(state_dir), read: Mutex::new(HashMap::new()) }
+    }
+}
+
+impl Pilot for FilePilot {
+    fn take(&self, id: &str) -> Vec<PilotMessage> {
+        let Some(path) = file(&self.dir, id, "in") else { return Vec::new() };
+        let Ok(mut f) = fs::File::open(&path) else { return Vec::new() };
+        let mut read = self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let from = read.get(id).copied().unwrap_or(0);
+        if f.metadata().map_or(0, |m| m.len()) > INBOX_MAX_BYTES || f.seek(SeekFrom::Start(from)).is_err() {
+            return Vec::new();
+        }
+        let mut bytes = Vec::new();
+        if f.read_to_end(&mut bytes).is_err() {
+            return Vec::new();
+        }
+        // Only whole lines: one jev-code is still writing waits for the next look.
+        let Some(end) = bytes.iter().rposition(|&b| b == b'\n') else { return Vec::new() };
+        read.insert(id.to_string(), from + end as u64 + 1);
+        String::from_utf8_lossy(&bytes[..end]).lines().filter_map(decode_message).collect()
+    }
+
+    fn watched(&self, id: &str) -> bool {
+        file(&self.dir, id, "watch").is_some_and(|p| fresh(&p))
+    }
+
+    fn ask(&self, id: &str, question: &PilotQuestion) {
+        let Some(path) = file(&self.dir, id, "ask") else { return };
+        let _ = fs::create_dir_all(&self.dir);
+        let tmp = path.with_extension("ask.tmp");
+        if fs::write(&tmp, encode_question(question)).is_ok() {
+            let _ = fs::rename(&tmp, &path);
+        }
+    }
+
+    fn clear_question(&self, id: &str) {
+        if let Some(p) = file(&self.dir, id, "ask") {
+            let _ = fs::remove_file(p);
+        }
+    }
+
+    fn finish(&self, id: &str) {
+        for ext in ["in", "ask", "watch"] {
+            if let Some(p) = file(&self.dir, id, ext) {
+                let _ = fs::remove_file(p);
+            }
+        }
+        self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
+    }
+}
+
+fn fresh(path: &Path) -> bool {
+    let Ok(at) = fs::metadata(path).and_then(|m| m.modified()) else { return false };
+    SystemTime::now().duration_since(at).map_or(true, |age| age <= WATCH_FRESH)
+}
+
+/// jev-code's side: send worker `id` (under `state_dir`) a message.
+///
+/// # Errors
+/// When the inbox cannot be written.
+pub fn send(state_dir: &Path, id: &str, message: &PilotMessage) -> std::io::Result<()> {
+    let dir = pilot_dir(state_dir);
+    let path = file(&dir, id, "in").ok_or_else(|| std::io::Error::other("not a worker id"))?;
+    fs::create_dir_all(&dir)?;
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(path)?;
+    f.write_all(format!("{}\n", encode_message(message)).as_bytes())
+}
+
+/// jev-code's side: the question worker `id` has for the person, if any.
+#[must_use]
+pub fn question(state_dir: &Path, id: &str) -> Option<PilotQuestion> {
+    let path = file(&pilot_dir(state_dir), id, "ask")?;
+    decode_question(&fs::read_to_string(path).ok()?)
+}
+
+/// jev-code's side: the person has worker `id` open (call about every second).
+pub fn watching(state_dir: &Path, id: &str) {
+    let dir = pilot_dir(state_dir);
+    if let Some(path) = file(&dir, id, "watch") {
+        if fs::write(&path, b"").is_err() && fs::create_dir_all(&dir).is_ok() {
+            let _ = fs::write(&path, b"");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("jev-pilot-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn every_message_survives_its_line_and_junk_is_skipped() {
+        for m in [PilotMessage::Say("use \"the old\" parser\nplease".into()), PilotMessage::Stop, PilotMessage::Restart, PilotMessage::Answer { question: 3, allow: true }] {
+            let line = encode_message(&m);
+            assert!(!line.contains('\n'), "{line}");
+            assert_eq!(decode_message(&line), Some(m));
+        }
+        for junk in ["", "{", r#"{"say":"  "}"#, r#"{"stop":false}"#, r#"{"answer":"x","allow":true}"#, r#"{"later":1}"#] {
+            assert_eq!(decode_message(junk), None, "{junk}");
+        }
+    }
+
+    #[test]
+    fn messages_are_read_once_in_order_and_a_torn_line_waits() {
+        let st = state("inbox");
+        let pilot = FilePilot::new(&st);
+        assert!(pilot.take("w1-1").is_empty(), "no inbox yet");
+        send(&st, "w1-1", &PilotMessage::Say("use the old parser".into())).unwrap();
+        send(&st, "w1-1", &PilotMessage::Stop).unwrap();
+        assert_eq!(pilot.take("w1-1"), vec![PilotMessage::Say("use the old parser".into()), PilotMessage::Stop]);
+        assert!(pilot.take("w1-1").is_empty(), "read once");
+        let mut f = fs::OpenOptions::new().append(true).open(pilot_dir(&st).join("w1-1.in")).unwrap();
+        f.write_all(b"{\"restart\":tr").unwrap();
+        assert!(pilot.take("w1-1").is_empty(), "half a line waits");
+        f.write_all(b"ue}\n").unwrap();
+        assert_eq!(pilot.take("w1-1"), vec![PilotMessage::Restart]);
+        pilot.finish("w1-1");
+        assert!(!pilot_dir(&st).join("w1-1.in").exists());
+        assert!(send(&st, "../x", &PilotMessage::Stop).is_err());
+        let _ = fs::remove_dir_all(&st);
+    }
+
+    #[test]
+    fn a_question_shows_until_cleared_and_watching_is_fresh() {
+        let st = state("ask");
+        let pilot = FilePilot::new(&st);
+        assert!(!pilot.watched("w1-2"));
+        watching(&st, "w1-2");
+        assert!(pilot.watched("w1-2"));
+        let q = PilotQuestion { number: 1, tool: "Bash".into(), detail: "rm -rf target".into() };
+        pilot.ask("w1-2", &q);
+        assert_eq!(question(&st, "w1-2"), Some(q));
+        pilot.clear_question("w1-2");
+        assert_eq!(question(&st, "w1-2"), None);
+        let _ = fs::remove_dir_all(&st);
+    }
+}

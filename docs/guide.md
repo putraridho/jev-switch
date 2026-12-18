@@ -441,6 +441,17 @@ planner, `✗ failed` struck through (with the worker that took the part over ri
 workers that changed one file are flagged (`◆ w1 and w2 both changed`), since only one of them
 can merge cleanly. In the worker view, ←/→ on an empty box go to the worker before or after
 (← from the first goes back to the chat; the key is offered only when there is another worker).
+While you watch a running worker, the box talks to it. Enter sends what you typed to that worker,
+shown in its log under `you`. A Claude or Codex worker has the message at its next step, as a
+chat turn does (`· it has your message`). An Antigravity, Grok, DeepSeek or Gemini worker cannot
+take a message mid-turn, so its turn is cut and run again from its brief with your message and a
+recap of its last steps; what it already changed stays in its worktree and it is told to carry on
+from there. `/restart` does the same without a message, and `/stop` ends the worker: nothing of
+its work is kept, no other model takes the part over, and the planner is told you stopped it.
+Other `/` commands run as anywhere. A tool call the worker's rules would refuse is put to you
+while you watch (`w3 asks to run`, `y` allows it, `n` refuses it); once you leave the view for
+30 seconds, the rule answers. Only workers whose CLI asks jev-code about tool calls (Antigravity,
+and Grok over ACP) can ask; Claude Code and Codex workers decide inside their own CLI. The privacy policy and the secret scan apply to every message, as to a brief.
 A turn given a team shows the gate's score and the planner under its route row
 (`→ route orchestration ●●●●●●●│●●● 0.78 ≥ 0.60`), `/why` draws the team score against the
 orchestration line for every turn, and when the turn ends a `✓ TEAM DONE` table lists each part,
@@ -1191,9 +1202,10 @@ working tree and the planner gets the report and the file list with +/- counts, 
 `undo` (worker_id) takes exactly those changes back out while the delegate server runs. Set
 `JEV_AUTO_MERGE=0` to turn this off. With no test command, failing tests (their output's tail
 comes back), a conflict, or `review: true`, the planner reviews the diff and `merge`s or
-`discard`s it as before. Nobody can approve a worker's tool calls, so a CLI that asks jev-code
-about them (Gemini on Antigravity; Grok, whose workers run over ACP with `grok agent stdio`)
-gets a rule instead of a question: it may run what `CODE_ALLOWED_TOOLS` allows (editing
+`discard`s it as before. Unless you watch the worker in jev-code (see the worker view above),
+nobody can approve its tool calls, so a CLI that asks jev-code about them (Gemini on
+Antigravity; Grok, whose workers run over ACP with `grok agent stdio`) gets a rule instead of a
+question: it may run what `CODE_ALLOWED_TOOLS` allows (editing
 workers only) and commands that only read or build and test the project (`git status`/`diff`/
 `log`, `grep`, `cat`, `cargo test`, `npm test`, …), as long as no path in them leaves the
 worktree (`/…`, `~`, `..`), including `sort` and `uniq` filtering a pipe (not `sort -o`) and

@@ -36,6 +36,7 @@ fn backend() -> ClaudeBackend {
         mcp_config: None,
         mcp_name: None,
         interactive: false,
+        steering: false,
         questions: false,
         streaming: false,
         effort: None,

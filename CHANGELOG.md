@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **Workers you can steer while you watch them.** In a worker's view (`/worker`, or a click on its id), Enter sends what you typed to that worker. Claude and Codex workers take it at their next step. Antigravity, Grok, DeepSeek and Gemini workers are cut and run again from their brief with your message and a recap of what they did, keeping their changes. `/restart` starts a worker again from its brief, `/stop` ends it without keeping its work, and an Antigravity or Grok worker puts a tool call its rules would refuse to you (`y` or `n`) while you watch. jev-code reaches the delegate server through small files under `<state dir>/workers/pilot/`, so no daemon is needed.
+
 ## 1.55.1
 
 - **Long lines wrap in the full-screen chat instead of being cut off with `…`.** Making the terminal font bigger (or the window narrower) left finished output laid out for the old width, and each frame clipped it. The chat pane now wraps its lines again at the width it has, keeping indents and colours, and scrolling follows the wrapped rows.

@@ -80,6 +80,9 @@ pub enum Action {
     Copy(String),
     /// Open this link in the browser.
     Open(String),
+    /// Send a running worker something from its view: a message, a stop, a restart or the
+    /// answer to its question.
+    Pilot { worker: String, message: jev_orchestration::domain::worker_pilot::PilotMessage },
 }
 
 /// A worker watched in the chat pane's place (`/worker`, or a click on its id): every step
@@ -90,6 +93,8 @@ pub struct WorkerView {
     pub steps: Vec<jev_orchestration::domain::worker_step::WorkerStep>,
     /// Rows scrolled back from the newest step; 0 follows the worker.
     pub scroll: usize,
+    /// The tool call the worker asks the person about, read again while it runs.
+    pub question: Option<jev_orchestration::domain::worker_pilot::PilotQuestion>,
 }
 
 /// A tool call waiting for the person: the card that replaces the input box.

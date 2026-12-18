@@ -6,6 +6,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 use super::*;
 use crate::views::screen_selection::{self as sel, Selection};
+use jev_orchestration::domain::worker_pilot::PilotMessage;
 
 /// Rows one wheel notch scrolls.
 pub const WHEEL_LINES: isize = 4;
@@ -123,6 +124,14 @@ impl App {
             }
             _ => {
                 let view = self.worker_view.as_mut()?;
+                if let (Some(q), KeyCode::Char(c @ ('y' | 'n'))) = (&view.question, k.code) {
+                    if switch {
+                        let message = PilotMessage::Answer { question: q.number, allow: c == 'y' };
+                        let worker = view.id.clone();
+                        view.question = None;
+                        return Some(vec![Action::Pilot { worker, message }]);
+                    }
+                }
                 match k.code {
                     KeyCode::Esc => self.worker_view = None,
                     KeyCode::Up => view.scroll += 1,
@@ -156,9 +165,36 @@ impl App {
         Some(Vec::new())
     }
 
+    /// What the person types in a worker's view goes to that worker: a message, or `/stop` and
+    /// `/restart`. Other commands run as anywhere; `None` when this is not for the worker.
+    pub(super) fn pilot_command(&mut self, text: &str) -> Option<Vec<Action>> {
+        let view = self.worker_view.as_ref()?;
+        let message = match text {
+            "/stop" => PilotMessage::Stop,
+            "/restart" => PilotMessage::Restart,
+            t if t.starts_with('/') => return None,
+            t => PilotMessage::Say(t.to_string()),
+        };
+        let short = short_worker_id(&view.id);
+        if !self.workers.iter().any(|w| w.id == view.id && w.running) {
+            if let PilotMessage::Say(t) = &message {
+                self.editor.set(t);
+            }
+            self.notice = Some((format!("{short} is not running, so nothing can reach it"), Instant::now()));
+            return Some(Vec::new());
+        }
+        let said = match &message {
+            PilotMessage::Stop => format!("stopping {short}: its work will not be kept"),
+            PilotMessage::Restart => format!("restarting {short} from its brief; its changes stay"),
+            _ => format!("sent to {short}"),
+        };
+        self.notice = Some((said, Instant::now()));
+        Some(vec![Action::Pilot { worker: view.id.clone(), message }])
+    }
+
     /// Watch worker `id` in the chat pane's place.
     pub fn open_worker(&mut self, id: &str) {
         self.selection = None;
-        self.worker_view = Some(WorkerView { id: id.to_string(), steps: Vec::new(), scroll: 0 });
+        self.worker_view = Some(WorkerView { id: id.to_string(), steps: Vec::new(), scroll: 0, question: None });
     }
 }
