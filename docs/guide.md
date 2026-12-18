@@ -779,12 +779,11 @@ turns, 2h ago · /resume`); `-c` or `/resume` loads it and carries on in the sam
 #### Environment and keys
 
 Everything configurable is a `KEY=VALUE` line in `~/.jev-router.env` (or the
-file named by `JEV_ROUTER_ENV`) or an environment variable, which wins. The example file
-[`.jev-router.env.example`](.jev-router.env.example) lists every key and setting, and you only
-need nothing to start (the Jev key is optional): `JEV_API_KEY` (or `TYPESAFE_API_KEY`),
-`JEV_PROVIDERS`,
-`JEV_ORCHESTRATE`, `JEV_ALLOW_CREDITS`, `JEV_TIMEOUT_MS`, `CODE_IDLE_TIMEOUT_SECS`,
-`DEEPSEEK_API_KEY`, `CODE_PERMISSION_MODE`, `CODE_ALLOWED_TOOLS`, `CODE_CLAUDE_TOOLS`, binary paths, and more.
+file named by `JEV_ROUTER_ENV`) or an environment variable, which wins. You need nothing to start
+(the Jev key is optional). The example file [`.jev-router.env.example`](../.jev-router.env.example)
+has the few settings most people change: the Jev key, the other providers' keys, and switches for
+credits, routing, orchestration, the check after a turn and the permission mode.
+[Configuration](configuration.md) lists every setting, grouped by what it changes, with its default.
 With Gemini running through the Antigravity CLI, jev-code asks `agy -p /usage` for the quota in
 the background (no tokens, updater off, at most every five minutes); `JEV_GEMINI_USAGE=off` stops
 that.

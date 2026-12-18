@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **A short settings file, and a reference for the rest.** `.jev-router.env.example` now holds only what most people set: the Jev key, the other providers' keys and five common switches, each with one plain line. Every other setting, with its default and what it does, is in [docs/configuration.md](docs/configuration.md), grouped by what it changes, and `jev-code --help` links to it. No setting or default changed, and an existing `~/.jev-router.env` keeps working as it is.
+
 ## 1.57.0
 
 Workers that keep running after their terminal closes.

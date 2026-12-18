@@ -83,6 +83,7 @@ Details are in the [guide](docs/guide.md) and the [security policy](SECURITY.md)
 ## Documentation
 
 - [Guide](docs/guide.md) — commands, configuration, providers and how routing works
+- [Configuration](docs/configuration.md) — every setting, grouped by what it changes
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
