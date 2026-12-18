@@ -83,6 +83,19 @@ impl Store {
     }
 
     /// Remove step logs older than [`LOG_KEEP_MS`].
+    /// Forget the counts of conversations with no new worker for [`NUMBERS_KEPT_MS`]: a
+    /// conversation picked up after that counts on from its open workers' numbers.
+    fn prune_numbers(&self) {
+        let Ok(entries) = std::fs::read_dir(self.dir.join("numbers")) else { return };
+        let now = std::time::SystemTime::now();
+        for e in entries.filter_map(|e| e.ok()) {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age.as_millis() > u128::from(NUMBERS_KEPT_MS));
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
     fn prune_logs(&self) {
         let Ok(entries) = std::fs::read_dir(self.dir.join("logs")) else { return };
         let now = std::time::SystemTime::now();
@@ -149,6 +162,26 @@ impl Records for Store {
         }
     }
 
+    fn take_number(&self, conversation: &str, at_least: u64) -> u64 {
+        if conversation.is_empty() {
+            return at_least;
+        }
+        let file = self.dir.join("numbers").join(number_file_name(conversation));
+        let last = std::fs::read_to_string(&file).ok().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0);
+        let used = self.load().iter().filter(|s| s.conversation.as_deref() == Some(conversation)).filter_map(|s| worker_number(&s.worker_id)).max().unwrap_or(0);
+        let n = at_least.max(last.saturating_add(1)).max(used.saturating_add(1));
+        if !file.exists() {
+            self.prune_numbers();
+        }
+        if std::fs::create_dir_all(self.dir.join("numbers")).is_ok() {
+            let tmp = file.with_extension("tmp");
+            if std::fs::write(&tmp, n.to_string()).is_ok() && std::fs::rename(&tmp, &file).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+        n
+    }
+
     fn load(&self) -> Vec<Saved> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else { return vec![] };
         let mut out: Vec<Saved> = entries
@@ -161,6 +194,20 @@ impl Records for Store {
         out.sort_by(|a, b| a.worker_id.cmp(&b.worker_id));
         out
     }
+}
+
+/// How long a conversation's worker count is kept after its last new worker: 90 days.
+const NUMBERS_KEPT_MS: u64 = 90 * 24 * 3_600_000;
+
+/// The number at the end of a worker id (`w<tag>-<n>`).
+fn worker_number(id: &str) -> Option<u64> {
+    id.rsplit_once('-').and_then(|(_, n)| n.parse().ok())
+}
+
+/// A file name for a conversation's key that names it alone: letters, digits, `-` and `_`
+/// kept, anything else spelled out, so no key reaches outside the folder.
+fn number_file_name(conversation: &str) -> String {
+    conversation.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c.to_string() } else { format!("%{:x}", c as u32) }).collect()
 }
 
 /// True when `state` holds worker records or worktrees a previous run left, so a server
@@ -200,6 +247,8 @@ pub fn stored_workers(state: &Path, conversation: &str) -> Vec<StoredWorker> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenWorker {
     pub worker_id: String,
+    /// The project it works on.
+    pub repo: PathBuf,
     pub provider: String,
     pub model: String,
     pub created_ms: u64,
@@ -214,6 +263,8 @@ pub struct OpenWorker {
     pub part: Part,
     /// Starting, running, done, or stopped (its server is gone while it ran).
     pub state: WorkerState,
+    /// When it last logged a step: about when a finished worker finished.
+    pub last_step_ms: Option<u64>,
 }
 
 /// The open workers the conversation keyed `conversation` started in the project `repo`, from the
@@ -226,20 +277,42 @@ pub fn open_workers(state_dir: &Path, repo: &Path, conversation: &str) -> Vec<Op
 /// [`open_workers`], asking `liveness` whether each worker's server still runs.
 pub fn open_workers_with(state_dir: &Path, repo: &Path, conversation: &str, liveness: &dyn Liveness) -> Vec<OpenWorker> {
     let key = handoff_key(repo);
+    open_workers_where(state_dir, liveness, &|s| handoff_key(&s.repo) == key && s.conversation.as_deref() == Some(conversation))
+}
+
+/// Every open worker on record, of any project and conversation, oldest first: what
+/// `jev-code agents` lists from any terminal. Read only.
+pub fn every_open_worker(state_dir: &Path) -> Vec<OpenWorker> {
+    every_open_worker_with(state_dir, &super::process_liveness::ProcLiveness)
+}
+
+/// [`every_open_worker`], asking `liveness` whether each worker's server still runs.
+pub fn every_open_worker_with(state_dir: &Path, liveness: &dyn Liveness) -> Vec<OpenWorker> {
+    open_workers_where(state_dir, liveness, &|_| true)
+}
+
+fn open_workers_where(state_dir: &Path, liveness: &dyn Liveness, keep: &dyn Fn(&Saved) -> bool) -> Vec<OpenWorker> {
     let store = Store { dir: state_dir.join("workers") };
     let mut out: Vec<OpenWorker> = store
         .load()
         .into_iter()
-        .filter(|s| handoff_key(&s.repo) == key && s.conversation.as_deref() == Some(conversation))
+        .filter(|s| keep(s))
         .map(|s| {
             let (tools, activity) = store.activity(&s.worker_id).map_or((0, None), |(n, a)| (n, Some(a)));
             let owner_alive = s.owner.as_ref().is_some_and(|o| liveness.alive(o));
             let state = WorkerState::of_record(s.running, owner_alive, tools);
-            OpenWorker { worker_id: s.worker_id, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity, part: s.part, state }
+            let last_step_ms = modified_ms(&store.log_file(&s.worker_id));
+            OpenWorker { worker_id: s.worker_id, repo: s.repo, provider: s.provider, model: s.model, created_ms: s.created_ms, running: s.running, shown: s.shown.len(), merged: s.merged.len(), tools, activity, part: s.part, state, last_step_ms }
         })
         .collect();
     out.sort_by_key(|w| w.created_ms);
     out
+}
+
+/// When `path` was last written, in milliseconds since the epoch; `None` when it is missing.
+fn modified_ms(path: &Path) -> Option<u64> {
+    let at = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
 }
 
 /// Everything recovery reads from disk, gathered in one blocking step.
@@ -346,6 +419,10 @@ mod step_log_tests {
         assert_eq!(ids("conv-b"), ["w2-0"]);
         assert!(ids("conv-c").is_empty());
         assert_eq!(open_workers_with(&dir, &repo, "conv-b", &OnlyPid(7)).len(), 1);
+        let every: Vec<(String, WorkerState)> = every_open_worker_with(&dir, &OnlyPid(7)).into_iter().map(|w| (w.worker_id, w.state)).collect();
+        assert_eq!(every.len(), 6, "agents lists every conversation's workers and unclaimed ones too");
+        assert_eq!(every[4], ("w2-0".to_string(), WorkerState::Stopped), "its server, pid 8, is gone");
+        assert!(every_open_worker_with(&dir, &OnlyPid(7)).iter().all(|w| w.repo == repo));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -54,6 +54,7 @@
 
 mod attempt;
 mod background;
+pub use background::TaskCounts;
 mod held;
 mod land;
 mod outcome;
@@ -124,14 +125,20 @@ pub struct Delegator {
     /// The conversation this server plans for, stamped on every record it writes.
     conversation: Option<String>,
     counter: AtomicU64,
+    /// Held while a worker's number is taken, so two workers started at once never share one.
+    numbering: Mutex<()>,
     /// Makes worker ids unique across servers that share a state directory.
     run_tag: String,
     now: Clock,
     idle_timeout: Duration,
     log_path: Option<String>,
-    planner: String,
-    /// Models no worker may use: what the person ruled out for the planner's turn.
-    avoided: HashSet<(ProviderId, String)>,
+    /// The record of which conversation changed which files; `None` writes nothing there.
+    claims_path: Option<std::path::PathBuf>,
+    /// The planner's `provider:model` and the models no worker may use (what the person
+    /// ruled out for the planner's turn): the latest planner's, since a host that outlives
+    /// planners serves the next turn's planner too ([`Delegator::replan`]).
+    planner: Mutex<String>,
+    avoided: Mutex<HashSet<(ProviderId, String)>>,
     /// The privacy policy (and audit log) briefs answer to, as the planner's own turns do,
     /// and the permission mode a worker's turn runs under.
     policy: Arc<dyn WorkerPolicy>,
@@ -180,12 +187,14 @@ impl Delegator {
             conversation: None,
             liveness,
             counter: AtomicU64::new(1),
+            numbering: Mutex::new(()),
             run_tag: run_tag(std::process::id(), nanos, INSTANCES.fetch_add(1, Ordering::SeqCst)),
             now,
             idle_timeout,
             log_path: None,
-            planner: String::new(),
-            avoided: HashSet::new(),
+            claims_path: None,
+            planner: Mutex::default(),
+            avoided: Mutex::default(),
             policy,
             log,
             scan,
@@ -231,16 +240,38 @@ impl Delegator {
         self
     }
 
+    /// Write down the files this conversation's workers land in the main tree in the
+    /// record at `path` (see [`DelegationLog::claim`]).
+    pub fn with_claims(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.claims_path = path;
+        self
+    }
+
+    /// Write down that this conversation changed `files` (relative to the main tree).
+    fn claim(&self, files: &[String]) {
+        let (Some(path), Some(conversation)) = (&self.claims_path, &self.conversation) else { return };
+        let repo = self.worktrees.repo();
+        let files: Vec<std::path::PathBuf> = files.iter().map(|f| repo.join(f)).collect();
+        self.log.claim(path, conversation, &files);
+    }
+
     /// Models no worker may use: what the person ruled out for the planner's turn.
-    pub fn with_avoided(mut self, avoided: HashSet<(ProviderId, String)>) -> Self {
-        self.avoided = avoided;
+    pub fn with_avoided(self, avoided: HashSet<(ProviderId, String)>) -> Self {
+        *lock(&self.avoided) = avoided;
         self
     }
 
     /// The planner's `provider:model`, for the log.
-    pub fn with_planner(mut self, planner: String) -> Self {
-        self.planner = planner;
+    pub fn with_planner(self, planner: String) -> Self {
+        *lock(&self.planner) = planner;
         self
+    }
+
+    /// A new planner of the same conversation took over (its next turn): log under its name
+    /// and keep its workers off the models it rules out. Workers already running keep theirs.
+    pub fn replan(&self, planner: String, avoided: HashSet<(ProviderId, String)>) {
+        *lock(&self.planner) = planner;
+        *lock(&self.avoided) = avoided;
     }
 
     /// The conversation this server plans for: its workers carry it, and only its own
@@ -272,8 +303,17 @@ impl Delegator {
         self
     }
 
+    /// A new worker's id. Its number carries on from the conversation's earlier workers,
+    /// whichever server made them, so its short name (`w3`) is its own in the conversation.
     fn next_id(&self) -> String {
-        format!("w{}-{}", self.run_tag, self.counter.fetch_add(1, Ordering::SeqCst))
+        let _one_at_a_time = lock(&self.numbering);
+        let local = self.counter.load(Ordering::SeqCst);
+        let n = match (&self.records, &self.conversation) {
+            (Some(records), Some(conversation)) => records.take_number(conversation, local),
+            _ => local,
+        };
+        self.counter.store(n.max(local) + 1, Ordering::SeqCst);
+        format!("w{}-{n}", self.run_tag)
     }
 
     /// The ONE place blocking work leaves the async threads: `f` runs on the blocking pool,
@@ -337,10 +377,11 @@ impl Delegator {
         attempts: u32,
         part: &Part,
     ) -> Result<&'static ModelSpec, WorkerPickError> {
+        let avoided = lock(&self.avoided).clone();
         let mut runtime = lock(&self.runtime);
         let mut live = lock(&self.live);
         let spec = {
-            let usable = runtime.usable((self.now)()).without(excluded).without(&self.avoided).filter(|p, m| self.policy.admits(p, m, attempts));
+            let usable = runtime.usable((self.now)()).without(excluded).without(&avoided).filter(|p, m| self.policy.admits(p, m, attempts));
             let running = |p: ProviderId| live.values().filter(|w| w.running && w.provider == p).count();
             let utilization = |p: ProviderId| runtime.plan_utilization(p);
             pick_worker_for(
@@ -365,9 +406,10 @@ impl Delegator {
     /// List the models currently usable for delegation (ready, not cooling down, plan not spent,
     /// not avoided, billing allowed). Lock order is runtime, then the registry.
     pub fn list_models(&self) -> String {
+        let avoided = lock(&self.avoided).clone();
         let runtime = lock(&self.runtime);
         let live = lock(&self.live);
-        let usable = runtime.usable((self.now)()).without(&self.avoided).filter(|p, m| self.policy.admits(p, m, 0));
+        let usable = runtime.usable((self.now)()).without(&avoided).filter(|p, m| self.policy.admits(p, m, 0));
         let running = |p: ProviderId| live.values().filter(|w| w.running && w.provider == p).count();
         let utilization = |p: ProviderId| runtime.plan_utilization(p);
         let list = available_models(&WorkerView {

@@ -39,6 +39,7 @@ mod accessors;
 mod attempt;
 mod builder;
 mod change_commands;
+mod claims;
 mod rewind_commands;
 mod choose_model;
 mod finish_turn;
@@ -145,6 +146,9 @@ pub struct Engine {
     /// What the tools of the turn in progress did (all attempts), to tell its changes from
     /// other processes'.
     turn_activity: TurnActivity,
+    /// When the turn in progress started, in ms since 1970: claims other conversations
+    /// made since then are left out of its changes.
+    turn_started_ms: u64,
     /// Where saved sessions live (the state directory); `None` means nothing is saved.
     persist: Option<PathBuf>,
     /// Where `/budget`, `/privacy` and `/failover` read and save their settings; the state

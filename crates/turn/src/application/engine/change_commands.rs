@@ -119,6 +119,7 @@ impl Engine {
         let summary = self.last_changes.clone().ok_or(UndoError::NothingToUndo)?;
         let tree = self.working_tree.as_ref().ok_or_else(|| UndoError::Failed("changes are not tracked".into()))?;
         let (report, redo) = undo_keeping(tree.as_ref(), &self.dir, &summary)?;
+        self.claim_summaries([&summary]);
         self.last_changes = None;
         let checkpoint = self.checkpoints.pop();
         let reverted = self.quality.prior.as_ref().map(|prior| prior.reverted);

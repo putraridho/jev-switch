@@ -173,6 +173,17 @@ case "$last" in
     fi
     answer="STREAMCHUNKONE STREAMCHUNKTWO"
     ;;
+  *alongside*)
+    # A shell command writes mine.txt while another conversation in the same folder writes
+    # theirs.txt and writes that down in the shared record, as jev-code does.
+    emit '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a1","name":"Bash","input":{"command":"./gen.sh"}}]}}'
+    echo mine > mine.txt
+    echo theirs > theirs.txt
+    mkdir -p "$XDG_STATE_HOME/jev-router"
+    printf '{"ts_ms":99999999999999,"conversation":"1700000000001-9","files":["%s/theirs.txt"]}\n' "$PWD" >> "$XDG_STATE_HOME/jev-router/claimed-changes.jsonl"
+    emit '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a1","content":"generated"}]}}'
+    answer="Generated mine.txt."
+    ;;
   *offernext*)    # An answer that ends by offering the next step: the box suggests that step. The one
     # that pauses leaves time to queue a message during the turn.
     case "$last" in *pause*) sleep 1.5 ;; esac

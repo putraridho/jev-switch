@@ -103,4 +103,8 @@ impl DelegationLog for JsonlLog {
     fn append(&self, path: &str, planner: &str, repo: &Path, a: &AttemptLog) {
         append_attempt(path, planner, repo, a);
     }
+
+    fn claim(&self, path: &Path, conversation: &str, files: &[std::path::PathBuf]) {
+        jev_shared::application::claimed_changes::claim(&jev_shared::infrastructure::system_host::SystemHost, path, conversation, files);
+    }
 }

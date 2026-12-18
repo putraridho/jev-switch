@@ -1,6 +1,7 @@
 //! The delegate MCP config files sessions leave in the state directory:
 //! `mcp-delegate-<pid>.json` (jev-code, one per process) and
-//! `mcp-delegate-claude-<key>.json` (jev-claude, one per project folder).
+//! `mcp-delegate-claude-<key>.json` (jev-claude, one per project folder), and the address
+//! files `delegate-daemon-<print>.json` that delegate daemons leave when they are killed.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -25,6 +26,12 @@ pub fn remove_stale_delegate_configs(state_dir: &Path, is_alive: &dyn Fn(u32) ->
     let Ok(entries) = std::fs::read_dir(state_dir) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
+        if let Some(pid) = name.to_str().filter(|n| n.starts_with("delegate-daemon-") && n.ends_with(".json")).and_then(|_| daemon_pid(&entry.path())) {
+            if !is_alive(pid) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+            continue;
+        }
         let Some(id) = name.to_str().and_then(|n| n.strip_prefix("mcp-delegate-")?.strip_suffix(".json")) else { continue };
         let stale = if id.starts_with("claude-") {
             let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok());
@@ -36,6 +43,12 @@ pub fn remove_stale_delegate_configs(state_dir: &Path, is_alive: &dyn Fn(u32) ->
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// The pid a daemon's address file names.
+fn daemon_pid(path: &Path) -> Option<u32> {
+    let address: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    u32::try_from(address.get("pid")?.as_u64()?).ok()
 }
 
 #[cfg(test)]
@@ -57,11 +70,14 @@ mod tests {
         write("mcp-delegate-abc.json", 48);
         write("mcp-delegate-+33.json", 48);
         write("audit.jsonl", 48);
+        std::fs::write(dir.join("delegate-daemon-aa.json"), r#"{"pid":22,"port":1}"#).unwrap();
+        std::fs::write(dir.join("delegate-daemon-bb.json"), r#"{"pid":33,"port":1}"#).unwrap();
+        std::fs::write(dir.join("delegate-daemon-cc.json"), "not json").unwrap();
 
         remove_stale_delegate_configs(&dir, &|pid| pid == 22, now);
 
         let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         left.sort();
-        assert_eq!(left, ["audit.jsonl", "mcp-delegate-+33.json", "mcp-delegate-22.json", "mcp-delegate-abc.json", "mcp-delegate-claude-ba9876543210.json"]);
+        assert_eq!(left, ["audit.jsonl", "delegate-daemon-aa.json", "delegate-daemon-cc.json", "mcp-delegate-+33.json", "mcp-delegate-22.json", "mcp-delegate-abc.json", "mcp-delegate-claude-ba9876543210.json"]);
     }
 }

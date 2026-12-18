@@ -160,14 +160,38 @@ impl App {
         }
         let wanted = words.next();
         let id = match wanted {
-            Some(w) => self.workers.iter().find(|x| x.id == w || x.short_id() == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| Some(w.to_string())),
+            Some(w) => match self.workers_named(w).as_slice() {
+                [one] => Some(one.clone()),
+                [] => None,
+                many => {
+                    self.notice = Some((format!("{w} names {} workers here: /agents tells them apart", many.len()), Instant::now()));
+                    return Some(Vec::new());
+                }
+            },
             None => self.workers.iter().rev().find(|x| x.running && x.asks).or_else(|| self.workers.iter().rev().find(|x| x.running)).or_else(|| self.workers.last()).map(|x| x.id.clone()),
         };
-        match id {
-            Some(id) => self.open_worker(&id),
-            None => self.notice = Some(("no worker to watch: none is open in this project".to_string(), Instant::now())),
+        match (id, wanted) {
+            (Some(id), _) => self.open_worker(&id),
+            (None, Some(w)) => self.notice = Some((format!("no worker {w} in this conversation: /agents lists its workers"), Instant::now())),
+            (None, None) => self.notice = Some(("no worker to watch: this conversation has none open".to_string(), Instant::now())),
         }
         Some(Vec::new())
+    }
+
+    /// This conversation's workers that `w` names: the one whose whole id it is, else every
+    /// one whose short id (`w3`) or number (`3`) it is.
+    fn workers_named(&self, w: &str) -> Vec<String> {
+        let known = self.workers.iter().map(|x| x.id.as_str()).chain(self.collected.iter().map(String::as_str));
+        if let Some(whole) = known.clone().find(|x| *x == w) {
+            return vec![whole.to_string()];
+        }
+        let mut found: Vec<String> = Vec::new();
+        for id in known.filter(|x| short_worker_id(x) == w || x.ends_with(&format!("-{w}"))) {
+            if !found.iter().any(|f| f == id) {
+                found.push(id.to_string());
+            }
+        }
+        found
     }
 
     /// What the person types in a worker's view goes to that worker: a message, or `/stop` and
@@ -234,6 +258,10 @@ impl App {
     /// Watch worker `id` in the chat pane's place.
     pub fn open_worker(&mut self, id: &str) {
         self.selection = None;
+        self.away_seen.insert(id.to_string());
+        if let Some(w) = self.workers.iter_mut().find(|w| w.id == id) {
+            w.away = None;
+        }
         self.worker_view = Some(WorkerView { id: id.to_string(), steps: Vec::new(), scroll: 0, question: None, answered: None, stop_asked: None });
     }
 }

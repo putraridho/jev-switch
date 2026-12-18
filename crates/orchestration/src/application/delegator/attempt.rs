@@ -261,7 +261,8 @@ impl Delegator {
 
     pub(super) fn log_attempt(&self, a: &AttemptLog) {
         let Some(path) = &self.log_path else { return };
-        self.log.append(path, &self.planner, &self.worktrees.repo(), a);
+        let planner = lock(&self.planner).clone();
+        self.log.append(path, &planner, &self.worktrees.repo(), a);
     }
 
     /// One attempt: pick and claim, create the worktree, run. `Err` is the failure to react

@@ -354,15 +354,15 @@ async fn slow_git_work_of_parallel_workers_overlaps() {
 #[tokio::test]
 async fn a_worker_never_runs_on_a_model_the_person_ruled_out() {
     let claude_models = || jev_catalog::domain::model_table::models().iter().filter(|m| m.provider == Claude).map(|m| (m.provider, m.id.to_string()));
-    let mut r = rig(&[Claude, Codex], TaskType::Feature);
-    r.d.avoided = claude_models().collect();
+    let r = rig(&[Claude, Codex], TaskType::Feature);
+    r.d.replan(String::new(), claude_models().collect());
     let res = r.d.delegate(brief("add a retry to the client")).await;
     assert!(res.ok, "{:?}", res.error);
     assert_eq!(res.provider, Some(Codex));
     assert!(r.started.lock().unwrap().iter().all(|s| s.0 != Claude));
 
-    let mut r = rig(&[Claude], TaskType::Feature);
-    r.d.avoided = claude_models().collect();
+    let r = rig(&[Claude], TaskType::Feature);
+    r.d.replan(String::new(), claude_models().collect());
     let res = r.d.delegate(brief("add a retry to the client")).await;
     assert!(!res.ok, "nothing ruled out is used instead");
     assert!(r.started.lock().unwrap().is_empty());
@@ -394,4 +394,44 @@ async fn list_models_and_explicit_provider_model_targeting_work() {
         .await;
     assert!(!bad.ok);
     assert!(bad.error.as_deref().unwrap_or("").contains("unavailable"), "{:?}", bad.error);
+}
+
+/// What the record at `path` says conversations other than `except` changed.
+fn claimed(path: &Path, except: &str) -> Vec<PathBuf> {
+    jev_shared::application::claimed_changes::claimed_since(&jev_shared::infrastructure::system_host::SystemHost, path, 0, except)
+}
+
+#[tokio::test]
+async fn work_that_lands_in_the_main_tree_is_written_down_as_this_conversations() {
+    let (mut r, _) = tested(rig(&[Claude], TaskType::Feature), CheckRun::Passed);
+    let record = temp_dir("claims").join("claimed-changes.jsonl");
+    r.d = r.d.with_claims(Some(record.clone())).with_session(Some("conv-a".into()));
+    let res = r.d.delegate(brief("x")).await;
+    assert_eq!(res.landing, Landing::AutoMerged { command: "cargo test".into() });
+    let file = r.wt.repo().join(format!("{}.rs", res.worker_id));
+    assert_eq!(claimed(&record, "conv-b"), std::slice::from_ref(&file), "another conversation's turn leaves it out");
+    assert!(claimed(&record, "conv-a").is_empty(), "this conversation's own turn keeps it");
+    let lines = std::fs::read_to_string(&record).unwrap().lines().count();
+    r.d.undo(&res.worker_id).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&record).unwrap().lines().count(), lines + 1, "the undo changed the file again, so it is claimed again");
+    assert_eq!(claimed(&record, "conv-b"), [file]);
+}
+
+#[tokio::test]
+async fn a_reviewed_merge_is_written_down_and_a_server_with_no_conversation_writes_nothing() {
+    let r = rig(&[Claude], TaskType::Feature);
+    let record = temp_dir("claims-review").join("claimed-changes.jsonl");
+    let mut r = r;
+    r.d = r.d.with_claims(Some(record.clone())).with_session(Some("conv-a".into()));
+    let res = r.d.delegate(brief("x")).await;
+    assert!(matches!(res.landing, Landing::Review(_)), "{:?}", res.landing);
+    assert!(!record.exists(), "nothing landed yet");
+    r.d.merge(&res.worker_id, None).await.unwrap();
+    assert_eq!(claimed(&record, "conv-b"), [r.wt.repo().join(format!("{}.rs", res.worker_id))]);
+
+    let (mut alone, _) = tested(rig(&[Claude], TaskType::Feature), CheckRun::Passed);
+    let quiet = temp_dir("claims-none").join("claimed-changes.jsonl");
+    alone.d = alone.d.with_claims(Some(quiet.clone()));
+    alone.d.delegate(brief("x")).await;
+    assert!(!quiet.exists(), "a merge with no conversation to name is not written down");
 }

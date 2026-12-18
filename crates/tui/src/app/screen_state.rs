@@ -196,6 +196,29 @@ pub struct WorkerChip {
     pub files: Vec<String>,
     /// A running worker's question waits for the person.
     pub asks: bool,
+    /// It worked on while nobody watched: started before this terminal took the
+    /// conversation up (a resume, or a new terminal on it).
+    pub away: Option<Away>,
+}
+
+/// The conversation this terminal has, and since when (see [`App::take_up`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenUp {
+    pub key: String,
+    /// When this terminal took it up: workers that started before worked while it was away.
+    pub at_ms: u64,
+    /// When it was last saved before that, about when the person left it: a worker that
+    /// finished earlier finished while they were still here.
+    pub left_ms: Option<u64>,
+}
+
+/// What a worker did while the conversation was away (see [`WorkerChip::away`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Away {
+    /// It started before and still runs.
+    KeptRunning,
+    /// It finished before this terminal took the conversation up.
+    Finished,
 }
 
 impl WorkerChip {
@@ -298,6 +321,19 @@ pub struct App {
     pub orchestrate: bool,
     /// The workers the planner has open, oldest first, for the workers rows above the box.
     pub workers: Vec<WorkerChip>,
+    /// This conversation's workers whose work is over and collected (merged, discarded),
+    /// from the orchestration log: `/worker` still opens their steps.
+    pub collected: Vec<String>,
+    /// The conversation this terminal took up, when (ms since the epoch), and when it was
+    /// last saved before that (about when the person left it), so the workers that ran on
+    /// meanwhile are marked ([`WorkerChip::away`]).
+    pub taken_up: Option<TakenUp>,
+    /// Workers whose [`WorkerChip::away`] mark the person has seen by opening them: it
+    /// shows no more.
+    pub away_seen: std::collections::HashSet<String>,
+    /// When this terminal's session began (ms since the epoch; 0 in tests): a conversation
+    /// that started later started here, and nothing of it went on while it was away.
+    pub opened_ms: u64,
     /// Agents a CLI's own native multi-agent feature has spawned this turn (Codex's
     /// `spawn_agent`), oldest first. Not [`WorkerChip`]: these are not jev's tracked workers
     /// (no worktree, merge or cost tracking; jev only shows what the CLI reports), so they are
@@ -411,9 +447,33 @@ impl App {
         approval.or(question).or(asking).or(self.confirm.as_ref().map(|c| c.shown_at))
     }
 
+    /// Note that this terminal has conversation `key` now (`now_ms`), last saved at
+    /// `left_ms`: when it took it up, for [`WorkerChip::away`]. A conversation that started in
+    /// this terminal was taken up when it started (its key begins with that time), so none of
+    /// its workers were away.
+    pub fn take_up(&mut self, key: &str, now_ms: u64, left_ms: Option<u64>) {
+        if self.has_taken_up(key) {
+            return;
+        }
+        let started = key.split('-').next().and_then(|ms| ms.parse::<u64>().ok());
+        let at_ms = match started {
+            Some(ms) if self.opened_ms > 0 && ms >= self.opened_ms => ms,
+            _ => now_ms,
+        };
+        self.taken_up = Some(TakenUp { key: key.to_string(), at_ms, left_ms });
+    }
+
+    /// Whether `key` is the conversation already taken up.
+    pub fn has_taken_up(&self, key: &str) -> bool {
+        self.taken_up.as_ref().is_some_and(|t| t.key == key)
+    }
+
     /// Take the workers as read at `now`, noting when each became ready to review. Workers
     /// that are gone or running again are forgotten, so a later change blinks again.
-    pub fn set_workers(&mut self, workers: Vec<WorkerChip>, now: Instant) {
+    pub fn set_workers(&mut self, mut workers: Vec<WorkerChip>, now: Instant) {
+        for w in workers.iter_mut().filter(|w| self.away_seen.contains(&w.id)) {
+            w.away = None;
+        }
         self.ready_since.retain(|id, _| workers.iter().any(|w| &w.id == id && !w.running));
         for w in workers.iter().filter(|w| !w.running) {
             self.ready_since.entry(w.id.clone()).or_insert(now);
@@ -452,6 +512,10 @@ impl App {
             providers: Vec::new(),
             orchestrate: false,
             workers: Vec::new(),
+            collected: Vec::new(),
+            taken_up: None,
+            opened_ms: 0,
+            away_seen: std::collections::HashSet::new(),
             sub_agents: Vec::new(),
             ready_since: HashMap::new(),
             vim: vim::enabled_from(std::env::var("JEV_VIM").ok().as_deref()).then(Vim::default),

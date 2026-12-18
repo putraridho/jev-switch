@@ -72,6 +72,12 @@ pub trait Records: Send + Sync {
     fn note_activity(&self, _id: &str, _count: usize, _summary: &str) {}
     /// One step of the worker's run, for a screen that watches it ([`crate::domain::worker_step`]).
     fn note_step(&self, _id: &str, _step: &crate::domain::worker_step::WorkerStep) {}
+    /// The number for `conversation`'s next worker: `at_least`, or past every number the
+    /// conversation has used if that is higher, so `w3` names one worker in a conversation
+    /// even after the server that made `w1` and `w2` stopped. Remembered from then on.
+    fn take_number(&self, _conversation: &str, at_least: u64) -> u64 {
+        at_least
+    }
 }
 
 /// The person's line to a running worker, from jev-code's worker view: what they send it, and
@@ -184,6 +190,10 @@ pub trait DelegationLog: Send + Sync {
     /// Append the row for one attempt to the log at `path`; `repo` is the repository the
     /// worker was cut from.
     fn append(&self, path: &str, planner: &str, repo: &Path, a: &AttemptLog);
+    /// Write down in the record at `path` that `conversation` changed `files` (absolute) in
+    /// the main tree just now (see [`jev_shared::application::claimed_changes`]), so another
+    /// conversation's turn in the same folder does not count them as its own.
+    fn claim(&self, _path: &Path, _conversation: &str, _files: &[std::path::PathBuf]) {}
 }
 
 /// What the privacy policy says about a brief.

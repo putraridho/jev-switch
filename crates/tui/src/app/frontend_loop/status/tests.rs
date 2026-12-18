@@ -76,9 +76,23 @@ fn the_worker_rows_show_only_this_conversations_workers() {
     record("w1-1", Some("conv-a"));
     record("w2-1", Some("conv-b"));
     record("w3-1", None);
-    let ids = |conversation: Option<&str>| super::worker_chips(Some(&state), &project, conversation, Some(u64::MAX)).into_iter().map(|c| c.id).collect::<Vec<_>>();
+    let ids = |conversation: Option<&str>| super::worker_chips(Some(&state), &project, conversation, Some(u64::MAX), None).0.into_iter().map(|c| c.id).collect::<Vec<_>>();
     assert_eq!(ids(Some("conv-a")), ["w1-1"], "another terminal's workers are not shown");
     assert_eq!(ids(Some("conv-b")), ["w2-1"]);
     assert!(ids(None).is_empty(), "a conversation that has not started has no workers");
     let _ = std::fs::remove_dir_all(&state);
+}
+
+#[test]
+fn a_worker_is_marked_only_for_what_it_did_while_its_conversation_was_away() {
+    use crate::app::screen_state::{Away, TakenUp};
+    let taken = TakenUp { key: "100-1".into(), at_ms: 10_000, left_ms: Some(5_000) };
+    assert_eq!(super::away(true, 4_000, Some(9_000), &taken), Some(Away::KeptRunning), "started before, still runs");
+    assert_eq!(super::away(false, 4_000, Some(7_000), &taken), Some(Away::Finished), "finished after the person left");
+    assert_eq!(super::away(false, 1_000, Some(3_000), &taken), None, "finished while they were still here");
+    assert_eq!(super::away(false, 4_000, None, &taken), None, "no step logged: nothing to say when it ended");
+    assert_eq!(super::away(true, 10_000, None, &taken), None, "started after it was taken up");
+    assert_eq!(super::away(false, 4_000, Some(11_000), &taken), None, "finished after the person came back");
+    let unknown = TakenUp { left_ms: None, ..taken };
+    assert_eq!(super::away(false, 1_000, Some(3_000), &unknown), Some(Away::Finished), "no save to go by: before coming back is enough");
 }

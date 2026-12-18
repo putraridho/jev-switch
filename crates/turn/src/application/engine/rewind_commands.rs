@@ -85,6 +85,7 @@ impl Engine {
                 }
             }
         }
+        self.claim_summaries(taken.iter().map(|t| &t.checkpoint.changes));
         let sessions = self.sessions.clone();
         self.sessions.rewind_to(turn);
         let previous = std::mem::replace(&mut self.previous, self.sessions.last_answered().map(|(p, r)| (p.to_string(), r.to_string())));
@@ -119,6 +120,7 @@ impl Engine {
             }
             redone.push(one);
         }
+        self.claim_summaries(taken.iter().map(|t| &t.redo));
         let count = taken.len();
         for one in taken.into_iter().rev() {
             self.checkpoints.push(one.checkpoint);
@@ -147,6 +149,7 @@ impl Engine {
                 Err(RewindRefused::Files(e))
             }
             Ok(report) => {
+                self.claim_summaries([&undone.redo]);
                 self.sessions.take_back_undo();
                 if let (Some(prior), Some(reverted)) = (&mut self.quality.prior, undone.reverted) {
                     prior.reverted = reverted;

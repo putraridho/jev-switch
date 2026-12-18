@@ -272,6 +272,8 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
                 rows.push(line(mark, &name, wk.role(), &clock(wk.age_ms), &|s| lk.ink(s)));
                 if wk.asks {
                     rows.push(format!("  {}", lk.alert("└ asks you · ctrl t to answer")));
+                } else if wk.away.is_some() {
+                    rows.push(format!("  {}", lk.decide("└ ran on while you were away")));
                 } else if doing {
                     if let Some(t) = team::took_over_line(wk) {
                         rows.push(under(&t));
@@ -286,9 +288,19 @@ fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, lk: &Look) -> 
                     rows.push(under(&format!("opening {} session", wk.provider)));
                 }
             }
-            WorkerState::Done => rows.push(line(mark, &name, wk.role(), "done", &|s| lk.decide(s))),
+            WorkerState::Done => {
+                rows.push(line(mark, &name, wk.role(), "done", &|s| lk.decide(s)));
+                if wk.away.is_some() {
+                    rows.push(format!("  {}", lk.decide("└ finished while you were away")));
+                }
+            }
             WorkerState::Failed => rows.push(line(mark, &name, "failed", &clock(wk.age_ms), &|s| lk.alert(&lk.style.strike(s)))),
-            WorkerState::Stopped => rows.push(line(mark, &name, wk.role(), "stopped", &|s| lk.alert(s))),
+            WorkerState::Stopped => {
+                rows.push(line(mark, &name, wk.role(), "stopped", &|s| lk.alert(s)));
+                if wk.away.is_some() {
+                    rows.push(under("stopped while you were away"));
+                }
+            }
         }
         for row in &mut rows[first..] {
             *row = super::arrive::worker_row(app, &wk.id, row, now, lk);
@@ -389,6 +401,7 @@ pub(super) fn team_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<St
             WorkerState::Failed => format!("{mark} {}", lk.alert(&lk.style.strike(&id))),
             WorkerState::Stopped => format!("{mark} {}", lk.alert(&id)),
         };
+        let part = if wk.away.is_some() && !wk.asks { format!("{part} {}", lk.decide("away")) } else { part };
         parts.push(super::arrive::worker_row(app, &wk.id, &part, now, lk));
     }
     let key = crate::render::look::keys(&[("ctrl t", "watch")], w, lk);
