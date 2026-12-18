@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 
 use crate::app::release_update;
 
+/// The link to `jev-code` under the product's new name, which scripts/install.sh makes beside
+/// it. Only a link is ours: a real file called `kael` belongs to something else.
+const KAEL_LINK: &str = "kael";
+
 /// What `/uninstall` would remove.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
@@ -69,6 +73,10 @@ pub fn plan_at(dir: &Path, package: Option<String>, mods_dir: Option<PathBuf>) -
                 files.push(path);
             }
         }
+    }
+    let kael = dir.join(KAEL_LINK);
+    if std::fs::symlink_metadata(&kael).is_ok_and(|m| m.file_type().is_symlink()) {
+        files.push(kael);
     }
     let mods = mods_dir.map(|d| d.join("jev-orchestrate")).filter(|p| std::fs::symlink_metadata(p).is_ok());
     if files.is_empty() && mods.is_none() {
@@ -167,6 +175,29 @@ mod tests {
         assert!(!dir.join(&names[0]).exists());
         assert!(dir.join("keep.txt").exists(), "an unrelated file is kept");
         assert!(!mods.join("jev-orchestrate").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_kael_link_is_removed_but_a_real_kael_file_is_not() {
+        let dir = scratch("kael");
+        let names = release_update::Platform::detect().unwrap().files();
+        for name in &names {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        std::os::unix::fs::symlink("jev-code", dir.join("kael")).unwrap();
+        let plan = plan_at(&dir, None, None).unwrap();
+        assert!(plan.files.contains(&dir.join("kael")), "the link install.sh made is ours");
+        apply(&plan).unwrap();
+        assert!(std::fs::symlink_metadata(dir.join("kael")).is_err());
+
+        for name in &names {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        std::fs::write(dir.join("kael"), b"someone else's program").unwrap();
+        let plan = plan_at(&dir, None, None).unwrap();
+        assert!(!plan.files.contains(&dir.join("kael")), "a real file named kael is not ours");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

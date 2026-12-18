@@ -14,6 +14,7 @@
 #[tokio::main]
 async fn main() {
     jev_router::shared::infrastructure::platform::ensure_home();
+    jev_router::shared::infrastructure::env_file::apply_kael_names();
     let code = jev_router::tui::app::code::entry::run().await;
     std::process::exit(code);
 }
