@@ -4,6 +4,10 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+## 1.56.0
+
+Workers you can steer while you watch them.
+
 - **Workers you can steer while you watch them.** In a worker's view (`/worker`, or a click on its id), Enter sends what you typed to that worker. Claude and Codex workers take it at their next step. Antigravity, Grok, DeepSeek and Gemini workers are cut and run again from their brief with your message and a recap of what they did, keeping their changes. `/restart` starts a worker again from its brief, `/stop` ends it without keeping its work, and an Antigravity or Grok worker puts a tool call its rules would refuse to you (`y` or `n`) while you watch. Several messages in a row cost one restart, a message that arrives as a worker finishes runs it once more instead of being lost, `/stop` asks to be typed twice, and the panel marks a worker that waits on your answer (`asks you`, Ctrl-T opens it). jev-code reaches the delegate server through small files under `<state dir>/workers/pilot/`, so no daemon is needed.
 - **A worker's view follows it while the chat is idle.** Its steps only moved while a turn of yours ran; they now update every second whatever the chat is doing.
 
