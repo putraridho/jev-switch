@@ -328,7 +328,7 @@ fn the_full_screen_draws_in_the_light_palette_and_at_256_colours() {
 #[test]
 fn the_worker_view_keeps_working_beside_the_panel() {
     let mut a = team_app();
-    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0 });
+    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0, question: None, answered: None, stop_asked: None });
     let (f, _) = render_full(&a, 140, 30, Instant::now(), OFF);
     assert!(f.rows[1].starts_with("w1 · codex ─") && f.rows[1].contains(" ┊ "), "{}", f.rows[1]);
     let (f, _) = render_full(&a, 80, 30, Instant::now(), OFF);
@@ -341,7 +341,7 @@ fn while_a_worker_is_watched_the_working_row_offers_ctrl_c_since_esc_goes_back()
     a.working = Some(crate::app::screen_state::Working { label: "claude · opus".into(), activity: None, started: Instant::now() });
     let joined = |a: &App| render_full(a, 100, 30, Instant::now(), OFF).0.rows.join("\n");
     assert!(joined(&a).contains("[esc] stop"));
-    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0 });
+    a.worker_view = Some(crate::app::screen_state::WorkerView { id: "w1".into(), steps: Vec::new(), scroll: 0, question: None, answered: None, stop_asked: None });
     let f = joined(&a);
     assert!(f.contains("[ctrl c] stop") && !f.contains("[esc] stop"), "{f}");
     assert!(f.contains("[esc] back"), "{f}");
@@ -581,4 +581,16 @@ fn this_turn_says_it_waits_for_you_while_a_card_is_up() {
     let (on, _) = render_full(&a, 140, 40, Instant::now(), ON);
     let lk = crate::render::look::Look::new(ON);
     assert!(on.rows.iter().any(|r| r.contains(&lk.decide("◆ waiting for you · 0:00"))), "amber: the person decides");
+}
+
+#[test]
+fn a_worker_waiting_on_a_question_says_so_in_the_panel_and_the_strip() {
+    let mut a = team_app();
+    a.workers[1].asks = true;
+    let (f, _) = render_full(&a, 140, 30, Instant::now(), OFF);
+    let panel = panel_of(&f);
+    let at = panel.iter().position(|r| r.starts_with("▶ w2 agy")).expect("w2 row");
+    assert_eq!(panel[at + 1], "  └ asks you · ctrl t to answer", "{panel:#?}");
+    let (narrow, _) = render_full(&a, 80, 36, Instant::now(), OFF);
+    assert!(narrow.rows[1].contains("▶ w2 asks you"), "{:?}", narrow.rows[1]);
 }

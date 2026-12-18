@@ -16,6 +16,7 @@ use crate::domain::delegation::DelegateRequest;
 use crate::infrastructure::adapters;
 use crate::infrastructure::git_worktrees::GitWorktrees;
 use crate::infrastructure::worker_file::Store;
+use crate::infrastructure::worker_pilot_file::FilePilot;
 use jev_providers::application::provider_registry::Runtime;
 use jev_shared::infrastructure::jsonl_log as log;
 
@@ -47,7 +48,8 @@ impl Lazy {
             .with_avoided(self.avoid.clone())
             .with_session(self.conversation.clone())
             .with_auto_merge(auto_merge_on(jev_shared::infrastructure::env_file::lookup("JEV_AUTO_MERGE").as_deref()))
-            .with_records(Arc::new(Store { dir: state.join("workers") }));
+            .with_records(Arc::new(Store { dir: state.join("workers") }))
+            .with_pilot(Arc::new(FilePilot::new(&state)));
         delegator.recover().await;
         Ok(Arc::new(delegator))
     }

@@ -125,3 +125,109 @@ fn left_and_right_go_to_the_other_workers_when_the_box_is_empty() {
     a.on_key(key(KeyCode::Left), now);
     assert!(a.worker_view.is_none(), "← from the first worker goes back to the chat");
 }
+
+#[test]
+fn what_is_typed_in_a_running_workers_view_goes_to_that_worker() {
+    use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+    let mut a = app();
+    screen(&mut a);
+    a.open_worker("w7-1");
+    let now = Instant::now();
+    typed(&mut a, "use the old parser");
+    let out = a.on_key(key(KeyCode::Enter), now);
+    assert!(matches!(out.as_slice(), [Action::Pilot { worker, message: PilotMessage::Say(t) }] if worker == "w7-1" && t == "use the old parser"), "{out:?}");
+    typed(&mut a, "/restart");
+    let out = a.on_key(key(KeyCode::Enter), now);
+    assert!(matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Restart, .. }]), "{out:?}");
+    typed(&mut a, "/stop");
+    assert!(a.on_key(key(KeyCode::Enter), now).is_empty(), "the first /stop only asks, since the work is thrown away");
+    assert!(a.notice.as_ref().is_some_and(|(n, _)| n.contains("send /stop again")), "{:?}", a.notice);
+    typed(&mut a, "/stop");
+    let out = a.on_key(key(KeyCode::Enter), now);
+    assert!(matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Stop, .. }]), "the second one stops it: {out:?}");
+    typed(&mut a, "/worker");
+    assert!(!matches!(a.on_key(key(KeyCode::Enter), now).as_slice(), [Action::Pilot { .. }]), "other commands still run as commands");
+
+    a.worker_view.as_mut().unwrap().question = Some(PilotQuestion { number: 4, tool: "Bash".into(), detail: "rm -rf target".into() });
+    let out = a.on_key(key(KeyCode::Char('y')), now);
+    assert!(matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Answer { question: 4, allow: true }, .. }]), "{out:?}");
+    assert!(a.worker_view.as_ref().unwrap().question.is_none());
+    assert_eq!(a.worker_view.as_ref().unwrap().answered, Some(4), "kept off the screen until the worker takes the question away");
+
+    a.workers[0].running = false;
+    typed(&mut a, "too late");
+    assert!(a.on_key(key(KeyCode::Enter), now).is_empty(), "a finished worker gets nothing");
+    assert_eq!(a.editor.text(), "too late", "and the text is kept");
+    assert!(a.notice.as_ref().is_some_and(|(n, _)| n.contains("not running")));
+}
+
+#[test]
+fn careless_typing_in_a_workers_view_still_does_what_was_meant() {
+    use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+    let mut a = app();
+    screen(&mut a);
+    a.open_worker("w7-1");
+    let now = Instant::now();
+    for line in ["/Stop", "/STOP", "  /stop  ", "/stop now please"] {
+        typed(&mut a, line);
+        assert!(a.on_key(key(KeyCode::Enter), now).is_empty(), "{line:?} asks first");
+        typed(&mut a, line);
+        let out = a.on_key(key(KeyCode::Enter), now);
+        assert!(matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Stop, .. }]), "{line:?}: {out:?}");
+    }
+    typed(&mut a, "/stop");
+    a.on_key(key(KeyCode::Enter), now);
+    a.worker_view.as_mut().unwrap().stop_asked = Some(now - Duration::from_secs(60));
+    typed(&mut a, "/stop");
+    assert!(a.on_key(key(KeyCode::Enter), now).is_empty(), "a /stop long after the first asks again");
+    a.worker_view.as_mut().unwrap().stop_asked = None;
+    typed(&mut a, "/Restart and focus on the tests");
+    let out = a.on_key(key(KeyCode::Enter), now);
+    assert!(
+        matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Say(t), .. }, Action::Pilot { message: PilotMessage::Restart, .. }] if t == "and focus on the tests"),
+        "words after /restart go with it: {out:?}"
+    );
+
+    typed(&mut a, "/src/parser.rs is the one to change");
+    let out = a.on_key(key(KeyCode::Enter), now);
+    assert!(matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Say(t), .. }] if t.starts_with("/src/parser.rs")), "a path is a message, not a command: {out:?}");
+
+    typed(&mut a, "/stpo");
+    assert!(a.on_key(key(KeyCode::Enter), now).is_empty(), "a typo reaches nobody");
+    assert_eq!(a.editor.text(), "/stpo", "and stays to fix");
+    assert!(a.worker_view.is_some() && a.notice.as_ref().is_some_and(|(n, _)| n.contains("unknown command /stpo") && n.contains("/stop")), "{:?}", a.notice);
+    a.editor.take();
+
+    typed(&mut a, "/help");
+    let out = a.on_key(key(KeyCode::Enter), now);
+    assert!(a.worker_view.is_none(), "a chat command goes back to the chat, where its answer shows");
+    assert!(matches!(out.as_slice(), [Action::Submit(t)] if t == "/help"), "{out:?}");
+
+    a.open_worker("w7-1");
+    a.worker_view.as_mut().unwrap().question = Some(PilotQuestion { number: 2, tool: "Bash".into(), detail: "rm -rf target".into() });
+    let out = a.on_key(KeyEvent::new(KeyCode::Char('N'), KeyModifiers::SHIFT), now);
+    assert!(matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Answer { question: 2, allow: false }, .. }]), "caps or shift still answers: {out:?}");
+
+    let paste = "x".repeat(40 * 1024);
+    a.editor.set(&paste);
+    assert!(a.on_key(key(KeyCode::Enter), now).is_empty(), "a pasted log too big to send reaches nobody");
+    assert_eq!(a.editor.text(), paste, "and stays to cut down");
+    assert!(a.notice.as_ref().is_some_and(|(n, _)| n.contains("40 KB") && n.contains("32 KB")), "{:?}", a.notice);
+    a.editor.take();
+
+    a.workers[0].running = false;
+    typed(&mut a, "/stop");
+    a.on_key(key(KeyCode::Enter), now);
+    assert!(a.notice.as_ref().is_some_and(|(n, _)| n.contains("not running") && n.contains("esc goes back")), "the way out is named: {:?}", a.notice);
+}
+
+#[test]
+fn ctrl_t_and_slash_worker_open_the_worker_that_waits_on_a_question_first() {
+    let mut a = app();
+    a.fullscreen = true;
+    let wk = |id: &str, asks: bool| WorkerChip { id: id.into(), provider: "codex".into(), running: true, asks, ..Default::default() };
+    a.workers = vec![wk("w7-1", true), wk("w7-2", false)];
+    typed(&mut a, "/worker");
+    a.on_key(key(KeyCode::Enter), Instant::now());
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("w7-1"));
+}

@@ -33,14 +33,16 @@ pub fn questioning_backend_for(provider: ProviderId) -> Box<dyn Backend> {
     build_backend(provider, Run::Questioning)
 }
 
-/// [`backend_for`] for a delegated worker, which nobody watches: Grok runs over ACP so its
-/// shell commands and edits reach the worker's approver (headless Grok denies every shell
-/// command on its own). The other CLIs are the same as in [`backend_for`]: Antigravity is
-/// already ACP, Claude Code gets `--allowedTools`, Codex's sandbox decides.
+/// [`backend_for`] for a delegated worker: Grok runs over ACP so its shell commands and edits
+/// reach the worker's approver (headless Grok denies every shell command on its own), and the
+/// Claude Code CLIs (Claude, DeepSeek on Claude Code) keep stdin open so a message the person
+/// types to the worker reaches its running turn, while `--allowedTools` still decides its tool
+/// calls. The other CLIs are the same as in [`backend_for`]: Antigravity is already ACP and
+/// Codex's app-server already takes a message mid-turn.
 pub fn worker_backend_for(provider: ProviderId) -> Box<dyn Backend> {
     match provider {
         ProviderId::Grok => Box::new(grok_backend().over_acp()),
-        _ => backend_for(provider),
+        _ => build_backend(provider, Run::Worker),
     }
 }
 
@@ -73,6 +75,8 @@ enum Run {
     Session,
     /// Someone answers tool approvals and the model's questions.
     Questioning,
+    /// A delegated worker: the CLI decides alone, and the person may add a message mid-turn.
+    Worker,
 }
 
 /// [`run_backends`] for a screen that can also show the model's questions (`can_question`):
@@ -91,6 +95,7 @@ fn build_backend(provider: ProviderId, run: Run) -> Box<dyn Backend> {
             Run::Plain => backend,
             Run::Session => backend.in_session(),
             Run::Questioning => backend.asking_questions(),
+            Run::Worker => backend.steering_only(),
         })
     };
     match provider {

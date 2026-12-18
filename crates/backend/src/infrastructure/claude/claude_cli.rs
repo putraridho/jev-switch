@@ -80,6 +80,10 @@ pub struct ClaudeBackend {
     /// Run as a `jev-code` session: tool approvals are asked to the host and the model is
     /// told where it runs.
     interactive: bool,
+    /// Stdin stays open for messages typed during the turn, without the host prompt protocol:
+    /// a delegated worker the person may steer, whose tool calls Claude Code still decides
+    /// alone (see [`ClaudeBackend::steering_only`]).
+    steering: bool,
     /// The person is shown `AskUserQuestion` (a session with a screen for it): the tool stays
     /// on and its requests go to the approver's questioner. Only with `interactive`.
     questions: bool,
@@ -108,6 +112,7 @@ impl ClaudeBackend {
             mcp_config: None,
             mcp_name: None,
             interactive: false,
+            steering: false,
             questions: false,
             streaming: false,
             effort: None,
@@ -123,6 +128,14 @@ impl ClaudeBackend {
 
     /// A session that shows the model's `AskUserQuestion` to the person instead of switching
     /// the tool off. Only where something is wired to ask (the terminal screen).
+    /// Take messages typed during the turn (stream-json input, stdin left open) and nothing
+    /// else of a session: no permission prompts reach the host, so the CLI decides its tool
+    /// calls as in a plain run. For a delegated worker the person may steer.
+    pub fn steering_only(mut self) -> Self {
+        self.steering = true;
+        self
+    }
+
     pub fn asking_questions(mut self) -> Self {
         self.interactive = true;
         self.questions = true;
@@ -149,7 +162,7 @@ impl Backend for ClaudeBackend {
     }
 
     fn steerable(&self) -> bool {
-        self.interactive
+        self.interactive || self.steering
     }
 
     fn refine_capabilities(&self, capabilities: &mut crate::Capabilities) {
@@ -168,7 +181,7 @@ impl Backend for ClaudeBackend {
     }
 
     fn steer_line(&self, text: &str) -> Option<String> {
-        if !self.interactive {
+        if !self.steerable() {
             return None;
         }
         self.steer_message(text)

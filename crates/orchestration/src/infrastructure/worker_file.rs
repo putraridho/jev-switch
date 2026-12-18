@@ -30,6 +30,8 @@ fn encode_step(step: &WorkerStep) -> String {
         WorkerStep::Result { ok, text } => ("result", Some(*ok), text),
         WorkerStep::Said(t) => ("said", None, t),
         WorkerStep::Thought(t) => ("thought", None, t),
+        WorkerStep::You(t) => ("you", None, t),
+        WorkerStep::Note(t) => ("note", None, t),
     };
     serde_json::json!({ "k": kind, "ok": ok, "t": text }).to_string()
 }
@@ -42,6 +44,8 @@ fn decode_step(line: &str) -> Option<WorkerStep> {
         "result" => WorkerStep::Result { ok: v.get("ok").and_then(serde_json::Value::as_bool).unwrap_or(true), text },
         "said" => WorkerStep::Said(text),
         "thought" => WorkerStep::Thought(text),
+        "you" => WorkerStep::You(text),
+        "note" => WorkerStep::Note(text),
         _ => return None,
     })
 }
@@ -281,13 +285,15 @@ mod step_log_tests {
             WorkerStep::Result { ok: false, text: "1 failed\nline two".into() },
             WorkerStep::Thought("look at the parser".into()),
             WorkerStep::Said("Fixed it.".into()),
+            WorkerStep::You("use the old parser".into()),
+            WorkerStep::Note("taken into the running turn".into()),
         ];
         for s in &steps {
             store.note_step("w1-1", s);
         }
         assert_eq!(worker_steps(&dir, "w1-1"), steps);
         store.remove("w1-1");
-        assert_eq!(worker_steps(&dir, "w1-1").len(), 4, "the log outlives the record");
+        assert_eq!(worker_steps(&dir, "w1-1").len(), steps.len(), "the log outlives the record");
         assert!(worker_steps(&dir, "../x").is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }

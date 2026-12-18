@@ -86,6 +86,22 @@ async fn finished(task: &mut Option<JoinHandle<Done>>) -> Option<Done> {
 }
 
 /// Apply already-reported queue changes before a key can take a message back for editing.
+/// Read the workers again, and the one being watched: its steps, and while it runs, that the
+/// person is watching it and what it asks them. Both the idle loop and the timer call this, so
+/// whichever reads the workers also reads the view.
+fn read_workers(app: &mut App, state_dir: Option<&std::path::Path>, project: &std::path::Path) {
+    app.set_workers(worker_chips(state_dir, project, app.conversation.as_deref(), app.team_since_ms()), Instant::now());
+    let running = app.worker_view.as_ref().is_some_and(|v| app.workers.iter().any(|w| w.id == v.id && w.running));
+    if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir) {
+        view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
+        view.question = None;
+        if running {
+            jev_orchestration::infrastructure::worker_pilot_file::watching(state, &view.id);
+            view.question = jev_orchestration::infrastructure::worker_pilot_file::question(state, &view.id).filter(|q| Some(q.number) != view.answered);
+        }
+    }
+}
+
 fn key_after_updates(app: &mut App, rx: &mut mpsc::UnboundedReceiver<FrontMsg>, key: crossterm::event::KeyEvent, now: Instant) -> Vec<Action> {
     let mut actions = Vec::new();
     while let Ok(msg) = rx.try_recv() {
@@ -150,7 +166,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             app.conversation = repl.engine.conversation_key();
             if app.orchestrate && workers_read.is_none_or(|at| at.elapsed() >= WORKERS_IDLE_EVERY) {
                 workers_read = Some(Instant::now());
-                app.set_workers(worker_chips(state_dir.as_deref(), &project, app.conversation.as_deref(), app.team_since_ms()), Instant::now());
+                read_workers(&mut app, state_dir.as_deref(), &project);
             }
             if app.mode != repl.engine.mode() {
                 app.mode = repl.adopt_mode(app.mode);
@@ -229,10 +245,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
                 app.step_scroll();
                 if workers_read.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
                     workers_read = Some(Instant::now());
-                    app.set_workers(worker_chips(state_dir.as_deref(), &project, app.conversation.as_deref(), app.team_since_ms()), Instant::now());
-                    if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir.as_deref()) {
-                        view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
-                    }
+                    read_workers(&mut app, state_dir.as_deref(), &project);
                 }
                 Vec::new()
             }
@@ -275,7 +288,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
         while let Ok(msg) = rx.try_recv() {
             actions.extend(app.on_front(msg));
         }
-        let next = carry_out(actions, &mut app, &mut screen, &mut events, &stop_tx, &mut idle, &mut mode_picked_during_turn, style, &console);
+        let next = carry_out(actions, &mut app, &mut screen, &mut events, &stop_tx, &mut idle, &mut mode_picked_during_turn, style, &console, state_dir.as_deref());
         if let Some(started) = next.start {
             task = Some(started);
         }

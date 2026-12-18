@@ -251,3 +251,16 @@ fn every_extra_folder_is_an_add_dir() {
     assert_eq!(dirs.iter().map(|w| w[1].as_str()).collect::<Vec<_>>(), ["/src/jev-sync", "/src/jev-docs"]);
     assert!(!args(&backend().command(&req(None))).iter().any(|x| x == "--add-dir"));
 }
+
+#[test]
+fn a_steered_worker_takes_messages_on_stdin_but_never_asks_the_host() {
+    let worker = backend().steering_only();
+    let a = args(&worker.command(&req(None)));
+    assert!(a.windows(2).any(|w| w == ["--input-format", "stream-json"]), "{a:?}");
+    assert!(a.contains(&"--replay-user-messages".to_string()), "the CLI says when it has the message: {a:?}");
+    assert!(!a.iter().any(|x| x == "--permission-prompt-tool" || x == "--append-system-prompt"), "Claude Code still decides its tool calls: {a:?}");
+    assert!(worker.steerable() && !worker.interactive());
+    let line = worker.steer_line("use the old parser").unwrap();
+    assert_eq!(json_of(&line)["message"]["content"], "use the old parser");
+    assert_eq!(json_of(&worker.stdin_payload(&req(None)).unwrap())["type"], "user", "the prompt goes as a stream-json message");
+}
