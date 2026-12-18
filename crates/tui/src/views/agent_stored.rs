@@ -46,6 +46,7 @@ pub fn agents_text(stored: &[StoredWorker], now_ms: u64, width: usize, style: St
 pub fn agents_picker(open: &[OpenWorker], asking: &[String], now_ms: u64) -> Picker {
     let running = open.iter().filter(|w| w.state.live()).count();
     let cursor = open.iter().rposition(|w| asking.contains(&w.worker_id)).or_else(|| open.iter().rposition(|w| w.state.live()));
+    let names = crate::render::text::worker_names(open.iter().map(|w| w.worker_id.as_str()));
     let choices = open
         .iter()
         .enumerate()
@@ -69,7 +70,7 @@ pub fn agents_picker(open: &[OpenWorker], asking: &[String], now_ms: u64) -> Pic
                 detail.push(format!("latest: {a}"));
             }
             detail.push(if w.state.live() { "⏎ opens it live: watch it, message it, answer it, stop or restart it".to_string() } else { "⏎ opens its steps; the planner merges or discards it".to_string() });
-            Choice::new(crate::render::text::short_worker_id(&w.worker_id), about, Some(i) == cursor).right(right).tone(tone).detail(detail).runs(format!("/worker {}", w.worker_id))
+            Choice::new(names[i].clone(), about, Some(i) == cursor).right(right).tone(tone).detail(detail).runs(format!("/worker {}", w.worker_id))
         })
         .collect();
     Picker {
@@ -152,6 +153,10 @@ mod tests {
         let asking = agents_picker(&workers, &["w1-2".to_string()], 61_000);
         assert!(asking.choices[1].current && !asking.choices[2].current, "one that asks the person comes first");
         assert_eq!((asking.choices[1].right.as_str(), asking.choices[1].tone), ("asks you", Tone::Decide));
+
+        let clash = agents_picker(&[open("wa_1-1", Live::Done, ""), open("wb_2-1", Live::Running, ""), open("wb_2-2", Live::Running, "")], &[], 61_000);
+        let names: Vec<&str> = clash.choices.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["wa_1-1", "wb_2-1", "w2"], "two named w1 by different servers go by their whole ids");
 
         let none = agents_picker(&[], &[], 0);
         assert!(none.choices.is_empty() && none.empty.contains("No workers in this conversation"));

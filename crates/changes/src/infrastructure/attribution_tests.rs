@@ -185,3 +185,21 @@ fn a_file_this_turn_edited_stays_its_own_even_when_another_conversation_claimed_
     assert_eq!(sum.files.len(), 1);
     assert!(sum.outside.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_claim_made_through_a_symlinked_folder_still_names_the_same_file() {
+    let s = repo();
+    let link = s.path().parent().unwrap().join(format!("{}-link", s.path().file_name().unwrap().to_string_lossy()));
+    std::os::unix::fs::symlink(s.path(), &link).unwrap();
+    let before = snapshot(s.path()).unwrap();
+    s.write("mine.txt", "mine\n");
+    s.write("src/theirs.rs", "theirs\n");
+    let after = snapshot(s.path()).unwrap();
+    let mut activity = tools(&["Bash ./gen.sh"]);
+    activity.others = vec![link.join("src/theirs.rs").display().to_string()];
+    let sum = summarize_turn(s.path(), &before, &after, &activity).unwrap();
+    assert_eq!(sum.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["mine.txt"]);
+    assert_eq!(sum.outside.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["src/theirs.rs"]);
+    let _ = std::fs::remove_file(&link);
+}

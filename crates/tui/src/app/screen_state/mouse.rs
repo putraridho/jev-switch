@@ -160,7 +160,14 @@ impl App {
         }
         let wanted = words.next();
         let id = match wanted {
-            Some(w) => self.workers.iter().find(|x| x.id == w || x.short_id() == w || x.id.ends_with(&format!("-{w}"))).map(|x| x.id.clone()).or_else(|| self.collected.iter().find(|x| *x == w || short_worker_id(x) == w || x.ends_with(&format!("-{w}"))).cloned()),
+            Some(w) => match self.workers_named(w).as_slice() {
+                [one] => Some(one.clone()),
+                [] => None,
+                many => {
+                    self.notice = Some((format!("{w} names {} workers here: /agents tells them apart", many.len()), Instant::now()));
+                    return Some(Vec::new());
+                }
+            },
             None => self.workers.iter().rev().find(|x| x.running && x.asks).or_else(|| self.workers.iter().rev().find(|x| x.running)).or_else(|| self.workers.last()).map(|x| x.id.clone()),
         };
         match (id, wanted) {
@@ -169,6 +176,22 @@ impl App {
             (None, None) => self.notice = Some(("no worker to watch: this conversation has none open".to_string(), Instant::now())),
         }
         Some(Vec::new())
+    }
+
+    /// This conversation's workers that `w` names: the one whose whole id it is, else every
+    /// one whose short id (`w3`) or number (`3`) it is.
+    fn workers_named(&self, w: &str) -> Vec<String> {
+        let known = self.workers.iter().map(|x| x.id.as_str()).chain(self.collected.iter().map(String::as_str));
+        if let Some(whole) = known.clone().find(|x| *x == w) {
+            return vec![whole.to_string()];
+        }
+        let mut found: Vec<String> = Vec::new();
+        for id in known.filter(|x| short_worker_id(x) == w || x.ends_with(&format!("-{w}"))) {
+            if !found.iter().any(|f| f == id) {
+                found.push(id.to_string());
+            }
+        }
+        found
     }
 
     /// What the person types in a worker's view goes to that worker: a message, or `/stop` and

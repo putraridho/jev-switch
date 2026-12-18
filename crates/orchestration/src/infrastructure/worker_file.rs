@@ -83,6 +83,19 @@ impl Store {
     }
 
     /// Remove step logs older than [`LOG_KEEP_MS`].
+    /// Forget the counts of conversations with no new worker for [`NUMBERS_KEPT_MS`]: a
+    /// conversation picked up after that counts on from its open workers' numbers.
+    fn prune_numbers(&self) {
+        let Ok(entries) = std::fs::read_dir(self.dir.join("numbers")) else { return };
+        let now = std::time::SystemTime::now();
+        for e in entries.filter_map(|e| e.ok()) {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age.as_millis() > u128::from(NUMBERS_KEPT_MS));
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
     fn prune_logs(&self) {
         let Ok(entries) = std::fs::read_dir(self.dir.join("logs")) else { return };
         let now = std::time::SystemTime::now();
@@ -149,6 +162,26 @@ impl Records for Store {
         }
     }
 
+    fn take_number(&self, conversation: &str, at_least: u64) -> u64 {
+        if conversation.is_empty() {
+            return at_least;
+        }
+        let file = self.dir.join("numbers").join(number_file_name(conversation));
+        let last = std::fs::read_to_string(&file).ok().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0);
+        let used = self.load().iter().filter(|s| s.conversation.as_deref() == Some(conversation)).filter_map(|s| worker_number(&s.worker_id)).max().unwrap_or(0);
+        let n = at_least.max(last.saturating_add(1)).max(used.saturating_add(1));
+        if !file.exists() {
+            self.prune_numbers();
+        }
+        if std::fs::create_dir_all(self.dir.join("numbers")).is_ok() {
+            let tmp = file.with_extension("tmp");
+            if std::fs::write(&tmp, n.to_string()).is_ok() && std::fs::rename(&tmp, &file).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+        n
+    }
+
     fn load(&self) -> Vec<Saved> {
         let Ok(entries) = std::fs::read_dir(&self.dir) else { return vec![] };
         let mut out: Vec<Saved> = entries
@@ -161,6 +194,20 @@ impl Records for Store {
         out.sort_by(|a, b| a.worker_id.cmp(&b.worker_id));
         out
     }
+}
+
+/// How long a conversation's worker count is kept after its last new worker: 90 days.
+const NUMBERS_KEPT_MS: u64 = 90 * 24 * 3_600_000;
+
+/// The number at the end of a worker id (`w<tag>-<n>`).
+fn worker_number(id: &str) -> Option<u64> {
+    id.rsplit_once('-').and_then(|(_, n)| n.parse().ok())
+}
+
+/// A file name for a conversation's key that names it alone: letters, digits, `-` and `_`
+/// kept, anything else spelled out, so no key reaches outside the folder.
+fn number_file_name(conversation: &str) -> String {
+    conversation.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c.to_string() } else { format!("%{:x}", c as u32) }).collect()
 }
 
 /// True when `state` holds worker records or worktrees a previous run left, so a server

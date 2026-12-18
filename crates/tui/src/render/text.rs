@@ -87,6 +87,13 @@ pub fn short_worker_id(id: &str) -> String {
     }
 }
 
+/// What to call each of these workers side by side: its short id, or its whole id where
+/// another of them has the same short id (two servers each made a `w1`).
+pub fn worker_names<'a>(ids: impl Iterator<Item = &'a str> + Clone) -> Vec<String> {
+    let shorts: Vec<String> = ids.clone().map(short_worker_id).collect();
+    ids.zip(&shorts).map(|(id, short)| if shorts.iter().filter(|s| *s == short).count() > 1 { id.to_string() } else { short.clone() }).collect()
+}
+
 /// A count with thousands set apart: `41203` → `41,203`.
 pub fn grouped(n: u64) -> String {
     let digits = n.to_string();
@@ -147,6 +154,13 @@ pub fn looks_like_url(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workers_go_by_short_ids_unless_two_share_one() {
+        let ids = ["wa1_b2_0-1", "wc3_d4_0-1", "wc3_d4_0-2", "odd"];
+        assert_eq!(worker_names(ids.iter().copied()), vec!["wa1_b2_0-1", "wc3_d4_0-1", "w2", "odd"]);
+        assert_eq!(worker_names(["wa1_b2_0-1", "wa1_b2_0-2"].iter().copied()), vec!["w1", "w2"]);
+    }
 
     #[test]
     fn a_clock_reads_like_a_wall_clock() {

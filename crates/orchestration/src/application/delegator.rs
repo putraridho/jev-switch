@@ -125,6 +125,8 @@ pub struct Delegator {
     /// The conversation this server plans for, stamped on every record it writes.
     conversation: Option<String>,
     counter: AtomicU64,
+    /// Held while a worker's number is taken, so two workers started at once never share one.
+    numbering: Mutex<()>,
     /// Makes worker ids unique across servers that share a state directory.
     run_tag: String,
     now: Clock,
@@ -185,6 +187,7 @@ impl Delegator {
             conversation: None,
             liveness,
             counter: AtomicU64::new(1),
+            numbering: Mutex::new(()),
             run_tag: run_tag(std::process::id(), nanos, INSTANCES.fetch_add(1, Ordering::SeqCst)),
             now,
             idle_timeout,
@@ -300,8 +303,17 @@ impl Delegator {
         self
     }
 
+    /// A new worker's id. Its number carries on from the conversation's earlier workers,
+    /// whichever server made them, so its short name (`w3`) is its own in the conversation.
     fn next_id(&self) -> String {
-        format!("w{}-{}", self.run_tag, self.counter.fetch_add(1, Ordering::SeqCst))
+        let _one_at_a_time = lock(&self.numbering);
+        let local = self.counter.load(Ordering::SeqCst);
+        let n = match (&self.records, &self.conversation) {
+            (Some(records), Some(conversation)) => records.take_number(conversation, local),
+            _ => local,
+        };
+        self.counter.store(n.max(local) + 1, Ordering::SeqCst);
+        format!("w{}-{n}", self.run_tag)
     }
 
     /// The ONE place blocking work leaves the async threads: `f` runs on the blocking pool,

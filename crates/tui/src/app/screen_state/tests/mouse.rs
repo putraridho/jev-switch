@@ -247,6 +247,27 @@ fn slash_worker_opens_only_this_conversations_workers() {
 }
 
 #[test]
+fn a_short_id_two_workers_share_opens_neither_and_their_whole_ids_still_open_each() {
+    let mut a = app();
+    a.fullscreen = true;
+    let wk = |id: &str| WorkerChip { id: id.into(), provider: "codex".into(), running: true, ..Default::default() };
+    a.workers = vec![wk("wa1_b2_0-1"), wk("wc3_d4_0-1"), wk("wc3_d4_0-2")];
+    for name in ["w1", "1"] {
+        typed(&mut a, &format!("/worker {name}"));
+        a.on_key(key(KeyCode::Enter), Instant::now());
+        assert!(a.worker_view.is_none(), "{name} is not guessed between two workers");
+        assert!(a.notice.as_ref().is_some_and(|(n, _)| n.contains(&format!("{name} names 2 workers here")) && n.contains("/agents")), "{:?}", a.notice);
+    }
+    typed(&mut a, "/worker w2");
+    a.on_key(key(KeyCode::Enter), Instant::now());
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("wc3_d4_0-2"), "a short id only one worker has still opens it");
+    a.worker_view = None;
+    typed(&mut a, "/worker wa1_b2_0-1");
+    a.on_key(key(KeyCode::Enter), Instant::now());
+    assert_eq!(a.worker_view.as_ref().map(|v| v.id.as_str()), Some("wa1_b2_0-1"));
+}
+
+#[test]
 fn opening_a_worker_clears_its_while_away_mark_for_good() {
     let mut a = app();
     screen(&mut a);
