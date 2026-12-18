@@ -336,13 +336,13 @@ pub fn need_note(rows: &[Row], lk: &Look) -> Option<String> {
 }
 
 /// The list: a title row, then the groups, `height` rows in all, `width` columns each.
+/// The selected line stays on screen: the window starts so that it is the last line shown
+/// when it would fall below the room.
 pub fn list_rows(rows: &[Row], state: &State, width: usize, height: usize, lk: &Look) -> Vec<String> {
     let mut out = vec![look::section("Agents", &need_label(rows), width, lk)];
     let lines = state.lines(rows);
     let selected_at = lines.iter().position(|l| matches!(l, Line::Item(i) if state.selected.as_deref() == Some(rows[*i].key.as_str())));
     let room = height.saturating_sub(out.len() + usize::from(state.search.is_some() || !state.filter.is_empty()));
-    // Keep the selected line on screen: start so that it is the last one shown when it
-    // would fall below the room.
     let start = selected_at.map_or(0, |at| (at + 1).saturating_sub(room));
     for line in lines.iter().skip(start).take(room) {
         out.push(match line {
