@@ -21,7 +21,7 @@ pub(super) const PANEL: usize = 34;
 /// The narrowest terminal that gets the panel; narrower ones get the strips.
 pub(super) const MIN_COLS: usize = 110;
 /// The gap around the dashed rule: ` ┊ `.
-const GAP: usize = 3;
+pub(super) const GAP: usize = 3;
 /// The label column of the THIS TURN facts (`tokens  41k in`).
 const LABEL: usize = 8;
 /// The narrowest and widest name column of a PLANS row (`claude  ●●●●○○○○○○  42%`): the

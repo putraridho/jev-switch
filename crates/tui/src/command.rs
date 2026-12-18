@@ -139,6 +139,8 @@ pub enum Command {
     Agents,
     /// `/worker [id]`: a worker's logged steps (the full screen shows them live instead).
     Worker(Option<String>),
+    /// `/agentview`: every agent and saved session on one screen (the full-screen layout).
+    AgentView(Option<String>),
     /// `/orchestration`: whether orchestration is on, and the turn as a flow diagram.
     Orchestration,
     /// `/terminal-setup [install]`: Shift-Enter for a new line.
@@ -224,6 +226,7 @@ pub fn parse(line: &str) -> Command {
         "/config" => Command::Config,
         "/agents" => Command::Agents,
         "/worker" => Command::Worker(arg.map(str::to_string)),
+        "/agentview" => Command::AgentView(rest()),
         "/orchestration" => Command::Orchestration,
         "/terminal-setup" => match (arg, extra) {
             (None, _) => Command::TerminalSetup { install: false },

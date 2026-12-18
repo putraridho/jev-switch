@@ -115,6 +115,7 @@ impl Repl {
                 let text = self.worker_text(id.as_deref(), style);
                 self.page_out(&text);
             }
+            Command::AgentView(_) => self.console.out("  /agentview needs the full-screen layout"),
             Command::Agents => {
                 let text = crate::views::agent_stored::agents_text(&self.stored_workers(), self.now(), self.console.width(), style);
                 let (open, asking) = self.open_workers();

@@ -125,3 +125,11 @@ fn the_footer_counts_what_needs_you() {
     assert_eq!(need_note(&rows(), &lk()).as_deref(), Some("⚑ 1 need you"));
     assert!(need_note(&rows()[1..2], &lk()).is_none());
 }
+
+#[test]
+fn the_preview_is_the_last_step_on_one_line() {
+    use jev_orchestration::domain::worker_step::WorkerStep as S;
+    assert_eq!(latest_step(&[]), None);
+    assert_eq!(latest_step(&[S::Said("done".into()), S::Tool("Bash cargo test".into())]).as_deref(), Some("→ Bash cargo test"));
+    assert_eq!(latest_step(&[S::Result { ok: false, text: "exit 101\nmore".into() }]).as_deref(), Some("✗ exit 101"));
+}

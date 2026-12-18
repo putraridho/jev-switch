@@ -1,6 +1,7 @@
 use super::*;
 use std::path::Path;
 
+mod agent_view;
 mod asking;
 mod dialogs;
 mod elicitation;

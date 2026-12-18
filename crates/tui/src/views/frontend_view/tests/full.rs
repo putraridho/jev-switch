@@ -610,3 +610,45 @@ fn workers_that_went_on_while_the_conversation_was_away_say_so_in_the_panel_and_
     let (narrow, _) = render_full(&a, 80, 36, Instant::now(), OFF);
     assert!(narrow.rows[1].contains("▶ w1 0:42 away"), "{:?}", narrow.rows[1]);
 }
+
+fn agent_screen_app() -> App {
+    use crate::app::screen_state::WorkerChip;
+    use crate::views::agent_view::{Row, State};
+    let mut a = full_app();
+    a.workers = vec![
+        WorkerChip { id: "w7-1".into(), provider: "codex".into(), model: "gpt".into(), running: true, asks: true, activity: Some("Bash rm -rf target".into()), tools: 5, ..Default::default() },
+        WorkerChip { id: "w7-2".into(), provider: "agy".into(), model: "argon".into(), running: true, ..Default::default() },
+    ];
+    a.agent_saved = Some(vec![Row::saved("/s/a.json", "fix flaky test", 3 * 3_600_000, false, "api", 12)]);
+    let mut view = State::default();
+    view.step(&a.agent_rows(), 0);
+    a.agent_view = Some(view);
+    a
+}
+
+#[test]
+fn agent_view_fills_the_screen_with_the_list_and_the_selected_rows_digest() {
+    let a = agent_screen_app();
+    let (f, _) = render_full(&a, 120, 30, Instant::now(), OFF);
+    let text = f.rows.join("\n");
+    assert_eq!(f.rows.len(), 30);
+    assert!(f.rows.iter().all(|r| display_width(r) < 120), "no row reaches the last column");
+    assert!(text.contains("AGENTS ─") && text.contains("1 NEED YOU"), "{text}");
+    assert!(text.contains("▾ Needs you  1") && text.contains("▸ ◆ w7-1") || text.contains("▸ ◆ w1"), "{text}");
+    assert!(text.contains("Approval") && text.contains("allow once"), "the digest shows what it waits on: {text}");
+    assert!(text.contains("⚑ 1 need you"), "the footer counts: {text}");
+    assert!(f.panes.is_empty(), "the list is one column");
+}
+
+#[test]
+fn agent_view_split_puts_the_list_beside_the_chat_with_two_panes() {
+    let mut a = agent_screen_app();
+    a.agent_view.as_mut().unwrap().layout = crate::views::agent_view::Layout::SplitList;
+    let (f, _) = render_full(&a, 120, 30, Instant::now(), OFF);
+    let text = f.rows.join("\n");
+    assert!(text.contains(" ┊ ") && text.contains("Needs you") && text.contains("three"), "{text}");
+    assert_eq!(f.panes.len(), 2, "a selection stays inside the list or the chat");
+    a.agent_view.as_mut().unwrap().layout = crate::views::agent_view::Layout::Chat;
+    let (f, _) = render_full(&a, 120, 30, Instant::now(), OFF);
+    assert!(!f.rows.join("\n").contains("AGENTS ─"), "the chat-only layout hides the list");
+}

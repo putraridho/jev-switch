@@ -43,6 +43,9 @@ impl App {
             return self.approval_key(k, now);
         }
         if self.menu.is_none() {
+            if let Some(actions) = self.agent_view_key(&k) {
+                return actions;
+            }
             if let Some(actions) = self.worker_view_key(&k) {
                 return actions;
             }
@@ -67,6 +70,10 @@ impl App {
             return Vec::new();
         }
         if let Some(actions) = self.worker_command(text.trim()) {
+            self.history.remember(&text);
+            return actions;
+        }
+        if let Some(actions) = self.agent_view_command(text.trim()) {
             self.history.remember(&text);
             return actions;
         }

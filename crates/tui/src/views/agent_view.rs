@@ -313,6 +313,17 @@ impl State {
     }
 }
 
+/// The latest step of a worker as one line, for the digest's preview: no model is asked.
+pub fn latest_step(steps: &[jev_orchestration::domain::worker_step::WorkerStep]) -> Option<String> {
+    use jev_orchestration::domain::worker_step::WorkerStep as S;
+    let text = match steps.last()? {
+        S::Tool(t) => format!("→ {t}"),
+        S::Result { ok, text } => format!("{} {text}", if *ok { "✓" } else { "✗" }),
+        S::Said(t) | S::Thought(t) | S::You(t) | S::Note(t) => t.clone(),
+    };
+    Some(text.lines().next().unwrap_or_default().trim().to_string())
+}
+
 /// How many rows need the person: the footer's `⚑ N need you`.
 pub fn needing(rows: &[Row]) -> usize {
     rows.iter().filter(|r| r.group == Group::NeedsYou).count()
