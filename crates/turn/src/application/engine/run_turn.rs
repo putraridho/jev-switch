@@ -110,6 +110,7 @@ impl Engine {
             past.outcomes.reject_correction(&self.dir.display().to_string());
             past.records = past.outcomes.records();
         }
+        self.turn_trial = self.begin_trial_turn(&judged);
         self.tell_check_context();
         let mut report = self.run_attempts(prompt, judged, ui, cancel, &mut before).await;
         self.end_check_context(report.attempts > 0);
@@ -126,6 +127,7 @@ impl Engine {
             }
             self.save_quietly();
         }
+        self.end_trial_turn(self.turn_trial, &report);
         self.settle_asks();
         self.turn_asked_ms = None;
         report

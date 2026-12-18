@@ -12,6 +12,8 @@ fn every_export_has_its_contract_signature() {
 #[test]
 fn the_audit_log_export_keeps_its_signature() {
     let _: fn(&std::path::Path, u64, &str, jev_embed::Surface, &str, &jev_embed::TurnReport, u64) = jev_embed::record_turn_in_audit_log;
+    let _: fn(&std::path::Path, u64, &str, jev_embed::Surface, &str, &jev_embed::TurnReport, u64, jev_embed::TrialFacts) = jev_embed::record_trial_turn_in_audit_log;
+    let _: jev_embed::Arm = jev_embed::Arm::Off;
 }
 
 #[test]

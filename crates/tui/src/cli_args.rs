@@ -39,8 +39,19 @@ pub enum Action {
     Agents,
     /// `check <comments|feature-map> [args]`: run one of the project checks jev-code ships.
     Check { check: Builtin, args: Vec<String> },
+    /// `trial export [file]` / `trial report [files]`: the routing trial's numbers.
+    Trial(TrialAction),
     Help,
     Version,
+}
+
+/// What `jev-code trial` does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrialAction {
+    /// Write the trial turns, numbers only, to the file (stdout when absent).
+    Export { out: Option<PathBuf> },
+    /// Compare the two sides: from these exports, or from this machine's log when none is named.
+    Report { files: Vec<PathBuf> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,7 +92,7 @@ impl std::fmt::Display for UsageError {
 impl std::error::Error for UsageError {}
 
 /// The short usage printed under a usage error.
-pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code agents [--no-color]\n       jev-code check <comments|feature-map> [args]\ntry `jev-code --help`";
+pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code agents [--no-color]\n       jev-code check <comments|feature-map> [args]\n       jev-code trial export [file] | report [exports...]\ntry `jev-code --help`";
 
 fn err<T>(message: impl Into<String>) -> Result<T, UsageError> {
     Err(UsageError(message.into()))
@@ -131,6 +142,16 @@ where
                 out.no_color = true;
             }
             out.action = Action::Agents;
+            return Ok(out);
+        }
+        if first && arg == "trial" {
+            let rest: Vec<String> = it.collect();
+            let usage = "usage: jev-code trial export [file] | jev-code trial report [exports...]";
+            out.action = Action::Trial(match rest.split_first() {
+                Some((verb, more)) if verb == "export" && more.len() <= 1 => TrialAction::Export { out: more.first().map(PathBuf::from) },
+                Some((verb, more)) if verb == "report" => TrialAction::Report { files: more.iter().map(PathBuf::from).collect() },
+                _ => return err(usage),
+            });
             return Ok(out);
         }
         if first && arg == "check" {
@@ -248,6 +269,9 @@ USAGE:
                                      the Rust files under dir's crates, src and tests
   jev-code check feature-map [dir]   fail when docs/features.md drifts from the feature list
                                      docs/features.toml points at
+  jev-code trial export [file]       write the routing trial's turns, numbers only, to file (or
+                                     stdout); nothing is sent anywhere (see JEV_TRIAL)
+  jev-code trial report [exports]    compare the trial's two sides, from exports or this machine
 
 OPTIONS:
   -p, --print <prompt>   run one turn, print only the answer on stdout (progress goes to
@@ -501,6 +525,13 @@ mod tests {
     #[test]
     fn check_runs_a_shipped_check_with_its_own_arguments() {
         assert_eq!(ok(&["check", "comments", "--max", "3"]).action, Action::Check { check: Builtin::Comments, args: vec!["--max".into(), "3".into()] });
+        assert_eq!(ok(&["trial", "export"]).action, Action::Trial(TrialAction::Export { out: None }));
+        assert_eq!(ok(&["trial", "export", "t.jsonl"]).action, Action::Trial(TrialAction::Export { out: Some("t.jsonl".into()) }));
+        assert_eq!(ok(&["trial", "report"]).action, Action::Trial(TrialAction::Report { files: vec![] }));
+        assert_eq!(ok(&["trial", "report", "a", "b"]).action, Action::Trial(TrialAction::Report { files: vec!["a".into(), "b".into()] }));
+        for wrong in [&["trial"][..], &["trial", "show"], &["trial", "export", "a", "b"]] {
+            assert!(bad(wrong).contains("usage: jev-code trial"), "{wrong:?}");
+        }
         assert_eq!(ok(&["check", "feature_map"]).action, Action::Check { check: Builtin::FeatureMap, args: vec![] });
         assert!(bad(&["check", "spelling"]).contains("jev-code check <comments|feature-map> [args]"));
         assert!(bad(&["check"]).contains("jev-code check <comments|feature-map>"));

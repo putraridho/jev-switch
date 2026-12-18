@@ -13,7 +13,7 @@ use crate::render as uifmt;
 use crate::render::Style;
 use super::oneshot::{doctor, print_mode};
 use super::session::session;
-use super::shell_commands::{agents_command, check_command, ext_command, uninstall_command, update_command};
+use super::shell_commands::{agents_command, check_command, ext_command, trial_command, uninstall_command, update_command};
 use super::term::{console_for, Term};
 
 pub async fn run() -> i32 {
@@ -38,6 +38,7 @@ pub async fn run() -> i32 {
         Action::Uninstall { yes } => return uninstall_command(yes),
         Action::Check { check, args } => return check_command(check, &args),
         Action::Agents => return agents_command(args.no_color),
+        Action::Trial(action) => return trial_command(&action),
         _ => {}
     }
     let term = Term::detect(args.no_color);

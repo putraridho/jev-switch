@@ -162,3 +162,42 @@ pub(super) fn agents_command(no_color: bool) -> i32 {
     println!("{}", crate::render::agents_list_text(&rows, home.as_deref(), style, width));
     0
 }
+
+/// `jev-code trial export|report`: the routing trial's numbers. Nothing is sent: export writes a
+/// file the person reads first, report prints. Exit code 0, 1 on a file it cannot read or write.
+pub(super) fn trial_command(action: &crate::cli_args::TrialAction) -> i32 {
+    use crate::cli_args::TrialAction;
+    use jev_turn::domain::trial_export as trial;
+    use jev_turn::infrastructure::trial_export as file;
+    let local = || match jev_shared::infrastructure::jsonl_log::state_dir() {
+        Some(state) => Ok(trial::export_rows(&jev_turn::infrastructure::audit::read(&jev_turn::infrastructure::audit::path_in(&state)))),
+        None => Err("no state folder (HOME is not set)".to_string()),
+    };
+    let result = match action {
+        TrialAction::Export { out } => local().and_then(|rows| {
+            let text = file::export_text(&rows);
+            match out {
+                None => {
+                    print!("{text}");
+                    Ok(())
+                }
+                Some(path) => std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display())).map(|()| {
+                    eprintln!("Wrote {} trial turns to {}. Read it before you share it; nothing was sent.", rows.len(), path.display());
+                }),
+            }
+        }),
+        TrialAction::Report { files } if files.is_empty() => local().map(|rows| println!("{}", trial::report_text(&rows))),
+        TrialAction::Report { files } => files
+            .iter()
+            .map(|path| std::fs::read_to_string(path).map(|text| file::rows_from_text(&text)).map_err(|e| format!("cannot read {}: {e}", path.display())))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|all| println!("{}", trial::report_text(&trial::merge_exports(all)))),
+    };
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("jev-code trial: {e}");
+            1
+        }
+    }
+}

@@ -24,6 +24,8 @@ pub use jev_turn::application::rewind::{RewindPreview, RewindRefused, RewindRepo
 pub use jev_turn::application::turn_report::TurnReport;
 pub use jev_turn::domain::answer_segments::PIECE_BREAK;
 pub use jev_turn::infrastructure::audit::record_report as record_turn_in_audit_log;
+pub use jev_turn::infrastructure::audit::record_report_in_trial as record_trial_turn_in_audit_log;
+pub use jev_shared::domain::trial::{Arm, TrialFacts};
 pub use jev_turn::domain::failover::{Failover, NoRouteInfo};
 pub use jev_turn::domain::route_facts::RouteFacts;
 pub use jev_turn::infrastructure::desktop_engine::{

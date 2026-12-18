@@ -170,6 +170,8 @@ impl Engine {
             orchestrated: false,
             cancelled: false,
             notes: &[],
+            surface: self.surface,
+            trial: Default::default(),
         };
         self.turn_log_writer.append(path, &row);
     }

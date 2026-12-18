@@ -145,7 +145,21 @@ pub(super) fn engine_for(args: &Args, runtime: Runtime, router: Router, dir: Pat
     if let Some(effort) = saved.effort {
         engine.set_effort(effort);
     }
+    if let Some(line) = trial_line(engine.trial_problem(), engine.trial_control()) {
+        console.err(&line);
+    }
     engine
+}
+
+/// What a person in a routing trial is told once at start: that it runs, and never which side
+/// a session is on; or why `JEV_TRIAL` was not read.
+fn trial_line(problem: Option<&str>, control: Option<&jev_routing::domain::decide::Pin>) -> Option<String> {
+    let setting = jev_turn::domain::trial::SETTING;
+    match (problem, control) {
+        (Some(problem), _) => Some(format!("[trial] {setting} is not read, so no trial runs: {problem}")),
+        (None, Some(control)) => Some(format!("[trial] A routing trial is on: each session runs on {control} or on auto, picked at random. Unset {setting} to end it.")),
+        (None, None) => None,
+    }
 }
 
 pub(super) fn router_for(ts: TypeSafe) -> Router {
@@ -155,6 +169,17 @@ pub(super) fn router_for(ts: TypeSafe) -> Router {
 #[cfg(test)]
 mod tests {
     use jev_shared::domain::audit::{Entry, Event, Outcome, Surface};
+
+    #[test]
+    fn the_trial_line_says_it_runs_without_the_side_or_why_it_does_not() {
+        let setting = jev_turn::domain::trial::TrialSetting::parse(Some("codex")).unwrap();
+        let on = super::trial_line(None, setting.control()).unwrap();
+        assert!(on.contains("routing trial is on") && on.contains("codex or on auto") && on.contains("Unset JEV_TRIAL"), "{on}");
+        assert!(!on.contains("control") && !on.contains("treatment"), "{on}");
+        let off = super::trial_line(Some("auto is not a usual model"), None).unwrap();
+        assert!(off.contains("JEV_TRIAL is not read") && off.contains("auto is not a usual model"), "{off}");
+        assert_eq!(super::trial_line(None, None), None);
+    }
     use jev_turn::domain::outcomes::Outcomes;
     use jev_turn::infrastructure::audit;
 
@@ -182,6 +207,7 @@ mod tests {
                 quality: Default::default(),
                 why: None,
                 surface: Surface::Tui,
+                trial: Default::default(),
             };
             audit::append(&path, &Entry { ts_ms: 1_700_000_000_000 + i * 60_000, project: "/home/someone/project".into(), event });
         }

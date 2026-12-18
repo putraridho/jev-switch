@@ -23,6 +23,7 @@ impl Engine {
         self.session_rev = None;
         self.conversation_ms = None;
         self.clear_session_asks();
+        self.trial.new_session();
     }
 
     /// Point a test engine at a state folder after it was built.
