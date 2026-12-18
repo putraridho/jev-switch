@@ -419,6 +419,16 @@ the route, and on the right the keys that work right now (`[⇧⇥] mode   [/] c
 or `[⏎] queue` during a turn). Token counts are in `/cost`, the router's full reasoning in
 `/why`. When files changed, `/diff` shows them and `/undo` puts them back.
 
+A turn lists only its own changes. Two conversations open in the same folder (two terminals, or
+one terminal and the workers a background process lands for another conversation) change the
+same working tree, and a turn that ran a shell command cannot tell their changes apart by
+itself. So every conversation writes down the files it changed (its edits, each turn's files,
+what its `/undo`, `/rewind` and `/redo` put back, and what its workers merge) in
+`<state dir>/claimed-changes.jsonl`, and a turn leaves out the files another conversation
+wrote down while it ran, unless its own edit tools named them. Those files are shown as
+`N files changed outside this turn (another conversation in this folder)`, are not in
+`/diff`, and `/undo` never touches them. The record keeps the last day once it passes 256 KB.
+
 On a terminal 110 columns wide or more, a side panel of 34 columns sits right of the chat behind
 a dashed rule `┊`, in sections: THIS TURN (the model, the task and how sure the router was,
 time, tokens, cache, plan use), TEAM (the planner and each worker with its state and time),
@@ -1256,6 +1266,18 @@ collected). `jev-code agents` lists every worker still open on the machine, of a
 conversation: running, done and waiting for review, or stopped (its server is gone).
 `JEV_DELEGATE_DAEMON=off` runs workers inside the planner's own `delegate_mcp` again, so they
 stop with it; when the background process cannot be reached, that is what happens too.
+
+**Opening this conversation's workers.** On the full screen, `/agents` lists this
+conversation's open workers, whichever process runs them: each by its short id (`w3`), with its
+provider, model and part, and whether it is running, asks you something, is done and waits for
+the planner's review, stopped or failed. The cursor starts on one that asks you, else the newest
+running one; Enter opens it live, as `/worker` does. `/worker` opens only this conversation's
+workers and says so for any other id. Workers are numbered per conversation, carrying on from
+the conversation's earlier workers across restarts of the background process (the last number
+is kept under `<state dir>/workers/numbers/` for 90 days), so `w3` names one worker; where two
+still share a short id, `/agents` shows their whole ids and `/worker w1` says it names two. When
+you come back to a conversation, the side panel marks a worker that kept running while you were
+away the first time it shows it, and one that finished meanwhile until you open it.
 
 When a provider CLI's output line is a failure, the line itself (secrets masked, cut at 4000
 characters) is also appended to `<state dir>/provider-failures.jsonl` as
