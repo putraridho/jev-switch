@@ -61,3 +61,16 @@ fn the_header_never_outgrows_the_row() {
         assert!(row.starts_with("JEV"), "{w}: {row}");
     }
 }
+
+#[test]
+fn with_the_panel_up_the_header_leaves_plans_and_context_to_it() {
+    use crate::app::screen_state::ProviderChip;
+    let mut a = app();
+    a.providers = vec![ProviderChip { name: "claude".into(), used: Some(32), window: None, other: None, cooling: None, via: None, credit: None }];
+    a.context = Some(30);
+    let th = super::super::theme::Theme::new(OFF);
+    let with_panel = crate::views::frontend_view::header::header_row(&a, 140, &th, true);
+    assert!(with_panel.ends_with("─ auto") && !with_panel.contains("claude") && !with_panel.contains("context"), "said once, in the panel: {with_panel}");
+    let without = crate::views::frontend_view::header::header_row(&a, 100, &th, false);
+    assert!(without.ends_with("─ auto · claude 32% · context 30%"), "narrow, the header is the only place: {without}");
+}

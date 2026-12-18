@@ -17,7 +17,7 @@ const TOOL_ROWS: usize = 6;
 /// provider with its model (faint), its steps (`→ Read src/a.rs`) and its answer.
 pub fn history_block(turns: &[TurnRecord], style: Style, width: usize) -> String {
     let lk = Look::new(style);
-    let body = width.saturating_sub(GUTTER).max(1);
+    let body = width.min(crate::render::look::PROSE_MAX).saturating_sub(GUTTER).max(1);
     let skipped = turns.len().saturating_sub(SHOWN_TURNS);
     let mut out: Vec<String> = Vec::new();
     if skipped > 0 {
@@ -43,7 +43,7 @@ pub fn history_block(turns: &[TurnRecord], style: Style, width: usize) -> String
         if !t.ok {
             said.push(lk.alert("✗ did not finish"));
         }
-        out.extend(gutter(&t.provider.to_string(), &said, width, &lk));
+        out.extend(gutter(&crate::render::roles::prose::speaker_name(&t.provider.to_string(), &t.model), &said, width, &lk));
         out.push(String::new());
     }
     while out.last().is_some_and(String::is_empty) {
@@ -76,13 +76,13 @@ mod tests {
             [
                 "you    fix the bug",
                 "",
-                "claude claude-sonnet-5-5",
+                "sonnet claude-sonnet-5-5",
                 "       → Read src/a.rs",
                 "       Done, it was the cache.",
                 "",
                 "you    and the test",
                 "",
-                "claude claude-sonnet-5-5",
+                "sonnet claude-sonnet-5-5",
                 "       → Read src/a.rs",
                 "       Added.",
             ]

@@ -1,7 +1,7 @@
 //! What you sent, and the row that says where a turn went.
 
 use crate::render::look::{self, Look, GUTTER};
-use crate::render::route::{short_reason, RouteFacts};
+use crate::render::route::{brief_reason, short_reason, RouteFacts};
 use crate::render::style::Style;
 use crate::render::width::{clamp_width, display_width};
 use crate::render::wrap::wrap_to_width;
@@ -49,7 +49,7 @@ pub fn sent_block(text: &str, first: bool, stamp: Option<&str>, style: Style, wi
 pub fn route_row(f: &RouteFacts, style: Style, width: usize) -> String {
     let lk = Look::new(style);
     let who = if f.model.is_empty() { f.provider.clone() } else { format!("{} · {}", f.provider, f.model) };
-    let why = short_reason(&f.reason);
+    let why = brief_reason(&short_reason(&f.reason));
     let why = if why.is_empty() { f.task.clone() } else { why };
     let (who, why) = (jev_shared::domain::text::one_line(&who), jev_shared::domain::text::one_line(&why));
     let mut body = super::tool::step_body(ROUTE, &who, &lk);

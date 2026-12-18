@@ -112,7 +112,7 @@ fn live(app: &App, width: usize, budget: usize, now: Instant, style: Style, plac
     let mut rows: Vec<String> = Vec::new();
     let mut cursor = None;
     if place == Place::Inline {
-        rows.push(header_row(app, w, &th));
+        rows.push(header_row(app, w, &th, false));
     }
 
     if place == Place::Inline && app.working.is_some() {
@@ -193,7 +193,7 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     let cw = side_panel::chat_width(cols);
     let mut rows = Vec::with_capacity(height);
     if header == 1 {
-        rows.push(arrive::header(app, header_row(app, w, &Theme::new(style)), w, now));
+        rows.push(arrive::header(app, header_row(app, w, &Theme::new(style), wide), w, now));
     }
     rows.extend(team);
     let draw_chat = |width: usize| match &app.worker_view {

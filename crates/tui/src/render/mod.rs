@@ -84,7 +84,7 @@ pub use roles::result::{tool_failed, tool_failure_rows, tool_output_fold, tool_r
 pub use roles::sent::{route_row, sent_block};
 pub use roles::sub_agent::sub_agent_row;
 pub use roles::tool::{display_tool, tool_name, tool_row};
-pub use route::{route_line, short_reason};
+pub use route::{brief_reason, route_line, short_reason, worth_announcing};
 pub use jev_turn::domain::route_facts::RouteFacts;
 pub use screens::{doctor_report, doctor_summary, help_text, status_text, DoctorItem, ReadyProvider, Severity, StatusFacts};
 pub use session::{config_text, context_text, cost_text, mcp_text, terminal_setup_text, why_text, ConfigRow, ContextFacts, CostRow, TerminalSetupFacts, COMPACT_SUGGEST_AT};

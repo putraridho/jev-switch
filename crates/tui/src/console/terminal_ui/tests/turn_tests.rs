@@ -167,6 +167,16 @@ fn a_cancelled_turn_prints_nothing_of_its_own() {
 }
 
 #[test]
+fn a_passing_check_is_not_marked_as_a_failure() {
+    let off = Style::off();
+    assert_eq!(note_line("[verify] the check passed", off), "  ✓ verify: the check passed");
+    assert_eq!(note_line("[verify] `cargo check` passed in the turn after its last change; not run again", off), "  ✓ verify: `cargo check` passed in the turn after its last change; not run again");
+    assert_eq!(note_line("[verify] running `cargo check`", off), "  · verify: running `cargo check`");
+    assert_eq!(note_line("[verify] the check failed; the work is not accepted", off), "  ✗ verify: the check failed; the work is not accepted");
+    assert_eq!(note_line("[verify] not checked: no test command", off), "  ✗ verify: not checked: no test command");
+}
+
+#[test]
 fn plain_notes_become_warning_lines() {
     assert_eq!(note_line("[jev] unavailable (timeout); routing without its judgment", Style::off()), "  ✗ jev: unavailable (timeout); routing without its judgment");
     assert_eq!(note_line("something else", Style::off()), "  ✗ something else");
