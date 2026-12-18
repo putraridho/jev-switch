@@ -25,6 +25,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::application::extensions::Places;
+use jev_shared::application::kael_paths;
 use jev_shared::domain::sha256;
 
 use runner::{clip, run_command, Ran};
@@ -152,7 +153,7 @@ impl Hooks {
             hooks.defs.extend(defs);
         }
         hooks.project_start = hooks.defs.len();
-        let path = places.project.join(".jev/hooks.json");
+        let path = kael_paths::project_file(&places.project, "hooks.json");
         if let Ok(bytes) = std::fs::read(&path) {
             let project_defs = parse_defs(&path, &bytes, &mut hooks.problems);
             let hash = sha256::hex(&bytes);
@@ -202,7 +203,7 @@ impl Hooks {
         let mut outcome = Outcome::default();
         for (index, def) in self.defs.iter().enumerate().filter(|(_, d)| d.matches(event, tool)) {
             if index >= self.project_start && !self.project_hash.as_ref().is_some_and(|hash| {
-                std::fs::read(self.dir.join(".jev/hooks.json")).is_ok_and(|bytes| sha256::hex(&bytes) == *hash)
+                std::fs::read(kael_paths::project_file(&self.dir, "hooks.json")).is_ok_and(|bytes| sha256::hex(&bytes) == *hash)
             }) {
                 outcome.warnings.push("project hooks changed since you trusted them; review with /hooks and run /hooks trust again".into());
                 break;

@@ -104,7 +104,7 @@ starts `jev-claude` without it.
   opus", "never use opus") applies to that turn (see
   [Asking in your message](#asking-in-your-message)). The gateway only answers with Claude;
   asking for another provider changes nothing here.
-- Logs are in `~/.local/state/jev-router/` (see [Usage log](#usage-log)); gateway
+- Logs are in `~/.local/state/kael/` (see [Usage log](#usage-log)); gateway
   output is in `gateway.out`. Stop it with `pkill jev-gateway`; `jev-claude` restarts it.
 - Claude Code prints an "unrecognized model" note for `jev-code`; it is harmless.
   The `[1m]` suffix tells Claude Code the context window is 1M, like Sonnet and Opus.
@@ -237,7 +237,7 @@ arrive uncompressed. Join files on `(session, prompt_id)`. Example:
 
 ```bash
 jq -s 'group_by(.model)[] | {model: .[0].model, requests: length,
-  out: (map(.usage.output_tokens // 0) | add)}' ~/.local/state/jev-router/usage.jsonl
+  out: (map(.usage.output_tokens // 0) | add)}' ~/.local/state/kael/usage.jsonl
 ```
 
 `prefix` says how a request's cache prefix compares with its closest predecessor:
@@ -765,7 +765,7 @@ sources; `/config` shows current session values and the paths to settings files.
 #### Saved sessions
 
 Sessions are saved after every turn in one database, `sessions.db` in the state folder
-(`~/.local/state/jev-router`, or `$XDG_STATE_HOME/jev-router`). A new
+(`~/.local/state/kael`, or `$XDG_STATE_HOME/kael`). A new
 session never touches an older one; the last 200 per folder are kept, and `/resume` lists them
 at any age. Replies are kept whole, and every word said is searchable. If two programs
 continue the same session at once, the later save becomes a new session rather than overwrite
@@ -999,7 +999,7 @@ proposes a plan, and `auto` allows tool requests without asking, including comma
 install, or send data and access outside the project. It prints `✓ auto-allowed ...` for each
 request and does not save permission rules. No mode uses
 `bypassPermissions`. The mode you pick (`Shift-Tab` or `/mode`) is kept in
-`~/.local/state/jev-router/mode` and the next `jev-code` starts in it; `--mode` wins for its own
+`~/.local/state/kael/mode` and the next `jev-code` starts in it; `--mode` wins for its own
 session without replacing it, and a one-shot `-p` never reads it. Without a kept mode or
 `--mode`, a session starts in `edit`. Modes apply in full
 on Claude, in one-shot `-p` runs too. DeepSeek, Gemini CLI and

@@ -140,8 +140,10 @@ pub fn bench_text(ranks: &[Rank], project: &Path) -> String {
             ));
         }
     }
-    for (label, file) in [("eval/cases.json", "eval/cases.json"), (".jev/bench.json", ".jev/bench.json")] {
-        let n = count_tasks(&project.join(file));
+    let bench = jev_shared::application::kael_paths::project_file(project, "bench.json");
+    let bench_label = bench.strip_prefix(project).map(|p| p.display().to_string()).unwrap_or_default();
+    for (label, path) in [("eval/cases.json", project.join("eval/cases.json")), (bench_label.as_str(), bench)] {
+        let n = count_tasks(&path);
         if n > 0 {
             lines.push(format!("  {label}: {n} tasks to run across providers (not run from here: it spends quota)"));
         }

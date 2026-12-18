@@ -152,7 +152,7 @@ async fn a_turn_with_no_answer_switches_nothing() {
 #[tokio::test]
 async fn a_repository_with_a_trial_check_is_measured_by_it_even_with_verify_off() {
     let repo = Repo::new("trial-check", true);
-    std::fs::create_dir_all(repo.0.join(".jev")).unwrap();
+    std::fs::create_dir_all(repo.0.join(".kael")).unwrap();
     std::fs::write(repo.0.join(CHECK_FILE), "# the trial's check\nmake trial-check\n").unwrap();
     let checks = FakeChecks::new(vec![CheckRun::Passed], None);
     let mut r = rig_in(repo.0.clone(), &states_for(&[Claude]), "echo more >> a.txt; printf 'FIN:edited\\n'");
@@ -167,7 +167,7 @@ async fn a_repository_with_a_trial_check_is_measured_by_it_even_with_verify_off(
 #[tokio::test]
 async fn without_a_trial_the_check_file_is_ignored() {
     let repo = Repo::new("trial-check-off", true);
-    std::fs::create_dir_all(repo.0.join(".jev")).unwrap();
+    std::fs::create_dir_all(repo.0.join(".kael")).unwrap();
     std::fs::write(repo.0.join(CHECK_FILE), "make trial-check\n").unwrap();
     let checks = FakeChecks::new(vec![CheckRun::Passed], None);
     let mut r = rig_in(repo.0.clone(), &states_for(&[Claude]), "echo more >> a.txt; printf 'FIN:edited\\n'");

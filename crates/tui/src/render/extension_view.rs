@@ -68,9 +68,9 @@ pub fn library_text(lib: &Library, style: Style, width: usize) -> String {
         lines.push(String::new());
         lines.push(section(&format!("{}s", kind.noun()), &entries.len().to_string(), width, &lk));
         if entries.is_empty() {
-            lines.push(truncate_to_width(&lk.faint(&format!("  none · .jev/{}/", kind.dir())), width));
+            lines.push(truncate_to_width(&lk.faint(&format!("  none · .kael/{}/", kind.dir())), width));
         } else {
-            lines.push(truncate_to_width(&lk.faint(&format!("  .jev/{}/", kind.dir())), width));
+            lines.push(truncate_to_width(&lk.faint(&format!("  .kael/{}/", kind.dir())), width));
             lines.extend(entry_table(&entries, width, &lk));
         }
     }
@@ -110,7 +110,7 @@ pub fn recipes_text(lib: &Library, style: Style, width: usize) -> String {
     let mut lines = vec![menu_top("recipes", &format!("{} found", recipes.len()), width, &lk)];
     if recipes.is_empty() {
         lines.push(lk.faint("  no recipes yet"));
-        lines.extend(next_steps(&[("write one in", ".jev/recipes/<name>.md"), ("with a heading per turn:", "## step")], width, &lk));
+        lines.extend(next_steps(&[("write one in", ".kael/recipes/<name>.md"), ("with a heading per turn:", "## step")], width, &lk));
     } else {
         lines.extend(entry_table(&recipes, width, &lk));
         lines.extend(next_steps(&[("run one", "/recipe <name> [arguments]")], width, &lk));
@@ -127,7 +127,7 @@ pub fn skills_text(lib: &Library, style: Style, width: usize) -> String {
         lines.push(lk.faint("  no skills yet"));
         lines.push(lk.faint("  a skill is a saved know-how the agent follows when you call it by name"));
         lines.extend(next_steps(&[("start one", "/skill new <name> [what it is for]")], width, &lk));
-        lines.push(truncate_to_width(&format!("{} {} {}", lk.faint("or add"), lk.ink(".jev/skills/<name>/SKILL.md"), lk.faint("(also read from ~/.config/jev-code/skills)")), width));
+        lines.push(truncate_to_width(&format!("{} {} {}", lk.faint("or add"), lk.ink(".kael/skills/<name>/SKILL.md"), lk.faint("(also read from ~/.config/kael/skills)")), width));
         return lines.iter().map(|l| truncate_to_width(l, width)).collect::<Vec<_>>().join("\n");
     }
     lines.extend(entry_table(&skills, width, &lk));
@@ -249,7 +249,7 @@ pub fn hooks_text(hooks: &Hooks, style: Style, width: usize) -> String {
     let mut lines = vec![menu_top("hooks", &format!("{on} on"), width, &lk)];
     lines.extend(hooks.defs().iter().flat_map(|d| hook_rows(d, false, width, &lk)));
     if on == 0 {
-        lines.push(fit(format!("  {} {} {}", lk.faint("no hooks:"), lk.ink(".jev/hooks.json"), lk.faint("or the config folder's hooks.json"))));
+        lines.push(fit(format!("  {} {} {}", lk.faint("no hooks:"), lk.ink(".kael/hooks.json"), lk.faint("or the config folder's hooks.json"))));
     }
     if hooks.skipped_untrusted > 0 {
         lines.push(String::new());
@@ -318,7 +318,7 @@ mod tests {
         let text = library_text(&lib, Style::off(), W);
         assert!(text.starts_with("━━ EXTENSIONS ─"), "{text}");
         assert!(text.lines().next().unwrap().ends_with(" 0 commands · 0 skills · 1 recipe"), "{text}");
-        assert!(text.contains("\nRECIPES ─") && text.contains("  none · .jev/skills/"), "{text}");
+        assert!(text.contains("\nRECIPES ─") && text.contains("  none · .kael/skills/"), "{text}");
         assert!(text.contains("  name          from             about\n  /ship [tag]   user · 0 steps   Ship"), "{text}");
         assert!(text.ends_with("✗ x.md: no body"), "{text}");
         fits(&text, W);

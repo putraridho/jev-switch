@@ -198,7 +198,7 @@ async fn a_team_pin_still_answers_to_the_persons_task_rules() {
         assert_eq!(report.provider, Some(Claude), "{task}");
         assert!(r.started().iter().all(|s| s.provider != DeepSeek), "{task}");
         let route = r.ui.routes.last().cloned().unwrap_or_default();
-        assert!(route.contains(".jev/team.json pin to deepseek skipped: your routing rules exclude deepseek"), "{task}: {route}");
+        assert!(route.contains(".kael/team.json pin to deepseek skipped: your routing rules exclude deepseek"), "{task}: {route}");
     }
 }
 
@@ -209,7 +209,7 @@ async fn a_team_pin_that_cannot_serve_the_task_routes_automatically_and_says_so(
     let report = r.turn("harden the auth flow", want(TaskType::Security)).await;
     assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
     assert_eq!(report.provider, Some(Claude));
-    assert!(r.ui.routes[0].contains(".jev/team.json pin skipped: pinned provider deepseek"), "{:?}", r.ui.routes);
+    assert!(r.ui.routes[0].contains(".kael/team.json pin skipped: pinned provider deepseek"), "{:?}", r.ui.routes);
 }
 
 #[tokio::test]
@@ -266,7 +266,7 @@ async fn a_person_pin_ignores_task_rules_but_a_team_pin_without_conflict_applies
     r.engine.set_team_pin(Pin::Provider(DeepSeek));
     let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
     assert_eq!(report.provider, Some(DeepSeek));
-    assert!(r.ui.routes[0].contains("pinned by .jev/team.json"), "{:?}", r.ui.routes);
+    assert!(r.ui.routes[0].contains("pinned by .kael/team.json"), "{:?}", r.ui.routes);
 
     let mut r = rig(&[Claude, DeepSeek]);
     r.engine.guards.rules = avoid_deepseek_when("feature");

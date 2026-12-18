@@ -71,6 +71,11 @@ impl Engine {
 
     /// Whether `provider` can reach the session's other repositories; every provider can
     /// when there are none.
+    /// The team file's name as this project has it, for route notes.
+    fn team_file(&self) -> String {
+        crate::application::team_rules::file_in(jev_shared::domain::kael_names::project_folder_name_with(&self.dir, &|p| self.host.exists(p)))
+    }
+
     fn reaches_session_dirs(&self, provider: ProviderId) -> bool {
         self.session_dirs.is_empty() || (self.backend_factory)(provider).capabilities().extra_dirs.is_supported()
     }
@@ -217,7 +222,7 @@ impl Engine {
         }
         let (decision, input, team_note) = match team_pin_reachable {
             Some(p) if !usable.has_provider(p) => {
-                let note = format!("{} pin to {pin} skipped: your routing rules exclude {p}", crate::application::team_rules::FILE);
+                let note = format!("{} pin to {pin} skipped: your routing rules exclude {p}", self.team_file());
                 let auto = RouteInput { pin: &Pin::Auto, ..input };
                 let (decision, input) = decide_preferring_mcp(&mut state, auto, preferred)?;
                 (decision, input, Some(note))
@@ -227,12 +232,12 @@ impl Engine {
                     state = base.clone();
                     let auto = RouteInput { pin: &Pin::Auto, ..input };
                     let (decision, input) = decide_preferring_mcp(&mut state, auto, preferred)?;
-                    (decision, input, Some(format!("{} pin skipped: {what}", crate::application::team_rules::FILE)))
+                    (decision, input, Some(format!("{} pin skipped: {what}", self.team_file())))
                 }
-                decided => (decided?, input, Some(format!("pinned by {}", crate::application::team_rules::FILE))),
+                decided => (decided?, input, Some(format!("pinned by {}", self.team_file()))),
             },
             None if team_pin_failed => {
-                let note = format!("{} pin to {pin} skipped: it failed this turn", crate::application::team_rules::FILE);
+                let note = format!("{} pin to {pin} skipped: it failed this turn", self.team_file());
                 let auto = RouteInput { pin: &Pin::Auto, ..input };
                 let (decision, input) = decide_preferring_mcp(&mut state, auto, preferred)?;
                 (decision, input, Some(note))
@@ -357,7 +362,7 @@ impl Engine {
             Some(spec) => match origin {
                 PinOrigin::User if self.asked.want().is_some() => (spec, "asked for in your message".to_string()),
                 PinOrigin::User => (spec, "pinned with /model".to_string()),
-                PinOrigin::Team => (spec, format!("pinned by {}", crate::application::team_rules::FILE)),
+                PinOrigin::Team => (spec, format!("pinned by {}", self.team_file())),
             },
             None => (rungs().find(|s| open(s)).ok_or(NoRoute::NothingUsable { task: catalog::TaskType::Unclear })?, tier_why),
         };

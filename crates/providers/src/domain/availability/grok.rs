@@ -10,7 +10,7 @@ pub struct GrokFacts {
     pub real_binary: bool,
     /// A saved login exists. Merely having a settings directory proves no authentication.
     pub home_dir: bool,
-    /// `XAI_API_KEY` is set in the environment or `~/.jev-router.env`.
+    /// `XAI_API_KEY` is set in the environment or `~/.kael.env`.
     pub api_key: bool,
 }
 

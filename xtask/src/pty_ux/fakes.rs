@@ -233,7 +233,7 @@ impl World {
 
     /// The program's own state folder under the state home.
     pub(crate) fn jev_state(&self) -> String {
-        join(&self.state, "jev-router")
+        join(&self.state, "kael")
     }
 
     /// A saved session of the repository for `-c` to resume, left where the session store

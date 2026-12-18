@@ -65,7 +65,7 @@ fn mode_sheet(current: Mode, cap: Option<Profile>, width: usize, lk: &Look) -> S
 }
 
 /// `/profile`: the profiles, most to least restrictive, the current one marked.
-fn profile_sheet(current: Profile, cap: Option<Profile>, width: usize, lk: &Look) -> String {
+fn profile_sheet(current: Profile, cap: Option<Profile>, file: &str, width: usize, lk: &Look) -> String {
     let rows = Profile::ALL
         .into_iter()
         .map(|p| {
@@ -78,7 +78,7 @@ fn profile_sheet(current: Profile, cap: Option<Profile>, width: usize, lk: &Look
         title: "profile",
         right: format!("now {current}"),
         groups: vec![Group { label: Some("most to least restrictive".into()), rows }],
-        detail: vec![lk.faint(&format!("A profile sets the mode; {} can cap it.", team::FILE))],
+        detail: vec![lk.faint(&format!("A profile sets the mode; {file} can cap it."))],
         keys: vec![("/profile <name>", "switch")],
         ..Sheet::default()
     };
@@ -86,11 +86,11 @@ fn profile_sheet(current: Profile, cap: Option<Profile>, width: usize, lk: &Look
 }
 
 /// `/team`: the repo's shared rules under a titled rule.
-fn team_sheet(t: &Team, width: usize, lk: &Look) -> String {
+fn team_sheet(t: &Team, file: &str, width: usize, lk: &Look) -> String {
     let w = pickers::sheet_width(width);
-    let mut out = vec![look::menu_top("team", team::FILE, w, lk), String::new()];
+    let mut out = vec![look::menu_top("team", file, w, lk), String::new()];
     if t.is_empty() {
-        out.push(lk.secondary(&format!("No shared rules: create {} to route and limit this repo for the whole team.", team::FILE)));
+        out.push(lk.secondary(&format!("No shared rules: create {file} to route and limit this repo for the whole team.")));
         return out.into_iter().map(|l| crate::render::truncate_to_width(&l, w)).collect::<Vec<_>>().join("\n");
     }
     out.push(look::section("max profile", "", w, lk));
@@ -119,7 +119,7 @@ impl Repl {
             ExtCmd::Pr(base) => return self.pr_flow(base.as_deref(), io).await,
             ExtCmd::Profile(None) => {
                 let (cap, _) = self.cap_or_locked(true);
-                self.page_out(&profile_sheet(Profile::of_mode(self.engine.mode()), cap, self.console.width(), &self.sheet_look()));
+                self.page_out(&profile_sheet(Profile::of_mode(self.engine.mode()), cap, &self.team_file(), self.console.width(), &self.sheet_look()));
             }
             ExtCmd::Profile(Some(wanted)) => {
                 let (cap, readable) = self.cap_or_locked(true);
@@ -139,7 +139,7 @@ impl Repl {
                 self.console.out(&format!("  {} {}", lk.ink(&format!("profile: {applied}")), lk.faint(&format!("({})", applied.about()))));
             }
             ExtCmd::Team => match self.team() {
-                Ok(t) => self.page_out(&team_sheet(&t, self.console.width(), &self.sheet_look())),
+                Ok(t) => self.page_out(&team_sheet(&t, &self.team_file(), self.console.width(), &self.sheet_look())),
                 Err(e) => self.console.out(&format!("{} {e}", Notice::Failed.paint(style))),
             },
             ExtCmd::Audit(n) => self.page_out(&audit_log::audit_text(&self.audit_entries(), n)),
@@ -196,6 +196,12 @@ impl Repl {
         Team::load(self.engine.dir())
     }
 
+    /// The team file's name as this repo has it: `.kael/team.json`, or `.jev/team.json` in a
+    /// repo from before the rename.
+    fn team_file(&self) -> String {
+        team::file_in(jev_shared::application::kael_paths::project_folder_name(self.engine.dir()))
+    }
+
     /// `/mode` with no argument: the modes, the current one marked, those above the repo's
     /// limit faint.
     pub(super) fn show_mode(&self) {
@@ -214,7 +220,7 @@ impl Repl {
         let (cap, readable) = self.cap_or_locked(mode != Mode::Plan);
         let allowed = Profile::of_mode(mode).capped_by(cap).mode();
         if readable && allowed != mode {
-            self.warn(&format!("{mode} mode is above this repo's limit ({}); using {allowed}", team::FILE));
+            self.warn(&format!("{mode} mode is above this repo's limit ({}); using {allowed}", self.team_file()));
         }
         (allowed, readable)
     }
@@ -247,7 +253,7 @@ impl Repl {
         }
         let Ok(team) = self.team() else { return false };
         let Some(pin) = team.pin_for(prompt).cloned() else { return false };
-        self.console.err(&format!("  {}", self.console.err_style().dim(&format!("{}: asks for {pin} (your routing rules still apply)", team::FILE))));
+        self.console.err(&format!("  {}", self.console.err_style().dim(&format!("{}: asks for {pin} (your routing rules still apply)", self.team_file()))));
         self.engine.set_team_pin(pin);
         true
     }
@@ -449,7 +455,7 @@ mod tests {
     #[test]
     fn profile_and_team_sheets_open_under_a_titled_rule() {
         use jev_approval::domain::profile::Profile;
-        let text = super::profile_sheet(Profile::Careful, None, 60, &plain());
+        let text = super::profile_sheet(Profile::Careful, None, ".kael/team.json", 60, &plain());
         let expected = "\
 ━━ PROFILE ───────────────────────────────────── now careful
 
@@ -459,14 +465,14 @@ MOST TO LEAST RESTRICTIVE
   standard  accepts edits, asks before commands
   trusted   accepts everything without asking
 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
-A profile sets the mode; .jev/team.json can cap it.
+A profile sets the mode; .kael/team.json can cap it.
 
 /profile <name> switch";
         assert_eq!(text, expected);
         let team = jev_turn::application::team_rules::Team::parse(r#"{"routing":[{"contains":"docs","pin":"codex"}],"max_profile":"standard"}"#).unwrap();
-        let text = super::team_sheet(&team, 60, &plain());
+        let text = super::team_sheet(&team, ".kael/team.json", 60, &plain());
         let expected = "\
-━━ TEAM ───────────────────────────────────── .jev/team.json
+━━ TEAM ──────────────────────────────────── .kael/team.json
 
 MAX PROFILE ────────────────────────────────────────────────
 standard · accepts edits, asks before commands
@@ -481,8 +487,8 @@ prompts containing \"docs\" go to codex";
         let mut r = rig("team", ANSWER);
         run(&mut r, "/team").await;
         assert!(r.out.text().contains("No shared rules"), "{}", r.out.text());
-        std::fs::create_dir_all(r.dir.join(".jev")).unwrap();
-        std::fs::write(r.dir.join(".jev/team.json"), r#"{"routing":[{"contains":"docs","pin":"codex"}]}"#).unwrap();
+        std::fs::create_dir_all(r.dir.join(".kael")).unwrap();
+        std::fs::write(r.dir.join(".kael/team.json"), r#"{"routing":[{"contains":"docs","pin":"codex"}]}"#).unwrap();
         run(&mut r, "/team").await;
         assert!(r.out.text().contains("\"docs\" go to codex"), "{}", r.out.text());
     }

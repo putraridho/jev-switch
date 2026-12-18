@@ -46,7 +46,7 @@ pub fn worker_backend_for(provider: ProviderId) -> Box<dyn Backend> {
     }
 }
 
-/// Grok with the key from the shell or `~/.jev-router.env`; when the user is also signed in,
+/// Grok with the key from the shell or `~/.kael.env`; when the user is also signed in,
 /// under a Grok home without the login so the key is the one used (see `key_home`).
 fn grok_backend() -> GrokBackend {
     use jev_backend::infrastructure::grok::grok_cli::{auth_env, key_home};
@@ -143,7 +143,7 @@ fn detect_deepseek_flavor() -> DeepSeekFlavor {
     choose_deepseek_flavor(installed(&DeepSeekBackend::dsh().bin))
 }
 
-/// The `DEEPSEEK_API_KEY` from the environment or `~/.jev-router.env`, for `dsh`.
+/// The `DEEPSEEK_API_KEY` from the environment or `~/.kael.env`, for `dsh`.
 fn deepseek_auth_env() -> Vec<(String, String)> {
     jev_backend::infrastructure::deepseek::deepseek_cli::auth_env(&envfile::lookup)
 }

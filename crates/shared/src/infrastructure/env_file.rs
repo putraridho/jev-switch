@@ -5,8 +5,9 @@
 //! [`move_key_file_to_kael`]). Parsing is pure ([`parse_any`]) and separate from the file IO.
 //!
 //! The product is being renamed from jev to Kael. Every `JEV_` setting also answers to its
-//! `KAEL_` name ([`kael_twin`]), and the Kael name wins when both are set. `JEV_API_KEY` is the
-//! exception: it is TypeSafe's Jev key, not a setting of this product, so it keeps its name.
+//! `KAEL_` name ([`kael_twin`]) and the other way round, so code may read either name, and the
+//! Kael name wins when both are set. `JEV_API_KEY` is the exception: it is TypeSafe's Jev key,
+//! not a setting of this product, so it keeps its name.
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +18,9 @@ const KAEL_PREFIX: &str = "KAEL_";
 /// The key file override, which is shorter under the new name.
 const JEV_ENV_OVERRIDE: &str = "JEV_ROUTER_ENV";
 const KAEL_ENV_OVERRIDE: &str = "KAEL_ENV";
+/// Settings whose Kael name is not just the prefix swapped: the old names said "router" or
+/// "code" where the product name now says it all.
+const RENAMED: [(&str, &str); 2] = [(JEV_ENV_OVERRIDE, KAEL_ENV_OVERRIDE), ("JEV_CODE_CONFIG_DIR", "KAEL_CONFIG_DIR")];
 /// TypeSafe's own key: it names the Jev models' provider, not this product, so no Kael twin.
 const TYPESAFE_KEY: &str = "JEV_API_KEY";
 
@@ -26,8 +30,8 @@ pub fn kael_twin(jev_name: &str) -> Option<String> {
     if jev_name == TYPESAFE_KEY {
         return None;
     }
-    if jev_name == JEV_ENV_OVERRIDE {
-        return Some(KAEL_ENV_OVERRIDE.to_string());
+    if let Some((_, kael)) = RENAMED.iter().find(|(jev, _)| *jev == jev_name) {
+        return Some((*kael).to_string());
     }
     let rest = jev_name.strip_prefix(JEV_PREFIX).filter(|r| !r.is_empty())?;
     Some(format!("{KAEL_PREFIX}{rest}"))
@@ -36,26 +40,34 @@ pub fn kael_twin(jev_name: &str) -> Option<String> {
 /// The `JEV_` setting a `KAEL_` name stands for: the inverse of [`kael_twin`]. `None` for
 /// `KAEL_API_KEY` (which would otherwise replace TypeSafe's key) and for other names.
 pub fn jev_twin(kael_name: &str) -> Option<String> {
-    if kael_name == KAEL_ENV_OVERRIDE {
-        return Some(JEV_ENV_OVERRIDE.to_string());
+    if let Some((jev, _)) = RENAMED.iter().find(|(_, kael)| *kael == kael_name) {
+        return Some((*jev).to_string());
     }
     let rest = kael_name.strip_prefix(KAEL_PREFIX).filter(|r| !r.is_empty())?;
     let jev = format!("{JEV_PREFIX}{rest}");
-    (jev != TYPESAFE_KEY && jev != JEV_ENV_OVERRIDE).then_some(jev)
+    (jev != TYPESAFE_KEY && !RENAMED.iter().any(|(old, _)| *old == jev)).then_some(jev)
 }
 
-/// The `JEV_` settings to set from `vars` (a process environment): one `(JEV_name, value)` for
-/// each non-empty `KAEL_` variable that has a [`jev_twin`]. Pure so it is testable without
-/// touching the real environment.
+/// The settings to set from `vars` (a process environment) so both names of each setting hold
+/// the same value: each non-empty `KAEL_` variable copied onto its [`jev_twin`] (the Kael name
+/// wins), and each non-empty `JEV_` variable whose Kael name is unset copied onto its
+/// [`kael_twin`]. Pure so it is testable without touching the real environment.
 pub fn kael_aliases(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> =
-        vars.into_iter().filter(|(_, v)| !v.is_empty()).filter_map(|(k, v)| jev_twin(&k).map(|jev| (jev, v))).collect();
+    let set: std::collections::BTreeMap<String, String> = vars.into_iter().filter(|(_, v)| !v.is_empty()).collect();
+    let mut out: Vec<(String, String)> = set
+        .iter()
+        .filter_map(|(name, value)| match (jev_twin(name), kael_twin(name)) {
+            (Some(jev), _) => Some((jev, value.clone())),
+            (None, Some(kael)) if !set.contains_key(&kael) => Some((kael, value.clone())),
+            _ => None,
+        })
+        .collect();
     out.sort();
     out
 }
 
-/// Copy every `KAEL_` setting in the environment onto its `JEV_` name, so the code that reads
-/// `JEV_` names honours the new names too, then move an old key file to its new name
+/// Give every setting in the environment both its names ([`kael_aliases`]), so code that reads
+/// either name honours the other too, then move an old key file to its new name
 /// ([`move_key_file_to_kael`]). Call once at the start of a program, next to
 /// [`super::platform::ensure_home`], before any thread reads the environment.
 pub fn apply_kael_names() {
@@ -339,12 +351,15 @@ fn env_file_override() -> Option<String> {
     from_env(KAEL_ENV_OVERRIDE).or_else(|| std::env::var(JEV_ENV_OVERRIDE).ok())
 }
 
-/// [`parse_any`] that also accepts the Kael name of each of `names`: a `KAEL_` line anywhere in
-/// the file wins over the `JEV_` lines, so a file being moved to the new names can hold both.
+/// [`parse_any`] that accepts both names of each of `names`, whichever one is asked for: a
+/// `KAEL_` line anywhere in the file wins over the `JEV_` lines, so a file being moved to the
+/// new names can hold both.
 pub fn parse_any_with_kael(text: &str, names: &[&str]) -> Option<String> {
-    let kael: Vec<String> = names.iter().filter_map(|n| kael_twin(n)).collect();
+    let kael: Vec<String> = names.iter().filter_map(|n| kael_twin(n).or_else(|| jev_twin(n).map(|_| (*n).to_string()))).collect();
+    let rest: Vec<String> = names.iter().map(|n| jev_twin(n).unwrap_or_else(|| (*n).to_string())).collect();
     let kael: Vec<&str> = kael.iter().map(String::as_str).collect();
-    (!kael.is_empty()).then(|| parse_any(text, &kael)).flatten().or_else(|| parse_any(text, names))
+    let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
+    (!kael.is_empty()).then(|| parse_any(text, &kael)).flatten().or_else(|| parse_any(text, &rest))
 }
 
 /// A non-empty environment variable. Empty counts as unset so a blank `export X=`
@@ -353,11 +368,23 @@ pub fn from_env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// The first value for any of `names` in the key file; `None` when the file is
-/// missing or has none of them.
+/// The first value for any of `names` in the key files ([`key_files_with`]); `None` when they
+/// are missing or have none of them.
 pub fn from_file_any(names: &[&str]) -> Option<String> {
-    let path = env_file_path(env_file_override(), std::env::var("HOME").ok())?;
-    parse_any_with_kael(&std::fs::read_to_string(path).ok()?, names)
+    let files = key_files_with(env_file_override(), std::env::var("HOME").ok(), &|p| p.is_file());
+    files.iter().find_map(|path| parse_any_with_kael(&std::fs::read_to_string(path).ok()?, names))
+}
+
+/// The key files to read, in order: the override alone when one is set; else `~/.kael.env`,
+/// then an older `~/.jev-router.env` that still exists. Reading both means a key added to a new
+/// `~/.kael.env` (as every hint says) never hides the keys still in the old file, which stays
+/// where it is on Windows.
+pub fn key_files_with(override_path: Option<String>, home: Option<String>, exists: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    if let Some(path) = override_path {
+        return vec![PathBuf::from(path)];
+    }
+    let Some(home) = home.map(PathBuf::from) else { return Vec::new() };
+    [home.join(KAEL_KEY_FILE), home.join(JEV_KEY_FILE)].into_iter().filter(|p| exists(p)).collect()
 }
 
 /// `name` from the environment first, then from the key file.
@@ -464,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn aliases_copy_non_empty_kael_settings_only() {
+    fn aliases_give_each_non_empty_setting_both_names_with_kael_winning() {
         let vars = [
             ("KAEL_THEME", "dark"),
             ("KAEL_BELL", ""),
@@ -474,10 +501,25 @@ mod tests {
             ("HOME", "/h"),
         ]
         .map(|(k, v)| (k.to_string(), v.to_string()));
-        assert_eq!(
-            kael_aliases(vars),
-            vec![("JEV_ROUTER_ENV".to_string(), "/x/e".to_string()), ("JEV_THEME".to_string(), "dark".to_string())]
-        );
+        let pairs = |list: &[(&str, &str)]| list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>();
+        assert_eq!(kael_aliases(vars), pairs(&[("JEV_ROUTER_ENV", "/x/e"), ("JEV_THEME", "dark"), ("KAEL_VIM", "1")]));
+        let both = [("JEV_THEME", "old"), ("KAEL_THEME", "new"), ("JEV_API_KEY", "k")].map(|(k, v)| (k.to_string(), v.to_string()));
+        assert_eq!(kael_aliases(both), pairs(&[("JEV_THEME", "new")]), "the Kael value wins and TypeSafe's key gets no twin");
+    }
+
+    #[test]
+    fn the_config_folder_setting_has_a_shorter_kael_name() {
+        assert_eq!(kael_twin("JEV_CODE_CONFIG_DIR").as_deref(), Some("KAEL_CONFIG_DIR"));
+        assert_eq!(jev_twin("KAEL_CONFIG_DIR").as_deref(), Some("JEV_CODE_CONFIG_DIR"));
+        assert_eq!(jev_twin("KAEL_CODE_CONFIG_DIR"), None);
+    }
+
+    #[test]
+    fn a_kael_name_asked_for_still_reads_an_old_jev_line() {
+        assert_eq!(parse_any_with_kael("JEV_THEME=old\n", &["KAEL_THEME"]).as_deref(), Some("old"));
+        assert_eq!(parse_any_with_kael("JEV_THEME=old\nKAEL_THEME=new\n", &["KAEL_THEME"]).as_deref(), Some("new"));
+        assert_eq!(parse_any_with_kael("JEV_ROUTER_ENV=/e\n", &["KAEL_ENV"]).as_deref(), Some("/e"));
+        assert_eq!(parse_any_with_kael("JEV_API_KEY=k\n", &["KAEL_API_KEY"]), None, "KAEL_API_KEY is not TypeSafe's key");
     }
 
     #[test]
@@ -488,6 +530,16 @@ mod tests {
         assert_eq!(parse_any_with_kael("KAEL_API_KEY=x\nJEV_API_KEY=k\n", &["JEV_API_KEY"]).as_deref(), Some("k"));
         assert_eq!(parse_any_with_kael("KAEL_API_KEY=x\n", &["JEV_API_KEY"]), None);
         assert_eq!(parse_any_with_kael("TYPESAFE_API_KEY=t\n", &["TYPESAFE_API_KEY", "JEV_API_KEY"]).as_deref(), Some("t"));
+    }
+
+    #[test]
+    fn both_key_files_are_read_so_a_new_one_never_hides_the_old_keys() {
+        let both = |p: &Path| p == Path::new("/h/.jev-router.env") || p == Path::new("/h/.kael.env");
+        let jev_only = |p: &Path| p == Path::new("/h/.jev-router.env");
+        assert_eq!(key_files_with(None, Some("/h".into()), &both), vec![PathBuf::from("/h/.kael.env"), PathBuf::from("/h/.jev-router.env")]);
+        assert_eq!(key_files_with(None, Some("/h".into()), &jev_only), vec![PathBuf::from("/h/.jev-router.env")]);
+        assert_eq!(key_files_with(Some("/x/e".into()), Some("/h".into()), &both), vec![PathBuf::from("/x/e")], "an override is the only file");
+        assert_eq!(key_files_with(None, None, &both), Vec::<PathBuf>::new());
     }
 
     #[test]

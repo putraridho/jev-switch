@@ -34,7 +34,7 @@ fn env_file_permission_table() {
     ];
     for (mode, has_keys, expect) in table {
         let mut i = inputs(vec![]);
-        i.env_file = Some(EnvFileFacts { path: "/h/.jev-router.env".into(), mode_bits: mode, has_keys });
+        i.env_file = Some(EnvFileFacts { path: "/h/.kael.env".into(), mode_bits: mode, has_keys });
         let r = diagnose(&i);
         assert_eq!(r.checks.iter().find(|c| c.id == "env-perms").map(|c| c.severity), expect, "{mode:?} {has_keys}");
     }
@@ -43,8 +43,8 @@ fn env_file_permission_table() {
 #[test]
 fn loose_env_file_gets_the_chmod_fix() {
     let mut i = inputs(vec![]);
-    i.env_file = Some(EnvFileFacts { path: "/h/.jev-router.env".into(), mode_bits: Some(0o644), has_keys: true });
+    i.env_file = Some(EnvFileFacts { path: "/h/.kael.env".into(), mode_bits: Some(0o644), has_keys: true });
     let r = diagnose(&i);
-    assert_eq!(find(&r, "env-perms").fix, vec!["chmod 600 /h/.jev-router.env".to_string()]);
+    assert_eq!(find(&r, "env-perms").fix, vec!["chmod 600 /h/.kael.env".to_string()]);
     assert!(find(&r, "env-perms").detail.contains("644"));
 }

@@ -22,7 +22,7 @@ IN SESSION:
   /quit         exit (or Ctrl-D)
 
 ENVIRONMENT:
-  Jev key            TYPESAFE_API_KEY or JEV_API_KEY, else ~/.jev-router.env
+  Jev key            TYPESAFE_API_KEY or JEV_API_KEY, else ~/.kael.env
   CHEAP_THRESHOLD    Jev simple confidence for Haiku (default 0.50)
   STRONG_THRESHOLD   Jev reasoning confidence for Opus (default 0.85)
   CLAUDE_BIN         path to the claude binary (default: claude on PATH)
