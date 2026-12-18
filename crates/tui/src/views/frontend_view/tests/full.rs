@@ -700,6 +700,7 @@ fn workers_that_went_on_while_the_conversation_was_away_say_so_in_the_panel_and_
     let (f, _) = render_full(&a, 140, 34, Instant::now(), OFF);
     let panel = panel_of(&f);
     assert_eq!(&panel[..5], ["", "NEEDS YOU ────────────────────── 2", "◆ w1 codex ran on while away", "  ctrl t to see it", "◆ w0 codex finished while away"], "{panel:#?}");
+    assert!(f.rows.iter().any(|r| r.contains("⚑ 2 need you")), "the box counts what the card counts: {:#?}", f.rows);
     let (narrow, _) = render_full(&a, 80, 36, Instant::now(), OFF);
     assert!(narrow.rows[1].contains("▶ w1 0:42 away"), "{:?}", narrow.rows[1]);
     assert!(narrow.rows[2].starts_with("◆ w1: ran on while away") && narrow.rows[2].ends_with("[ctrl t] see"), "{:?}", narrow.rows[2]);

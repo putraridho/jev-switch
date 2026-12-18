@@ -86,7 +86,7 @@ pub(super) fn footer(app: &App, w: usize, now: Instant, th: &Theme) -> String {
     } else {
         &[("Shift+Tab", "mode"), ("Ctrl+P", "commands"), ("?", "keys")]
     };
-    let needing = app.agents_needing_you();
+    let needing = super::side_panel::needing(app);
     let waiting = if needing > 0 && app.fullscreen { format!("   {}", lk.decide(&format!("⚑ {needing} need you"))) } else { String::new() };
     let left = format!("{word}{waiting}   {}", lk.faint(&doing(app, w, shell)));
     let left_w = display_width(&left);
