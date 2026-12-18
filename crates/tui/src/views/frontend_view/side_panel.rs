@@ -157,6 +157,12 @@ fn answers_in(need: &Need<'_>) -> Option<String> {
     }
 }
 
+/// How many things wait on the person, counted as NEEDS YOU counts them, so the box's
+/// `⚑ N need you` and the card always say the same number.
+pub(super) fn needing(app: &App) -> usize {
+    app.needs_you().len() + team::shared_files(&app.workers).len()
+}
+
 /// NEEDS YOU: each worker waiting on the person ([`App::needs_you`]), most pressing first,
 /// and the files two finished workers both changed, in at most `budget` rows when it can:
 /// fewer of what the later questions would run, then fewer needs listed (counted in `… and N
