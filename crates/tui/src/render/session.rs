@@ -424,7 +424,7 @@ pub fn config_text(session: &[ConfigRow], env: &[ConfigRow], files: &[(String, S
     lines.extend(session.iter().map(draw));
     lines.push(String::new());
     lines.push(look::section("environment", "", width, &lk));
-    lines.push(truncate_to_width(&lk.faint("from the environment or ~/.jev-router.env"), width));
+    lines.push(truncate_to_width(&lk.faint("from the environment or the settings file below"), width));
     lines.extend(env.iter().map(draw));
     lines.push(String::new());
     lines.push(look::section("files", "", width, &lk));

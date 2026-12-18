@@ -8,7 +8,7 @@ fn missing_jev_key_is_not_a_problem_and_skips_reachability() {
     let r = diagnose(&i);
     let c = find(&r, "jev-key");
     assert_eq!(c.severity, Severity::Info, "no key is a valid mode: routing uses local rules");
-    assert_eq!(c.fix, vec!["Add JEV_API_KEY=... to ~/.jev-router.env".to_string()]);
+    assert_eq!(c.fix, vec!["Run `jev-code key` to add one (it checks the key with Jev first), or add JEV_API_KEY=... to ~/.jev-router.env".to_string()]);
     assert!(!has_check(&r, "jev-reachable"));
 }
 

@@ -38,7 +38,7 @@ pub async fn run() -> i32 {
         Action::Uninstall { yes } => return uninstall_command(yes),
         Action::Check { check, args } => return check_command(check, &args),
         Action::Agents => return agents_command(args.no_color),
-        Action::Key => return crate::app::key_setup::key_command(),
+        Action::Key(action) => return crate::app::key_setup::key_command(action, args.no_color).await,
         Action::Trial(action) => return trial_command(&action),
         _ => {}
     }
@@ -56,9 +56,11 @@ pub async fn run() -> i32 {
         }
     };
     apply_layered_settings(&args, &dir);
-    crate::app::key_setup::first_start(matches!(args.action, Action::Session) && term.interactive() && !args.startup_profile);
     let asks = term.interactive() && term.out_style.enabled && !args.startup_profile && !matches!(args.action, Action::Doctor | Action::Print(_));
     crate::tty::background_query::resolve_background(asks);
+    if let Some(code) = crate::app::key_setup::first_start(matches!(args.action, Action::Session) && term.interactive() && !args.startup_profile, term.err_style).await {
+        return code;
+    }
     let (front, front_rx) = match args.action {
         Action::Doctor | Action::Print(_) => (None, None),
         _ if args.startup_profile => (None, None),

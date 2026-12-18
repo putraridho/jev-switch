@@ -56,7 +56,7 @@ impl Repl {
             row("JEV_CHAINS", set("JEV_CHAINS"), "model order per task (JSON)"),
             row("PAGER", shown("PAGER"), "long output and /diff"),
             row("EDITOR", shown("VISUAL").replace("(default)", &shown("EDITOR")), "/edit and /memory"),
-            row("JEV_API_KEY", set("JEV_API_KEY"), "Jev, which judges each task: `jev-code key`"),
+            row("JEV_API_KEY", crate::app::key_setup::config_value(), &format!("lets Jev pick the model: `{} key`", crate::app::key_setup::program_name())),
             row("DEEPSEEK_API_KEY", set("DEEPSEEK_API_KEY"), "DeepSeek through Claude Code"),
         ];
         let home = self.home.clone();

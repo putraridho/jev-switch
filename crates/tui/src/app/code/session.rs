@@ -128,5 +128,8 @@ pub(super) fn startup(repl: &mut Repl, args: &Args, term: &Term, console: &Conso
             }
             console.out(&style.dim("Run /doctor for the full check and the exact commands."));
         }
+        for row in crate::app::key_setup::startup_note(width, &crate::render::look::Look::new(style)) {
+            console.out(&row);
+        }
     }
 }
