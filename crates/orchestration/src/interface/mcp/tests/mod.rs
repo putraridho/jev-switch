@@ -77,8 +77,14 @@ impl DelegateApi for FakeApi {
         Box::pin(async move { if unavailable { Err("delegation is not available: no Jev key".into()) } else { Ok("t1".into()) } })
     }
     fn wait(&self, ids: Option<Vec<String>>, timeout: Option<Duration>, any: bool) -> BoxFut<'_, Result<String, String>> {
+        let slow = ids.as_ref().is_some_and(|ids| ids.iter().any(|i| i == "slow"));
         self.waited.lock().unwrap().push((ids, timeout, any));
-        Box::pin(async { Ok(format!("task t1: {}", canned_result().render())) })
+        Box::pin(async move {
+            if slow {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+            Ok(format!("task t1: {}", canned_result().render()))
+        })
     }
     fn show_diff(&self, id: String, file: Option<String>, offset: usize) -> BoxFut<'_, Result<String, String>> {
         self.shown.lock().unwrap().push((id.clone(), file, offset));

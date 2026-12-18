@@ -8,6 +8,10 @@
 //! meanwhile. It listens on a loopback port named, with a secret, in an owner-only file
 //! ([`address_file`]), and exits on its own once nothing runs and nobody is connected.
 //!
+//! A newer build's daemon takes the address file over; the older one then exits as soon as
+//! nobody is connected and none of its workers runs, and its finished work is adopted from
+//! the saved records. A daemon that finds its address file gone writes it again.
+//!
 //! Workers run with the daemon's environment, so a daemon serves only planners whose
 //! settings, keys and endpoints match its own ([`env_print`]): a terminal with other keys
 //! gets a daemon of its own.
@@ -23,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::compose::serve_lines;
+use super::compose::{serve_lines, Ending};
 use super::json_rpc::Server;
 use crate::application::delegator::TaskCounts;
 use crate::application::ports::DelegateApi;
@@ -193,7 +197,7 @@ impl Host {
             return;
         }
         let server = Server { api: self.hosted(&hello) };
-        serve_lines(read, write, server).await;
+        serve_lines(read, write, server, Ending::DropWaits).await;
     }
 
     /// Whether `hello` may use this daemon.
@@ -254,6 +258,11 @@ pub fn address_file(env: &str) -> String {
     format!("{ADDRESS_PREFIX}{env}.json")
 }
 
+/// The lock a daemon of this build holds for environment `env` while it runs.
+fn lock_file(env: &str) -> String {
+    format!("{ADDRESS_PREFIX}{env}-{VERSION}.lock")
+}
+
 /// What the address file for `env` under `state` says, if it parses and is for `env`.
 pub fn read_address(state: &Path, env: &str) -> Option<Address> {
     let address: Address = serde_json::from_str(&std::fs::read_to_string(state.join(address_file(env))).ok()?).ok()?;
@@ -305,12 +314,21 @@ impl Drop for Listed<'_> {
 
 /// Run the daemon for `state` and environment `env` until it may exit. Workers it hosts are
 /// its own children.
+/// Two planners that find no daemon at the same moment each start one; only the first to
+/// hold this build's lock for `env` serves, and the other exits at once.
 pub(super) async fn run(state: &Path, env: &str, make: Make, idle: IdleRule) -> Result<()> {
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(lock_file(env))).context("could not open the daemon's lock")?;
+    if lock.try_lock().is_err() {
+        return Ok(());
+    }
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.context("could not listen on a loopback port")?;
     let me = Address { pid: std::process::id(), port: listener.local_addr()?.port(), token: new_token(), version: VERSION.to_string(), env: env.to_string() };
-    jev_shared::infrastructure::private_file::write_atomic(&state.join(address_file(env)), &serde_json::to_string(&me)?).context("could not write the daemon's address")?;
+    let list = |me: &Address| -> Result<()> {
+        jev_shared::infrastructure::private_file::write_atomic(&state.join(address_file(env)), &serde_json::to_string(me)?).context("could not write the daemon's address")
+    };
+    list(&me)?;
     let host = Arc::new(Host::new(me.token.clone(), env.to_string(), make));
-    let _listed = Listed { state, me };
+    let _listed = Listed { state, me: me.clone() };
     let mut busy_at = Instant::now();
     let mut look = tokio::time::interval(idle.look_every);
     loop {
@@ -327,7 +345,11 @@ pub(super) async fn run(state: &Path, env: &str, make: Make, idle: IdleRule) -> 
                 if connections > 0 || counts.running > 0 {
                     busy_at = Instant::now();
                 }
-                if (idle.may_exit)(connections, counts, busy_at.elapsed()) {
+                let superseded = match read_address(state, env) {
+                    Some(listed) => listed != me,
+                    None => list(&me).is_err(),
+                };
+                if (idle.may_exit)(connections, counts, busy_at.elapsed()) || (superseded && connections == 0 && counts.running == 0) {
                     return Ok(());
                 }
             }

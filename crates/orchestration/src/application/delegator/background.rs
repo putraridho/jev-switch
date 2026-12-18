@@ -8,6 +8,9 @@ use super::outcome::Finished;
 use super::{lock, Delegator};
 use crate::domain::delegation::{DelegateRequest, DelegateResult};
 
+/// What [`Delegator::wait`] says when nothing is left to collect.
+const NOTHING_TO_WAIT_FOR: &str = "no delegated tasks to wait for: every task has been collected";
+
 /// A delegation running in the background ([`Delegator::start`]).
 pub(super) struct Task {
     pub(super) started_ms: u64,
@@ -82,9 +85,26 @@ impl Delegator {
     /// as soon as at least one wanted task has ended. Each task is collected once; the ones
     /// still running are listed.
     pub async fn wait(&self, ids: Option<Vec<String>>, timeout: Option<Duration>, any: bool) -> Result<String, String> {
+        match self.wait_for(ids, timeout, any).await? {
+            Some(wanted) => Ok(self.collect(wanted, timeout).await),
+            None => Ok(NOTHING_TO_WAIT_FOR.into()),
+        }
+    }
+
+    /// [`Self::wait`], with the collecting done apart from the caller: a caller dropped
+    /// while it waits (its planner left) takes nothing, and one dropped while the results
+    /// are collected cannot stop a worker's patch halfway onto the main tree.
+    pub async fn wait_detached(self: Arc<Self>, ids: Option<Vec<String>>, timeout: Option<Duration>, any: bool) -> Result<String, String> {
+        let Some(wanted) = self.wait_for(ids, timeout, any).await? else { return Ok(NOTHING_TO_WAIT_FOR.into()) };
+        tokio::spawn(async move { self.collect(wanted, timeout).await }).await.map_err(|e| format!("collecting the results failed: {e}"))
+    }
+
+    /// Wait as [`Self::wait`] says and take nothing: the tasks to collect, or `None` when
+    /// every task has been collected already.
+    async fn wait_for(&self, ids: Option<Vec<String>>, timeout: Option<Duration>, any: bool) -> Result<Option<Vec<u64>>, String> {
         let wanted = self.wanted_tasks(ids)?;
         if wanted.is_empty() {
-            return Ok("no delegated tasks to wait for: every task has been collected".into());
+            return Ok(None);
         }
         let receivers: Vec<_> = {
             let tasks = lock(&self.tasks);
@@ -126,6 +146,11 @@ impl Delegator {
                 }
             }
         }
+        Ok(Some(wanted))
+    }
+
+    /// Take every ended task of `wanted` and report it, and say which still run.
+    async fn collect(&self, wanted: Vec<u64>, timeout: Option<Duration>) -> String {
         let mut blocks: Vec<String> = Vec::new();
         let mut running: Vec<String> = Vec::new();
         for n in wanted {
@@ -153,7 +178,7 @@ impl Delegator {
             let waited = timeout.map_or(String::new(), |t| format!(" after {}", jev_shared::domain::wording::human_duration(t.as_millis() as u64)));
             blocks.push(format!("Still running{waited}: {}. Call wait again to collect them.", running.join(", ")));
         }
-        Ok(blocks.join("\n\n"))
+        blocks.join("\n\n")
     }
 
     /// The task numbers `ids` names, each once, or every uncollected task when `None`.

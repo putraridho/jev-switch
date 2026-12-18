@@ -71,10 +71,20 @@ async fn talk(state: &Path, conversation: Option<&str>, lines: &[String]) -> Vec
 
 async fn talk_as(state: &Path, hello: &Hello, lines: &[String]) -> Vec<Value> {
     let linked = proxy::connect(state, hello, || Err(std::io::Error::other("no daemon to start"))).await.expect("the daemon answers");
-    let input = std::io::Cursor::new(lines.iter().map(|l| format!("{l}\n")).collect::<String>().into_bytes());
-    let mut out: Vec<u8> = Vec::new();
-    proxy::pipe(linked, input, &mut out).await.unwrap();
-    let mut answers: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let (mut to_daemon, input) = tokio::io::duplex(1 << 16);
+    let (output, from_daemon) = tokio::io::duplex(1 << 16);
+    let piping = tokio::spawn(proxy::pipe(linked, BufReader::new(input), output));
+    for l in lines {
+        to_daemon.write_all(format!("{l}\n").as_bytes()).await.unwrap();
+    }
+    let mut answers: Vec<Value> = Vec::new();
+    let mut read = BufReader::new(from_daemon).lines();
+    while answers.len() < lines.len() {
+        let line = tokio::time::timeout(Duration::from_secs(5), read.next_line()).await.expect("an answer in time").unwrap().expect("the pipe stays open");
+        answers.push(serde_json::from_str(&line).unwrap());
+    }
+    drop(to_daemon);
+    piping.await.unwrap().unwrap();
     answers.sort_by_key(|a| a["id"].as_u64());
     answers
 }
@@ -240,4 +250,69 @@ async fn a_planner_still_connected_keeps_the_daemon() {
     assert!(!daemon.is_finished(), "an open connection holds it");
     drop(linked);
     tokio::time::timeout(Duration::from_secs(3), daemon).await.expect("it exits once the planner is gone").unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_second_daemon_for_the_same_build_and_keys_steps_aside() {
+    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "lock");
+    let (first, _made) = start(&state, rule(never)).await;
+    let listed = read_address(&state, "").unwrap();
+    let (make, made) = maker();
+    tokio::time::timeout(Duration::from_secs(2), daemon::run(&state, "", make, rule(never))).await.expect("the second returns at once").unwrap();
+    assert_eq!(read_address(&state, "").unwrap(), listed, "the first stays listed");
+    assert!(made.lock().unwrap().is_empty() && !first.is_finished());
+}
+
+#[tokio::test]
+async fn a_daemon_whose_address_was_taken_over_leaves_once_its_work_is_done() {
+    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "superseded");
+    let (daemon, made) = start(&state, rule(never)).await;
+    talk(&state, Some("c1"), &[tool(1, "delegate", json!({ "brief": "long one" }))]).await;
+    let api = made.lock().unwrap()[0].1.clone();
+    *api.counts.lock().unwrap() = TaskCounts { running: 1, uncollected: 0 };
+    let newer = Address { pid: 1, port: 9, token: "t".into(), version: VERSION.into(), env: String::new() };
+    std::fs::write(state.join(address_file("")), serde_json::to_string(&newer).unwrap()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!daemon.is_finished(), "its worker still runs");
+    *api.counts.lock().unwrap() = TaskCounts { running: 0, uncollected: 1 };
+    tokio::time::timeout(Duration::from_secs(3), daemon).await.expect("it leaves once nothing runs").unwrap().unwrap();
+    assert_eq!(read_address(&state, "").unwrap(), newer, "and leaves the newer address alone");
+}
+
+#[tokio::test]
+async fn a_deleted_address_file_is_written_again() {
+    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "relist");
+    let (daemon, _made) = start(&state, rule(never)).await;
+    let listed = read_address(&state, "").unwrap();
+    std::fs::remove_file(state.join(address_file(""))).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(read_address(&state, ""), Some(listed), "listed again");
+    assert!(!daemon.is_finished());
+}
+
+#[tokio::test]
+async fn a_wait_cut_short_by_its_planner_leaving_is_dropped_but_other_calls_finish() {
+    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "drop-wait");
+    let (_daemon, made) = start(&state, rule(never)).await;
+    talk(&state, Some("c1"), &[rpc(1, "ping", json!({}))]).await;
+    let linked = proxy::connect(&state, &hello(Some("c1")), || Err(std::io::Error::other("no"))).await.unwrap();
+    let (mut to_daemon, input) = tokio::io::duplex(1 << 16);
+    let (output, from_daemon) = tokio::io::duplex(1 << 16);
+    let piping = tokio::spawn(proxy::pipe(linked, BufReader::new(input), output));
+    to_daemon.write_all(format!("{}\n{}\n", tool(1, "wait", json!({ "task_ids": ["slow"] })), tool(2, "merge", json!({ "id": "t1" }))).as_bytes()).await.unwrap();
+    let api = made.lock().unwrap()[0].1.clone();
+    for _ in 0..100 {
+        if !api.waited.lock().unwrap().is_empty() && !api.merged.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    drop(to_daemon);
+    tokio::time::timeout(Duration::from_secs(3), piping).await.expect("the slow wait does not hold the planner's exit").unwrap().unwrap();
+    let mut read = BufReader::new(from_daemon).lines();
+    let mut ids = Vec::new();
+    while let Ok(Some(line)) = read.next_line().await {
+        ids.push(serde_json::from_str::<Value>(&line).unwrap()["id"].as_u64());
+    }
+    assert_eq!(ids, vec![Some(2)], "the merge answered, the wait did not");
 }

@@ -74,12 +74,12 @@ impl Hosted for Lazy {
     }
 
     fn renew(&self, hello: &Hello) {
-        self.replan(plan_of(hello));
+        self.replan(Plan { look_again: true, ..plan_of(hello) });
     }
 }
 
 fn plan_of(hello: &Hello) -> Plan {
-    Plan { planner: hello.planner.clone(), avoid: hello.avoided() }
+    Plan { planner: hello.planner.clone(), avoid: hello.avoided(), look_again: false }
 }
 
 /// `policy_for` builds what workers answer to (privacy policy, permission mode) from the
@@ -107,11 +107,11 @@ pub async fn run(policy_for: PolicyFor) -> Result<()> {
             }
         }
     }
-    let lazy = Arc::new(Lazy { dir, plan: Mutex::new(Plan { planner, avoid }), conversation, cell: OnceCell::new(), policy_for });
+    let lazy = Arc::new(Lazy { dir, plan: Mutex::new(Plan { planner, avoid, look_again: false }), conversation, cell: OnceCell::new(), policy_for });
     if state.is_some_and(|s| has_leftovers(&s)) {
         warm(&lazy);
     }
-    serve_lines(BufReader::new(tokio::io::stdin()), tokio::io::stdout(), Server { api: lazy }).await;
+    serve_lines(BufReader::new(tokio::io::stdin()), tokio::io::stdout(), Server { api: lazy }, Ending::FinishAll).await;
     Ok(())
 }
 
@@ -141,9 +141,26 @@ fn make_lazy(policy_for: Arc<PolicyFor>) -> Make {
     })
 }
 
+/// A `wait` call: the one call that is dropped, not finished, once its planner is gone. Its
+/// planner can no longer read the result, and finishing it would collect (and may land) the
+/// work, so the next planner of the conversation could never collect it.
+fn is_wait(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| v["method"] == "tools/call" && v["params"]["name"] == "wait")
+}
+
+/// What becomes of the calls in flight when the planner's input ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ending {
+    /// Every call answers: the process ends next, workers and all.
+    FinishAll,
+    /// A `wait` is dropped ([`is_wait`]): the workers live on in the daemon for the
+    /// conversation's next planner.
+    DropWaits,
+}
+
 /// Serve JSON-RPC lines from `input` to `output` until `input` ends and every call in
-/// flight has answered: one task per request, one writer.
-pub(super) async fn serve_lines<R, W>(input: R, output: W, server: Server)
+/// flight has answered, as `ending` says: one task per request, one writer.
+pub(super) async fn serve_lines<R, W>(input: R, output: W, server: Server, ending: Ending)
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -158,18 +175,20 @@ where
         }
     });
     let mut lines = input.lines();
-    let mut in_flight = JoinSet::new();
+    let (mut in_flight, mut waits) = (JoinSet::new(), JoinSet::new());
     while let Ok(Some(line)) = lines.next_line().await {
         if line.trim().is_empty() {
             continue;
         }
         let (server, tx) = (server.clone(), tx.clone());
-        in_flight.spawn(async move {
+        let calls = if ending == Ending::DropWaits && is_wait(&line) { &mut waits } else { &mut in_flight };
+        calls.spawn(async move {
             if let Some(reply) = handle(&line, &server).await {
                 let _ = tx.send(reply);
             }
         });
     }
+    waits.shutdown().await;
     while in_flight.join_next().await.is_some() {}
     drop(tx);
     let _ = writer.await;
