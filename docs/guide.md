@@ -759,6 +759,41 @@ skills.sh registry. A project's `.claude/skills/` is read too.
 `jev-code ext list|install|update|remove|pack`
 manages extension folders with a SHA-256 for every file (`jev-extension.json`).
 
+#### Your own side panel
+
+The side panel can be drawn by a program of yours instead. A panel is a folder
+`~/.config/jev-code/panels/<name>/` (under `$JEV_CODE_CONFIG_DIR` or `$XDG_CONFIG_HOME` when
+set) with a `panel.json`:
+
+```json
+{ "command": ["python3", "panel.py"], "about": "Workers first, then plans and context" }
+```
+
+`/panel` lists your panels (and says what is wrong with a folder that is not one), `/panel <name>`
+picks one and `/panel default` goes back to the built-in panel; the pick is kept for the next
+session. The command runs with no shell, in the panel's folder (`./panel.sh` is taken from there),
+with `JEV_PANEL` set to its name. It gets one JSON object on stdin with what the built-in panel
+knows (version 1; fields are only ever added): `width` and `height` of the panel, `now_ms`,
+`color`, `mode`, `needs_you` (`asks`, `away`, `shared_files`), the running `turn`, the
+`last_turn` (provider, model, seconds, tokens, files, why the router picked it), the `workers`
+(id, state, provider, model, part, seconds, tool calls, what it is doing, whether it asks),
+the `plans` (percent used, window, the other window, cooling, credit) and the `context`. What it
+prints is the panel: one line per line, cut to the panel's width and height. Bold, dim and the
+sixteen colours (SGR codes) are kept and drawn in the theme's own colours (red as failed, yellow
+as needs you, green as done, cyan, blue and magenta as secondary, grey as faint); every other
+escape and control character is dropped, so a panel cannot move the cursor, set the title or
+write a link, and `NO_COLOR` still means no colour. `docs/examples/panels/workers-first` is a
+small one in Python to start from.
+
+It runs when what it would be told changes (not for the clock alone), about once a second at
+most while something moves, and only while the side panel shows. A run that takes longer than a
+second is stopped with everything it started. When a run fails the built-in panel comes back
+with a line saying why; after three failures in a row the panel is not run again until you pick
+it again. A panel only shows things: whatever it prints, the NEEDS YOU card stays on top when
+something waits on you, and the box's `⚑ N need you` and the tab title keep their counts.
+Panels are yours alone: a project cannot bring one and `jev-code ext` does not install them,
+because, like a hook, a panel runs a program.
+
 #### Settings and profiles
 
 `~/.config/jev-code/config.env`, `profiles/<name>.env` (chosen with

@@ -132,7 +132,7 @@ fn the_answer_being_written_sits_under_the_model_that_writes_it() {
     assert!(f.rows.iter().any(|r| r == "codex  FSEvents batches changes."), "{:#?}", f.rows);
 }
 
-fn team_app() -> App {
+pub(super) fn team_app() -> App {
     use crate::app::screen_state::{ProviderChip, WorkerChip};
     let mut a = full_app();
     a.session_name = Some("Importer retries".into());
@@ -160,7 +160,7 @@ fn team_app() -> App {
 }
 
 /// The panel column of a wide frame: what stands right of the dashed rule.
-fn panel_of(f: &Frame) -> Vec<String> {
+pub(super) fn panel_of(f: &Frame) -> Vec<String> {
     f.rows.iter().filter_map(|r| r.split_once(" ┊ ").map(|(_, p)| p.trim_end().to_string())).collect()
 }
 

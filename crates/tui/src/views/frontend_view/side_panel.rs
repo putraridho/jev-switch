@@ -103,8 +103,46 @@ pub(super) fn panes(top: usize, height: usize, cw: usize) -> [Pane; 2] {
 /// The panel's rows, each at most `pw` columns and at most `height` of them. NEEDS YOU comes
 /// first and is never what gives way. When the panel is taller, the TEAM gives way first (the
 /// activity rows, then workers, counted in `… and N more`) so PLANS and CONTEXT stay; what
-/// still does not fit ends in `…`.
+/// still does not fit ends in `…`. When a panel of yours has printed, its lines take the place of
+/// the built-in panel below NEEDS YOU; when it failed or is missing, a faint note says so above
+/// the built-in panel.
 pub(super) fn panel_rows(app: &App, now: Instant, height: usize, pw: usize, lk: &Look) -> Vec<String> {
+    if let Some(lines) = app.panel_mod.as_ref().and_then(crate::app::panel_mod::PanelMod::shown) {
+        return mod_rows(app, lines, now, height, pw, lk);
+    }
+    let note = app.panel_mod.as_ref().and_then(crate::app::panel_mod::PanelMod::note).or_else(|| app.panel_missing.clone());
+    let Some(note) = note else { return built_in_rows(app, now, height, pw, lk) };
+    let mut note = crate::render::wrap_to_width(&note, pw).into_iter().take(3).map(|l| lk.faint(&l)).collect::<Vec<_>>();
+    note.push(String::new());
+    let mut rows = built_in_rows(app, now, height.saturating_sub(note.len()), pw, lk);
+    let at = usize::from(!rows.is_empty());
+    rows.splice(at..at, note);
+    rows
+}
+
+/// The panel a panel mod draws: the built-in NEEDS YOU card on top whenever something needs
+/// the person (a panel never decides whether that shows), then the panel's own lines, cut to
+/// the panel's width and height.
+fn mod_rows(app: &App, lines: &[crate::app::panel_mod::ink::InkLine], now: Instant, height: usize, pw: usize, lk: &Look) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    let mut needs = needs_you(app, pw, height.saturating_sub(2), lk);
+    if !needs.is_empty() {
+        super::arrive::section(app, "needs you", &mut needs, pw, now, lk);
+        rows.extend(needs);
+        rows.push(String::new());
+    }
+    rows.extend(lines.iter().map(|l| crate::app::panel_mod::ink::paint(l, pw, lk)));
+    if rows.len() > height {
+        rows.truncate(height.saturating_sub(1));
+        if height > 0 {
+            rows.push(lk.faint("…"));
+        }
+    }
+    rows
+}
+
+/// The built-in panel.
+fn built_in_rows(app: &App, now: Instant, height: usize, pw: usize, lk: &Look) -> Vec<String> {
     let mut below = Vec::new();
     for (name, mut block) in [("plans", plans(app, now, pw, lk)), ("context", context(app, pw, lk))] {
         super::arrive::section(app, name, &mut block, pw, now, lk);

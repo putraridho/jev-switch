@@ -1,5 +1,5 @@
 //! Choices that carry over to the next `jev-code`: what the person set with `/mode`,
-//! `/model`, `/effort`, `/verify`, `/orchestrate`, `/provider` and `/thinking` (or Shift-Tab)
+//! `/model`, `/effort`, `/verify`, `/orchestrate`, `/provider`, `/thinking` and `/panel` (or Shift-Tab)
 //! stays set. One small file each in the state folder, replaced whole so a crash never leaves
 //! half a word; a missing or unreadable file is no choice at all, and the environment or the
 //! default decides.
@@ -15,6 +15,7 @@ use jev_turn::domain::verify_mode::VerifyMode;
 const MODEL_FILE: &str = "model";
 const EFFORT_FILE: &str = "effort";
 const VERIFY_FILE: &str = "verify";
+const PANEL_FILE: &str = "panel";
 
 /// An on/off setting that is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +90,16 @@ pub fn save_verify(state_dir: &Path, mode: &VerifyMode) -> std::io::Result<()> {
     write_pref(state_dir, VERIFY_FILE, mode.as_str())
 }
 
+/// The kept side panel (`/panel`), when one was picked; the built-in panel is no choice.
+pub fn load_panel(state_dir: &Path) -> Option<String> {
+    read_trimmed(state_dir, PANEL_FILE).filter(|name| crate::app::panel_mod::found::valid_name(name))
+}
+
+/// Keep the side panel for the next session; `None` keeps the built-in one.
+pub fn save_panel(state_dir: &Path, name: Option<&str>) -> std::io::Result<()> {
+    write_pref(state_dir, PANEL_FILE, name.unwrap_or("default"))
+}
+
 /// Everything the last session left, read once at start.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Saved {
@@ -126,6 +137,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_kept_panel_survives_and_the_built_in_one_is_no_choice() {
+        let d = dir("panel");
+        assert_eq!(load_panel(&d), None);
+        save_panel(&d, Some("team")).unwrap();
+        assert_eq!(load_panel(&d).as_deref(), Some("team"));
+        save_panel(&d, None).unwrap();
+        assert_eq!(load_panel(&d), None);
+        std::fs::write(d.join("panel"), "../../etc").unwrap();
+        assert_eq!(load_panel(&d), None, "a name that is not a panel's is no choice");
     }
 
     #[test]

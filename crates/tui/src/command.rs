@@ -59,6 +59,8 @@ pub enum Command {
     SetThinking(bool),
     /// `/thinking` with no argument: show whether it is on.
     ShowThinking,
+    /// `/panel`: list the panels; `/panel <name>` picks one, `/panel default` the built-in.
+    Panel(Option<String>),
     /// `/mode` with no argument: show the mode.
     ShowMode,
     /// `/mode <name>`.
@@ -281,6 +283,11 @@ pub fn parse(line: &str) -> Command {
             (Some("on"), false) => Command::SetThinking(true),
             (Some("off"), false) => Command::SetThinking(false),
             _ => invalid("usage: /thinking on|off"),
+        },
+        "/panel" => match (arg, extra) {
+            (None, _) => Command::Panel(None),
+            (Some(name), false) => Command::Panel(Some(name.to_string())),
+            _ => invalid("usage: /panel [name|default]"),
         },
         "/mode" => match (arg, extra) {
             (None, _) => Command::ShowMode,

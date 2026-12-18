@@ -40,6 +40,7 @@ fn settings_picker(mode: &str, model: &str, routing: bool, orchestrate: bool) ->
         ("Project and connections", "MCP servers", "Manage connections".into(), "/mcp"),
         ("Project and connections", "Skills", "Browse and manage skills".into(), "/skill"),
         ("Display and files", "Thinking", "Show or hide reasoning".into(), "/thinking"),
+        ("Display and files", "Side panel", "Pick the side panel".into(), "/panel"),
         ("Display and files", "Terminal setup", "Configure Shift-Enter".into(), "/terminal-setup"),
         ("Display and files", "Current configuration", "Session values and file paths".into(), "/config"),
         ("Display and files", "Settings files", "File values and profiles".into(), "/settings files"),

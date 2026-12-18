@@ -66,11 +66,13 @@ pub struct Repl {
     /// Each provider's plan window as read before the running turn, so the turn's own share
     /// of it can be told (`+2% of codex 5h`).
     pub plan_before: Vec<(jev_backend::ProviderId, f64)>,
+    /// The side panel picked with `/panel` (kept in the state folder).
+    pub panel: crate::app::panel_mod::PanelPick,
 }
 
 impl Repl {
     pub fn new(engine: Engine, console: Console, home: Option<String>, paging: bool) -> Self {
-        Self { engine, console, home, paging, last_summary: None, log: SessionLog::default(), carry: Vec::new(), state_dir: None, library: Default::default(), plan_before: Vec::new() }
+        Self { engine, console, home, paging, last_summary: None, log: SessionLog::default(), carry: Vec::new(), state_dir: None, library: Default::default(), plan_before: Vec::new(), panel: Default::default() }
     }
 
     /// Keep the mode the person just chose for the next session. Only their choices come
@@ -101,6 +103,7 @@ impl Repl {
 
     /// Keep scratch files (the message `/edit` composes) in the state folder.
     pub fn with_state_dir(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.panel.name = dir.as_deref().and_then(crate::app::preferences::load_panel);
         self.state_dir = dir;
         self
     }

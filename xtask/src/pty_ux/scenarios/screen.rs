@@ -974,7 +974,7 @@ fn a_file_another_conversation_changed_during_the_turn_is_not_listed_shown_or_un
 /// last key has been taken in.
 /// Wait up to `secs` for `needle` in a frame drawn whole (see [`redrawn`]): a row drawn over
 /// an older one in place arrives in pieces, so the bytes printed may never hold it in one go.
-fn on_screen(p: &mut Pty, needle: &str, secs: u64, what: &str) -> R {
+pub(super) fn on_screen(p: &mut Pty, needle: &str, secs: u64, what: &str) -> R {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     loop {
         let fresh = redrawn(p)?;

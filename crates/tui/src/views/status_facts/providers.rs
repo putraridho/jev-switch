@@ -104,7 +104,15 @@ pub fn complete_ctx(engine: &Engine, now_ms: u64) -> CompleteCtx {
         changed_files: engine.last_changes().map(|c| c.files.iter().map(|f| f.path.clone()).collect()).unwrap_or_default(),
         skills: skill_choices(engine.dir()),
         mcp_servers: mcp_server_names(engine),
+        panels: panel_names(),
     }
+}
+
+/// The person's panels, for `/panel` completion.
+fn panel_names() -> Vec<String> {
+    jev_approval::application::extensions::config_dir(|n| std::env::var(n).ok())
+        .map(|config| crate::app::panel_mod::found::find(&config).panels.into_iter().map(|p| p.name).collect())
+        .unwrap_or_default()
 }
 
 /// Every configured MCP server once, for `/mcp login` completion.

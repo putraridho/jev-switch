@@ -424,6 +424,12 @@ pub struct App {
     pub last_turn: Option<crate::render::SummaryFacts>,
     pub last_route: Option<crate::render::RouteFacts>,
     pub context_tokens: Option<u64>,
+    /// The panel picked with `/panel` (from the session), the pick the running panel was
+    /// started for, the running panel, and why the picked one could not start.
+    pub panel_pick: crate::app::panel_mod::PanelPick,
+    pub panel_applied: Option<crate::app::panel_mod::PanelPick>,
+    pub panel_mod: Option<crate::app::panel_mod::PanelMod>,
+    pub panel_missing: Option<String>,
     /// A report or setting sheet open over the full screen; Esc closes it.
     pub sheet: Option<OpenSheet>,
     /// An interactive view a command opened over the full screen, and when it appeared.
@@ -598,6 +604,10 @@ impl App {
             last_turn: None,
             last_route: None,
             context_tokens: None,
+            panel_pick: crate::app::panel_mod::PanelPick::default(),
+            panel_applied: None,
+            panel_mod: None,
+            panel_missing: None,
             sheet: None,
             view: None,
             turn_started_ms: None,
@@ -662,6 +672,7 @@ impl App {
     pub fn needs_ticks(&self) -> bool {
         self.moments.busy()
             || self.working.is_some() || self.notice.is_some() || self.scroll_pending != 0 || self.workers.iter().any(|w| w.running) || self.worker_view.is_some()
+            || self.panel_mod.as_ref().is_some_and(crate::app::panel_mod::PanelMod::waiting)
     }
 
     /// Something moves between frames at `now` (a turn's meter, a notice, an eased scroll, a

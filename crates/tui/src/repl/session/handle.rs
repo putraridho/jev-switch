@@ -58,6 +58,7 @@ impl Repl {
                 self.console.out(&format!("  thinking: {}", on_off(on)));
             }
             Command::ShowThinking => self.show_thinking(),
+            Command::Panel(name) => self.panel(name),
             Command::Trust(cmd) => return self.trust(cmd, io).await,
             Command::SetMode(mode) => {
                 let mode = self.adopt_mode(mode);
