@@ -436,7 +436,8 @@ rule answers it, workers that ran on or finished while you were away, and files 
 both changed (the box's `⚑ N need you` counts the same). Then come THIS TURN (the model, the
 task and how sure the router was, time, tokens, cache, plan use) or, while a planner has
 workers out, TEAM (the planner and each worker with its state and time), PLANS (each provider's
-plan window as a meter) and CONTEXT (how full the window is, with a `/compact` hint from 80%).
+plan window as a meter) and CONTEXT (how full the window is, and as it fills, that jev-code
+compacts it at 90% or before your next message, or, with `JEV_AUTOCOMPACT=off`, `/compact`).
 When rows run short the team gives way first; NEEDS YOU never does. Narrower, it folds into
 one-line strips: the team above the chat, with what needs you on a second row, and the plans
 below it. Meters are dots, filled in ink and empty as `○`: `●●●●●●○○○○` (with colour
