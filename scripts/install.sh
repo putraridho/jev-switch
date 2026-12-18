@@ -34,7 +34,7 @@ if [ "$mode" = uninstall ]; then
   rm -rf -- "$mods/jev-orchestrate" || status=1
   echo "uninstalled kael, jev-code, jev-ask, jev-delegate-mcp, jev-chat, jev-gateway and jev-claude from $dest"
   echo "removed the jev-orchestrate mod from $mods"
-  echo "kept your settings, API key, sessions and audit log (~/.jev-router.env and ~/.local/state/jev-router)"
+  echo "kept your settings, API key, sessions and audit log (~/.kael.env and ~/.local/state/jev-router)"
   exit "$status"
 fi
 # The `local` profile is release with incremental builds: a reinstall after a small change
@@ -65,4 +65,4 @@ case ":$PATH:" in
   *":$dest:"*) ;;
   *) echo "note: $dest is not on your PATH; add it to run jev-code from anywhere" ;;
 esac
-echo "next: cp .jev-router.env.example ~/.jev-router.env && chmod 600 ~/.jev-router.env, optionally add JEV_API_KEY, then run: jev-code doctor"
+echo "next: cp .jev-router.env.example ~/.kael.env && chmod 600 ~/.kael.env, optionally add JEV_API_KEY, then run: jev-code doctor"

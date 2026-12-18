@@ -4,7 +4,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
-- **Kael, the new name, works alongside jev.** `scripts/install.sh` also installs `kael`, a link to `jev-code` that `/update` keeps current and `/uninstall` removes. Every `JEV_` setting also answers to its `KAEL_` name (`KAEL_THEME`, `KAEL_PERMISSION_MODE`, …), in the environment or in the key file, and the Kael name wins when both are set; `KAEL_ENV` is the new name for `JEV_ROUTER_ENV`. The key file is `~/.kael.env` when that file exists, else `~/.jev-router.env` as before. `JEV_API_KEY` keeps its name, since it is TypeSafe's Jev key. Nothing you set today stops working.
+- **Kael, the new name, works alongside jev.** `scripts/install.sh` also installs `kael`, a link to `jev-code` that `/update` keeps current and `/uninstall` removes. Every `JEV_` setting also answers to its `KAEL_` name (`KAEL_THEME`, `KAEL_PERMISSION_MODE`, …), in the environment or in the key file, and the Kael name wins when both are set; `KAEL_ENV` is the new name for `JEV_ROUTER_ENV`. The key file is now `~/.kael.env`: on Linux and macOS, the first start moves `~/.jev-router.env` there and leaves a link at the old name, so older versions and scripts still find your keys. On Windows the old file is still read where it is. `JEV_API_KEY` keeps its name, since it is TypeSafe's Jev key. Nothing you set today stops working.
 
 ## 1.58.1
 
