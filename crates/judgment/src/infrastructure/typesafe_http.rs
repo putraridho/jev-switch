@@ -20,14 +20,14 @@ const TYPESAFE_URL: &str = "https://api.typesafe.ai/v1/systemone";
 
 /// The Jev model asked for when `JEV_MODEL` is not set: a pinned version, as TypeSafe advises
 /// for production, so routing does not shift when TypeSafe moves its `jev-latest` alias.
-/// It is the model `jev-latest` served when this was written (2026-12-18), so routing is
-/// unchanged. The routing thresholds were tuned on it; `jev-1.16.0` (long-term support
-/// through at least 2028-12-16) can answer with different probabilities, so it is opt-in
-/// until the thresholds are checked on it with `tune`.
-pub const DEFAULT_MODEL: &str = "jev-1.14.0";
+/// Jev 1.16 is TypeSafe's long-term-support model (supported through at least 2028-12-16).
+/// The routing thresholds were tuned on 1.14; on the 30 `tune` cases (2026-12-18), 1.16 sent
+/// every case to the same model as 1.14, with its scores varying by up to about 0.07 between
+/// runs. `JEV_MODEL=jev-1.14.0` goes back to 1.14.
+pub const DEFAULT_MODEL: &str = "jev-1.16.0";
 
 /// The Jev model to ask for: `JEV_MODEL` (environment or env file) when it is set, such as
-/// `jev-1.16.0` or `jev-latest`; otherwise [`DEFAULT_MODEL`].
+/// `jev-1.14.0` or `jev-latest`; otherwise [`DEFAULT_MODEL`].
 pub fn model(setting: Option<&str>) -> String {
     setting.map(str::trim).filter(|m| !m.is_empty()).unwrap_or(DEFAULT_MODEL).to_string()
 }
@@ -168,7 +168,7 @@ mod tests {
     fn the_model_is_pinned_unless_jev_model_names_another() {
         assert_eq!(model(None), DEFAULT_MODEL);
         assert_eq!(model(Some(" ")), DEFAULT_MODEL);
-        assert_eq!(model(Some(" jev-1.16.0 ")), "jev-1.16.0");
+        assert_eq!(model(Some(" jev-1.14.0 ")), "jev-1.14.0");
         assert_eq!(model(Some("jev-latest")), "jev-latest");
         assert_eq!(TypeSafe::with_url("k", "http://x").model_name(), DEFAULT_MODEL);
     }

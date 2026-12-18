@@ -267,7 +267,7 @@ never shown as an answer. Security work never goes to DeepSeek or Grok.
 
 ENVIRONMENT (each may also be a KEY=VALUE line in ~/.jev-router.env):
   TYPESAFE_API_KEY | JEV_API_KEY   the Jev key (optional: without one, local rules route)
-  JEV_MODEL                  the Jev model to ask (default jev-1.14.0; jev-1.16.0 is the LTS model)
+  JEV_MODEL                  the Jev model to ask (default jev-1.16.0, the LTS model; jev-1.14.0 before)
   JEV_TYPESAFE_URL           a different Jev endpoint (US-only, proxy, test server)
   JEV_ORCHESTRATE            on|off at start when nothing was set with /orchestrate; default on
   JEV_VERIFY                 off|auto|<command>: check a turn that changed files (auto = the project's cheap check); default auto

@@ -764,9 +764,9 @@ the background (no tokens, updater off, at most every five minutes); `JEV_GEMINI
 that.
 `JEV_TYPESAFE_URL` points the Jev client at a proxy or a test server, or at TypeSafe's US-only
 endpoint (`https://api.us.typesafe.ai/v1/systemone`, billed at 1.1x). `JEV_MODEL` picks the Jev
-model: the default is `jev-1.14.0`, pinned so routing does not change when TypeSafe moves its
-`jev-latest` alias; `jev-1.16.0` is TypeSafe's long-term-support model, and since its probabilities
-can differ from 1.14's, check the routing thresholds on it with `cargo run --bin tune` first.
+model: the default is `jev-1.16.0`, TypeSafe's long-term-support model, pinned so routing does not
+change when TypeSafe moves its `jev-latest` alias. The routing thresholds were tuned on
+`jev-1.14.0`; on the `tune` cases 1.16 routes the same, and `JEV_MODEL=jev-1.14.0` goes back to it.
 `jev-code doctor` names the model it asked. `jev-code --help` lists them.
 
 #### Providers
