@@ -45,7 +45,7 @@ pub enum Event {
     PostTool,
     TurnStart,
     TurnEnd,
-    /// Something new waits on the person on the full screen: an approval, a question or a
+    /// Something new waits on the person in a session: an approval, a question or a
     /// form for the planner, or a worker's question. `tool` is the tool it is about, if any.
     NeedsYou,
 }

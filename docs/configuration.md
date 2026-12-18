@@ -68,7 +68,7 @@ own command.
 | `JEV_VERIFY_REUSE` | `off` | Experimental: reuses a check reported by the model. Tool results are not correlated with calls, so concurrent or background tools can cause an incorrect pass. |
 | `JEV_DIGEST` | `on` | Keeps long outputs whole: a long `!command` output is saved to `<project>/.jev/outputs/`, and a shortened catch-up for another provider writes the missed turns to `<project>/.jev/handoff/`; the message names the file and carries a digest. `off` keeps only what fits. |
 | `JEV_AUTOCOMPACT` | `90` | Compacts before a message when reported context occupancy reaches this percent. `50` to `99`, or `off`. Unknown occupancy never triggers auto-compaction. |
-| `JEV_BELL` | `on` | Rings the terminal bell after turns taking at least 15 seconds, and on the full screen when something new waits on you (an approval, a question, a worker's question) after 15 seconds without a key. `off` disables it. |
+| `JEV_BELL` | `on` | Rings the terminal bell after turns taking at least 15 seconds, and in a session when something new waits on you (an approval, a question, a worker's question) after 15 seconds without a key. `off` disables it. |
 | `CODE_IDLE_TIMEOUT_SECS` | `900` | Stops a turn when the tool prints nothing for this long. |
 
 ## Routing trial
