@@ -70,11 +70,12 @@ without being routed, at most `JEV_GATEWAY_MAX_INFLIGHT` (32) requests run at on
 non-loopback `JEV_GATEWAY_ADDR` is refused unless `JEV_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `jev-delegate-mcp` is installed, `jev-claude` also attaches it to Claude
-Code as the MCP server `jev` (`mcp__jev__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
+Code as the MCP server `jev` (`mcp__jev__list_models`, `delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
 hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity,
 Grok and DeepSeek); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `jev-code`
-(see "Orchestration across providers"; Jev picks the worker, the tool has no model parameter).
+(see "Orchestration across providers"; Jev picks the worker unless Claude asks for a provider or
+model from `list_models`). [The delegate server](delegate-server.md) lists every tool and input.
 Claude Code asks before each use like any MCP tool. The server's config is written to
 `<state dir>/mcp-delegate-claude-<folder hash>.json` (0600) at each start. `JEV_DELEGATE=off`
 starts `jev-claude` without it.
