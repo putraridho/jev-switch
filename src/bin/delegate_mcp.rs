@@ -2,8 +2,8 @@
 //! `delegate`, `wait`, `show_diff`, `merge`, `discard` and `undo` tools. A planner CLI (Claude
 //! Code, Codex) starts it as a stdio child: newline-delimited JSON-RPC 2.0, one message per line.
 //!
-//! Jev picks the worker model unless the planner passes `provider`, `model` or `effort` to
-//! `delegate`; the worker rules hold either way (see
+//! Jev picks every worker's provider and model, whichever planner calls it: `delegate`
+//! refuses `provider` and `model`, and takes only an optional `effort` (see
 //! `jev_router::orchestration::application::delegator::Delegator`). docs/delegate-server.md
 //! is the reference.
 //!
