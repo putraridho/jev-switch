@@ -87,13 +87,23 @@ fn bash(command: &str) -> PermissionRequest {
 }
 
 fn approver(pilot: &Arc<FakePilot>, answers: &Answers) -> PilotedApprover {
-    PilotedApprover { rules: Arc::new(jev_backend::NoApprover), pilot: pilot.clone(), records: None, id: "w1-1".into(), answers: answers.clone(), asked: AtomicU64::new(0) }
+    PilotedApprover { rules: Arc::new(jev_backend::NoApprover), pilot: pilot.clone(), records: None, id: "w1-1".into(), answers: answers.clone(), asked: AtomicU64::new(0), grace: Duration::from_secs(30) }
+}
+
+/// Waits until the pilot holds `n` questions; the newest.
+async fn asked(pilot: &FakePilot, n: usize) -> PilotQuestion {
+    loop {
+        if let Some(q) = pilot.asked.lock().unwrap().get(n - 1) {
+            return q.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 #[tokio::test]
 async fn a_refused_call_goes_to_the_person_watching_and_their_answer_stands() {
     let pilot = Arc::new(FakePilot::default());
-    let answers: Answers = Arc::default();
+    let answers = Answers::default();
     let a = approver(&pilot, &answers);
     assert!(matches!(a.decide(&bash("rm -rf target")).await, Decision::Deny { .. }), "nobody watching: the rule answers");
     assert!(pilot.asked.lock().unwrap().is_empty());
@@ -107,7 +117,7 @@ async fn a_refused_call_goes_to_the_person_watching_and_their_answer_stands() {
         }
         let q = pilot.asked.lock().unwrap()[0].clone();
         assert_eq!((q.number, q.tool.as_str(), q.detail.as_str()), (1, "Bash", "rm -rf target"));
-        answers.lock().unwrap().insert(q.number, true);
+        assert!(answers.give(q.number, true));
     };
     let (decision, ()) = tokio::join!(decided, answer);
     assert_eq!(decision, Decision::Allow);
@@ -118,8 +128,239 @@ async fn a_refused_call_goes_to_the_person_watching_and_their_answer_stands() {
         while pilot.asked.lock().unwrap().len() < 2 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        answers.lock().unwrap().insert(2, false);
+        assert!(answers.give(2, false));
     };
     let (decision, ()) = tokio::join!(decided, answer);
     assert!(matches!(decision, Decision::Deny { reason } if reason.contains("said no")));
+}
+
+#[tokio::test]
+async fn an_answer_wakes_the_waiting_call_at_once() {
+    let pilot = Arc::new(FakePilot::default());
+    pilot.watched.store(true, Ordering::SeqCst);
+    let answers = Answers::default();
+    let a = approver(&pilot, &answers);
+    let req = bash("rm -rf target");
+    let mut took = Vec::new();
+    for n in 1..=20 {
+        let decided = a.decide(&req);
+        let answer = async {
+            let q = asked(&pilot, n).await;
+            let at = Instant::now();
+            assert!(answers.give(q.number, true));
+            at
+        };
+        let (decision, at) = tokio::join!(decided, answer);
+        took.push(at.elapsed());
+        assert_eq!(decision, Decision::Allow);
+    }
+    took.sort();
+    let median = took[took.len() / 2];
+    eprintln!("answer to decision: median {median:?}, slowest {:?}", took[took.len() - 1]);
+    assert!(median < Duration::from_millis(50), "an answer should not wait for the next look ({median:?})");
+}
+
+#[tokio::test]
+async fn a_question_nobody_watches_any_more_gets_the_rules_answer_after_the_grace() {
+    let pilot = Arc::new(FakePilot::default());
+    pilot.watched.store(true, Ordering::SeqCst);
+    let answers = Answers::default();
+    let a = PilotedApprover { grace: Duration::from_millis(300), ..approver(&pilot, &answers) };
+    let req = bash("rm -rf target");
+    let started = Instant::now();
+    let decided = a.decide(&req);
+    let leave = async {
+        asked(&pilot, 1).await;
+        pilot.watched.store(false, Ordering::SeqCst);
+    };
+    let (decision, ()) = tokio::join!(decided, leave);
+    let took = started.elapsed();
+    assert!(matches!(decision, Decision::Deny { ref reason } if !reason.contains("said no")), "the rule's own refusal: {decision:?}");
+    assert!(took >= Duration::from_millis(300) && took < Duration::from_secs(2), "{took:?}");
+    assert!(answers.awaited().is_empty(), "nothing waits once the rule answered");
+    assert!(pilot.cleared.load(Ordering::SeqCst) >= 1, "the card came down");
+}
+
+#[tokio::test]
+async fn a_question_a_brief_look_away_does_not_drop() {
+    let pilot = Arc::new(FakePilot::default());
+    pilot.watched.store(true, Ordering::SeqCst);
+    let answers = Answers::default();
+    let a = PilotedApprover { grace: Duration::from_millis(600), ..approver(&pilot, &answers) };
+    let req = bash("rm -rf target");
+    let decided = a.decide(&req);
+    let blink = async {
+        let q = asked(&pilot, 1).await;
+        pilot.watched.store(false, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        pilot.watched.store(true, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert!(answers.give(q.number, true), "still waiting after the person came back");
+    };
+    let (decision, ()) = tokio::join!(decided, blink);
+    assert_eq!(decision, Decision::Allow);
+}
+
+#[tokio::test]
+async fn a_late_or_repeated_answer_is_dropped_and_a_dropped_call_waits_no_more() {
+    let pilot = Arc::new(FakePilot::default());
+    pilot.watched.store(true, Ordering::SeqCst);
+    let answers = Answers::default();
+    let a = approver(&pilot, &answers);
+    let req = bash("rm -rf target");
+    assert!(!answers.give(7, true), "no question 7");
+    let decided = a.decide(&req);
+    let answer = async {
+        let q = asked(&pilot, 1).await;
+        assert!(answers.give(q.number, false));
+        assert!(!answers.give(q.number, true), "the second answer to the same question is dropped");
+    };
+    let (decision, ()) = tokio::join!(decided, answer);
+    assert!(matches!(decision, Decision::Deny { .. }));
+
+    // The CLI gives up on the call (the turn ended): its question stops waiting.
+    {
+        let decided = a.decide(&req);
+        tokio::pin!(decided);
+        tokio::select! {
+            _ = &mut decided => panic!("nobody answered"),
+            _ = asked(&pilot, 2) => {}
+        }
+        assert_eq!(answers.awaited(), vec![2]);
+    }
+    assert!(answers.awaited().is_empty(), "a dropped call leaves nothing waiting");
+    assert!(!answers.give(2, true));
+}
+
+/// A script for a CLI that cannot take a message mid-turn: the first run hangs (until it is
+/// cut), every later run finishes at once. `marker` tells the runs apart.
+fn hangs_once(name: &str) -> (&'static str, PathBuf) {
+    let marker = std::env::temp_dir().join(format!("jev-pilot-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let script = format!("if [ -e '{m}' ]; then printf 'TOOL:Edit a.rs\\nFIN:redone\\n'; else touch '{m}'; sleep 5; fi", m = marker.display());
+    (Box::leak(script.into_boxed_str()), marker)
+}
+
+#[tokio::test]
+async fn a_steerable_worker_takes_the_message_in_its_running_turn() {
+    let pilot = Arc::new(FakePilot::default());
+    pilot.queued.lock().unwrap().push_back(PilotMessage::Say("also run clippy".into()));
+    let r = piloted(rig(&[Claude], TaskType::Feature), &pilot);
+    let script: &'static str = Box::leak(format!("{STEERS}while read -r l; do case \"$l\" in MSG:*) echo \"ECHO:${{l#MSG:}}\"; printf 'TOOL:Edit a.rs\\nFIN:took it\\n'; exit 0;; esac; done").into_boxed_str());
+    r.scripts.lock().unwrap().insert(Claude, script);
+    let started = Instant::now();
+    let out = r.d.delegate(brief("fix the importer")).await;
+    assert!(out.ok, "{:?}", out.error);
+    assert_eq!(r.started.lock().unwrap().len(), 1, "no restart: the message went into the turn");
+    assert!(started.elapsed() < Duration::from_secs(4));
+}
+
+#[tokio::test]
+async fn messages_sent_together_restart_a_worker_once_with_all_of_them() {
+    let (script, marker) = hangs_once("together");
+    let pilot = Arc::new(FakePilot::default());
+    pilot.queued.lock().unwrap().extend([PilotMessage::Say("use the old parser".into()), PilotMessage::Say("and keep the tests".into())]);
+    let r = piloted(rig(&[Grok], TaskType::Feature), &pilot);
+    r.scripts.lock().unwrap().insert(Grok, script);
+    let out = r.d.delegate(brief("fix the importer")).await;
+    let _ = std::fs::remove_file(&marker);
+    assert!(out.ok, "{:?}", out.error);
+    let started = r.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 2, "one restart for both");
+    assert!(started[1].3.ends_with("use the old parser\n\nand keep the tests"), "{}", started[1].3);
+}
+
+#[tokio::test]
+async fn a_stop_sent_with_a_message_stops_and_does_not_restart() {
+    let (script, marker) = hangs_once("stop-wins");
+    let pilot = Arc::new(FakePilot::default());
+    pilot.queued.lock().unwrap().extend([PilotMessage::Say("use the old parser".into()), PilotMessage::Restart, PilotMessage::Stop]);
+    let r = piloted(rig(&[Grok], TaskType::Feature), &pilot);
+    r.scripts.lock().unwrap().insert(Grok, script);
+    let out = r.d.delegate(brief("fix the importer")).await;
+    let _ = std::fs::remove_file(&marker);
+    assert!(!out.ok);
+    assert!(out.error.as_deref().is_some_and(|e| e.contains("stopped")), "{:?}", out.error);
+    assert_eq!(r.started.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_restart_with_no_message_starts_over_from_the_brief_even_on_a_steerable_cli() {
+    let (script, marker) = hangs_once("fresh");
+    let script: &'static str = Box::leak(format!("{STEERS}{script}").into_boxed_str());
+    let pilot = Arc::new(FakePilot::default());
+    pilot.queued.lock().unwrap().push_back(PilotMessage::Restart);
+    let r = piloted(rig(&[Codex], TaskType::Feature), &pilot);
+    r.scripts.lock().unwrap().insert(Codex, script);
+    let out = r.d.delegate(brief("fix the importer")).await;
+    let _ = std::fs::remove_file(&marker);
+    assert!(out.ok, "{:?}", out.error);
+    let started = r.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 2);
+    assert!(started[1].3.starts_with(&started[0].3) && started[1].3.contains("fresh start"), "{}", started[1].3);
+}
+
+/// Lets every brief through, and keeps any message that mentions a secret from every provider.
+struct NoSecrets;
+
+impl WorkerPolicy for NoSecrets {
+    fn screen(&self, repo: &Path, outgoing: &str, brief: &str) -> Screen {
+        if outgoing.contains("secret") {
+            return Screen { permitted: Vec::new(), refusal: "it names a secret".into(), judge_prompt: None };
+        }
+        OpenPolicy.screen(repo, outgoing, brief)
+    }
+    fn outgoing(&self, prompt: &str, provider: ProviderId, model: &str, now_ms: u64) -> String {
+        OpenPolicy.outgoing(prompt, provider, model, now_ms)
+    }
+    fn request(&self, dir: &Path, model: &str, prompt: String, read_only: bool) -> jev_backend::TurnRequest {
+        OpenPolicy.request(dir, model, prompt, read_only)
+    }
+    fn approver(&self, dir: &Path, read_only: bool) -> Arc<dyn jev_backend::Approver> {
+        OpenPolicy.approver(dir, read_only)
+    }
+}
+
+#[tokio::test]
+async fn a_message_the_privacy_screen_refuses_never_reaches_the_worker() {
+    let pilot = Arc::new(FakePilot::default());
+    pilot.queued.lock().unwrap().push_back(PilotMessage::Say("paste the secret token in".into()));
+    let mut r = piloted(rig(&[Grok], TaskType::Feature), &pilot);
+    r.d.policy = Arc::new(NoSecrets);
+    r.scripts.lock().unwrap().insert(Grok, "sleep 0.8; printf 'TOOL:Edit a.rs\\nFIN:did the piece\\n'");
+    let out = r.d.delegate(brief("fix the importer")).await;
+    assert!(out.ok, "{:?}", out.error);
+    let started = r.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 1, "no restart carrying it");
+    assert!(!started[0].3.contains("secret"));
+}
+
+#[tokio::test]
+async fn a_worker_steered_through_the_real_files_takes_the_message_and_leaves_no_files() {
+    use crate::infrastructure::worker_pilot_file::{pilot_dir, send, FilePilot};
+    let state = std::env::temp_dir().join(format!("jev-pilot-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&state);
+    let r = rig(&[Claude], TaskType::Feature);
+    let r = Rig { d: r.d.with_pilot(Arc::new(FilePilot::new(&state))).with_idle_timeout(Duration::from_secs(30)), ..r };
+    let script: &'static str = Box::leak(format!("{STEERS}while read -r l; do case \"$l\" in MSG:*) echo \"ECHO:${{l#MSG:}}\"; printf 'TOOL:Edit a.rs\\nFIN:took it\\n'; exit 0;; esac; done").into_boxed_str());
+    r.scripts.lock().unwrap().insert(Claude, script);
+    let run = r.d.delegate(brief("fix the importer"));
+    let person = async {
+        // The worker's id is in its worktree's name; send once it has started.
+        let dir = loop {
+            if let Some(s) = r.started.lock().unwrap().first() {
+                break s.2.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        let id = dir.file_name().unwrap().to_string_lossy().into_owned();
+        send(&state, &id, &PilotMessage::Say("also run clippy".into())).unwrap();
+        id
+    };
+    let (out, id) = tokio::join!(run, person);
+    assert!(out.ok, "{:?}", out.error);
+    assert_eq!(r.started.lock().unwrap().len(), 1);
+    let left: Vec<_> = std::fs::read_dir(pilot_dir(&state)).map(|d| d.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+    assert!(left.is_empty(), "{id}'s files should go with it: {left:?}");
+    let _ = std::fs::remove_dir_all(&state);
 }

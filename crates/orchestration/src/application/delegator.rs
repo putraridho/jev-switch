@@ -111,6 +111,8 @@ pub struct Delegator {
     records: Option<Arc<dyn Records>>,
     /// The person's line to each running worker from jev-code; `None` runs workers alone.
     pilot: Option<Arc<dyn Pilot>>,
+    /// How long a worker's question to the person stands once nobody watches it.
+    pilot_grace: Duration,
     /// One record write at a time. Each takes a fresh snapshot of the registry when its turn
     /// comes, so the file always ends up as the registry is, whatever the order of writers.
     gate: Arc<tokio::sync::Mutex<()>>,
@@ -169,6 +171,7 @@ impl Delegator {
             live: Mutex::new(HashMap::new()),
             records: None,
             pilot: None,
+            pilot_grace: piloted::UNWATCHED_GRACE,
             gate: Arc::new(tokio::sync::Mutex::new(())),
             owner: liveness.me(),
             conversation: None,
@@ -258,7 +261,6 @@ impl Delegator {
         self.pilot = Some(pilot);
         self
     }
-
     /// Who is running, for stamping records and for telling live servers from dead ones.
     #[cfg(test)]
     fn with_liveness(mut self, liveness: Arc<dyn Liveness>) -> Self {

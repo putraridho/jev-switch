@@ -21,8 +21,9 @@ use crate::infrastructure::worker_file::plain_id;
 
 /// A worker counts as watched while jev-code touched its watch file this recently.
 pub const WATCH_FRESH: Duration = Duration::from_secs(5);
-/// An inbox stops being read past this size (nothing a person types comes near it).
-const INBOX_MAX_BYTES: u64 = 1024 * 1024;
+/// The most of an inbox read at one look. A line longer than this (nothing a person types
+/// comes near it) is skipped, so what was sent after it still arrives.
+const READ_AT_MOST: u64 = 256 * 1024;
 
 /// Where the pilot files of the workers under `state_dir` live.
 #[must_use]
@@ -97,16 +98,23 @@ impl Pilot for FilePilot {
         let Some(path) = file(&self.dir, id, "in") else { return Vec::new() };
         let Ok(mut f) = fs::File::open(&path) else { return Vec::new() };
         let mut read = self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let from = read.get(id).copied().unwrap_or(0);
-        if f.metadata().map_or(0, |m| m.len()) > INBOX_MAX_BYTES || f.seek(SeekFrom::Start(from)).is_err() {
+        let len = f.metadata().map_or(0, |m| m.len());
+        // A shorter inbox than what was read is a new one (removed and written again).
+        let from = read.get(id).copied().filter(|&at| at <= len).unwrap_or(0);
+        if from == len || f.seek(SeekFrom::Start(from)).is_err() {
             return Vec::new();
         }
         let mut bytes = Vec::new();
-        if f.read_to_end(&mut bytes).is_err() {
+        if (&mut f).take(READ_AT_MOST).read_to_end(&mut bytes).is_err() {
             return Vec::new();
         }
         // Only whole lines: one jev-code is still writing waits for the next look.
-        let Some(end) = bytes.iter().rposition(|&b| b == b'\n') else { return Vec::new() };
+        let Some(end) = bytes.iter().rposition(|&b| b == b'\n') else {
+            if bytes.len() as u64 >= READ_AT_MOST {
+                read.insert(id.to_string(), from + bytes.len() as u64);
+            }
+            return Vec::new();
+        };
         read.insert(id.to_string(), from + end as u64 + 1);
         String::from_utf8_lossy(&bytes[..end]).lines().filter_map(decode_message).collect()
     }
@@ -167,10 +175,10 @@ pub fn question(state_dir: &Path, id: &str) -> Option<PilotQuestion> {
 /// jev-code's side: the person has worker `id` open (call about every second).
 pub fn watching(state_dir: &Path, id: &str) {
     let dir = pilot_dir(state_dir);
-    if let Some(path) = file(&dir, id, "watch") {
-        if fs::write(&path, b"").is_err() && fs::create_dir_all(&dir).is_ok() {
-            let _ = fs::write(&path, b"");
-        }
+    let Some(path) = file(&dir, id, "watch") else { return };
+    let touch = || fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).and_then(|f| f.set_modified(SystemTime::now()));
+    if touch().is_err() && fs::create_dir_all(&dir).is_ok() {
+        let _ = touch();
     }
 }
 
@@ -228,6 +236,70 @@ mod tests {
         assert_eq!(question(&st, "w1-2"), Some(q));
         pilot.clear_question("w1-2");
         assert_eq!(question(&st, "w1-2"), None);
+        let _ = fs::remove_dir_all(&st);
+    }
+
+    #[test]
+    fn an_overlong_line_is_skipped_and_what_follows_still_arrives() {
+        let st = state("long");
+        let pilot = FilePilot::new(&st);
+        send(&st, "w1-3", &PilotMessage::Say("first".into())).unwrap();
+        assert_eq!(pilot.take("w1-3").len(), 1);
+        let path = pilot_dir(&st).join("w1-3.in");
+        let mut f = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        f.write_all(&vec![b'x'; READ_AT_MOST as usize + 10]).unwrap();
+        f.write_all(b"\n").unwrap();
+        drop(f);
+        send(&st, "w1-3", &PilotMessage::Stop).unwrap();
+        let mut got = Vec::new();
+        for _ in 0..4 {
+            got.extend(pilot.take("w1-3"));
+        }
+        assert_eq!(got, vec![PilotMessage::Stop], "the junk line is dropped, the stop is not");
+        let _ = fs::remove_dir_all(&st);
+    }
+
+    #[test]
+    fn a_big_inbox_is_read_a_piece_at_a_time_and_nothing_is_lost() {
+        let st = state("big");
+        let pilot = FilePilot::new(&st);
+        let say = "a".repeat(1000);
+        for _ in 0..600 {
+            send(&st, "w1-4", &PilotMessage::Say(say.clone())).unwrap();
+        }
+        let mut got = 0;
+        let mut looks = 0;
+        while got < 600 && looks < 10 {
+            got += pilot.take("w1-4").len();
+            looks += 1;
+        }
+        assert_eq!(got, 600, "past the old 1 MB stop, every message arrives");
+        assert!(looks > 1, "more than one look for ~600 KB");
+        let _ = fs::remove_dir_all(&st);
+    }
+
+    #[test]
+    fn an_inbox_written_again_from_empty_is_read_from_its_start() {
+        let st = state("again");
+        let pilot = FilePilot::new(&st);
+        send(&st, "w1-5", &PilotMessage::Say("a long first message, read".into())).unwrap();
+        assert_eq!(pilot.take("w1-5").len(), 1);
+        fs::remove_file(pilot_dir(&st).join("w1-5.in")).unwrap();
+        send(&st, "w1-5", &PilotMessage::Stop).unwrap();
+        assert_eq!(pilot.take("w1-5"), vec![PilotMessage::Stop]);
+        let _ = fs::remove_dir_all(&st);
+    }
+
+    #[test]
+    fn watching_moves_the_watch_files_time_each_call() {
+        let st = state("touch");
+        watching(&st, "w1-6");
+        let path = pilot_dir(&st).join("w1-6.watch");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
+        assert!(!FilePilot::new(&st).watched("w1-6"), "a minute old is stale");
+        watching(&st, "w1-6");
+        assert!(FilePilot::new(&st).watched("w1-6"));
         let _ = fs::remove_dir_all(&st);
     }
 }

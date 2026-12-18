@@ -58,12 +58,22 @@ const NOW: u64 = 1_760_000_000_000;
 /// `started` gets (provider, model, dir, prompt) and `modes` the permission mode of every
 /// turn started, in order.
 fn fake_cli(provider: ProviderId, script: &'static str, started: &Started, modes: &Modes) -> ScriptedCli {
+    let steers = script.starts_with(STEERS);
     let (started, modes) = (started.clone(), modes.clone());
-    ScriptedCli::new(provider, script).session_id(SessionId::Absent).on_start(move |req| {
+    let cli = ScriptedCli::new(provider, script).session_id(SessionId::Absent).on_start(move |req| {
         started.lock().unwrap().push((provider, req.model.clone(), req.dir.clone(), req.prompt.clone()));
         modes.lock().unwrap().push(req.mode);
-    })
+    });
+    if steers {
+        cli.steering()
+    } else {
+        cli
+    }
 }
+
+/// A script that starts with this line is a CLI that takes messages mid-turn (`MSG:` lines
+/// on stdin; it prints `ECHO:` for one it took), as Claude Code and Codex are.
+const STEERS: &str = "# steers\n";
 
 type Modes = Arc<Mutex<Vec<Mode>>>;
 

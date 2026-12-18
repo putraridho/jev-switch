@@ -35,7 +35,7 @@ pub(super) fn worker_rows(app: &App, view: &WorkerView, width: usize, height: us
     let mut out = vec![title_row(&format!("{short}{who}"), &neighbours(app, at), width, &lk), spread(&status, &back, width), String::new()];
 
     let body = step_lines(&view.id, &view.steps, width, &lk);
-    let card = view.question.as_ref().map(|q| question_rows(&short, q, width, &lk)).unwrap_or_default();
+    let card = view.question.as_ref().map(|q| question_rows(&short, q, !app.editor.is_empty(), width, &lk)).unwrap_or_default();
     let room = height.saturating_sub(out.len() + card.len());
     let scrolled = view.scroll.min(body.len().saturating_sub(room));
     let end = body.len() - scrolled;
@@ -110,13 +110,18 @@ fn worker_keys(app: &App, at: Option<usize>) -> Vec<(&'static str, &'static str)
 }
 
 /// The tool call a running worker asks the person about, above the input box: what it wants
-/// to run and the two answers.
-fn question_rows(short: &str, q: &jev_orchestration::domain::worker_pilot::PilotQuestion, width: usize, lk: &Look) -> Vec<String> {
+/// to run and the two answers. While something is typed in the box, y and n type, so the card
+/// says to empty it first.
+fn question_rows(short: &str, q: &jev_orchestration::domain::worker_pilot::PilotQuestion, typing: bool, width: usize, lk: &Look) -> Vec<String> {
     let mut out = vec![titled(&lk.decide(&format!("{short} asks to run")), "", Line::SECTION, width, lk)];
     for l in wrap_to_width(&clean(&q.summary()), width.saturating_sub(2).max(10)).into_iter().take(4) {
         out.push(format!("  {}", lk.ink(&l)));
     }
-    out.push(format!("  {} allow   {} refuse   {}", lk.keycap("y"), lk.keycap("n"), lk.faint("its rules would refuse it")));
+    if typing {
+        out.push(format!("  {}", lk.faint("empty the box to answer with y or n; its rules would refuse it")));
+    } else {
+        out.push(format!("  {} allow   {} refuse   {}", lk.keycap("y"), lk.keycap("n"), lk.faint("its rules would refuse it")));
+    }
     out
 }
 
@@ -208,13 +213,17 @@ mod tests {
         app.workers = vec![chip("w1")];
         let steps = vec![WorkerStep::You("use the old parser".into()), WorkerStep::Note("it has your message".into())];
         let question = Some(jev_orchestration::domain::worker_pilot::PilotQuestion { number: 1, tool: "Bash".into(), detail: "rm -rf target".into() });
-        let view = WorkerView { id: "w1".into(), steps, scroll: 0, question };
+        let view = WorkerView { id: "w1".into(), steps, scroll: 0, question, answered: None };
         let rows = worker_rows(&app, &view, 70, 14, Style::off());
         assert_eq!(rows.len(), 14);
         assert!(rows.iter().any(|r| r.starts_with("you") && r.contains("use the old parser")), "{rows:#?}");
         assert!(rows.iter().any(|r| r == "  · it has your message"), "{rows:#?}");
         assert!(rows[11].starts_with("w1 asks to run") && rows[12] == "  Bash rm -rf target" && rows[13].contains("allow") && rows[13].contains("refuse"), "{rows:#?}");
         assert!(rows[1].ends_with("[enter] message it"), "{}", rows[1]);
+
+        app.editor.set("y");
+        let rows = worker_rows(&app, &view, 70, 14, Style::off());
+        assert!(rows[13].contains("empty the box to answer"), "y and n type while the box has text: {rows:#?}");
     }
 
     #[test]
@@ -229,14 +238,14 @@ mod tests {
             WorkerStep::Result { ok: true, text: "14 passed".into() },
             WorkerStep::Said("Tests pass.".into()),
         ];
-        let view = WorkerView { id: "w1".into(), steps, scroll: 0, question: None };
+        let view = WorkerView { id: "w1".into(), steps, scroll: 0, question: None, answered: None };
         let rows = worker_rows(&app, &view, 60, 14, Style::off());
         assert!(rows[0].starts_with("w1 · codex gpt-6.1-terra ─") && rows[0].ends_with("─ ‹ chat   w2 ›"), "{}", rows[0]);
         assert_eq!(crate::render::display_width(&rows[0]), 60);
         assert!(rows[1].starts_with("running 0:44 · 2 calls") && rows[1].ends_with("[←→] other worker   [esc] back"), "{}", rows[1]);
         assert_eq!(&rows[3..9], ["→ read   src/importer.rs", "  empty input should return Ok", "→ bash   cargo test importer", "         importer::empty FAILED", "         14 passed", ""]);
         assert_eq!(rows[9], "w1     Tests pass.");
-        let last = WorkerView { id: "w2".into(), steps: vec![], scroll: 0, question: None };
+        let last = WorkerView { id: "w2".into(), steps: vec![], scroll: 0, question: None, answered: None };
         assert!(worker_rows(&app, &last, 60, 5, Style::off())[0].ends_with("─ ‹ w1"));
     }
 
@@ -264,7 +273,7 @@ mod tests {
         let mut steps = vec![WorkerStep::Tool("Read src/lib.rs".into()), WorkerStep::Result { ok: false, text: "error: nope".into() }];
         steps.extend((0..30).map(|i| WorkerStep::Tool(format!("Bash step {i}"))));
         steps.push(WorkerStep::Said("All done.".into()));
-        let mut view = WorkerView { id: "w1-1".into(), steps, scroll: 0, question: None };
+        let mut view = WorkerView { id: "w1-1".into(), steps, scroll: 0, question: None, answered: None };
         let rows = worker_rows(&app, &view, 80, 10, Style::off());
         assert_eq!(rows.len(), 10);
         assert!(rows[0].starts_with("w1 ─"), "{}", rows[0]);

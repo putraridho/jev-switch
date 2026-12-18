@@ -95,6 +95,8 @@ pub struct WorkerView {
     pub scroll: usize,
     /// The tool call the worker asks the person about, read again while it runs.
     pub question: Option<jev_orchestration::domain::worker_pilot::PilotQuestion>,
+    /// The question last answered here, kept off the screen until the worker takes it away.
+    pub answered: Option<u64>,
 }
 
 /// A tool call waiting for the person: the card that replaces the input box.

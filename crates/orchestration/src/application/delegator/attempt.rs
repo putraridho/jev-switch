@@ -81,9 +81,9 @@ impl Delegator {
             }
         };
         let rules = self.policy.approver(dir, read_only);
-        let answers: Answers = Arc::default();
+        let answers = Answers::default();
         let approver: Arc<dyn Approver> = match &self.pilot {
-            Some(pilot) => Arc::new(PilotedApprover { rules, pilot: pilot.clone(), records: self.records.clone(), id: id.to_string(), answers: answers.clone(), asked: AtomicU64::new(0) }),
+            Some(pilot) => Arc::new(PilotedApprover { rules, pilot: pilot.clone(), records: self.records.clone(), id: id.to_string(), answers: answers.clone(), asked: AtomicU64::new(0), grace: self.pilot_grace }),
             None => rules,
         };
         let steerable = backend.steerable();
@@ -120,7 +120,8 @@ impl Delegator {
                         tokio::select! {
                             result = &mut turn => break Leg::Ended(result),
                             () = tokio::time::sleep(LOOK_EVERY) => {
-                                let sent = pilot.take(id);
+                                let (inbox, worker) = (pilot.clone(), id.to_string());
+                                let sent = Self::off_thread(move || inbox.take(&worker)).await.unwrap_or_default();
                                 if let Some(leg) = self.steer(sent, &repo, spec, steerable, &tx, &answers, &step) {
                                     break leg;
                                 }
@@ -178,7 +179,9 @@ impl Delegator {
         for message in sent {
             match message {
                 PilotMessage::Answer { question, allow } => {
-                    lock(answers).insert(question, allow);
+                    // An answer to a question that no longer waits (answered twice, or the
+                    // call was already dropped) is simply too late.
+                    answers.give(question, allow);
                 }
                 PilotMessage::Say(text) => {
                     step(WorkerStep::You(text.clone()));

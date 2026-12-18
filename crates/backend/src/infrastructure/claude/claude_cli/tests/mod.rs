@@ -14,6 +14,7 @@ mod question_wire;
 mod stream_events;
 mod stream_input;
 mod perf;
+mod steered_run;
 
 
 const TURN1: &str = fixture!("claude/turn1.jsonl");

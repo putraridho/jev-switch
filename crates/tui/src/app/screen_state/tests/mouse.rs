@@ -148,6 +148,7 @@ fn what_is_typed_in_a_running_workers_view_goes_to_that_worker() {
     let out = a.on_key(key(KeyCode::Char('y')), now);
     assert!(matches!(out.as_slice(), [Action::Pilot { message: PilotMessage::Answer { question: 4, allow: true }, .. }]), "{out:?}");
     assert!(a.worker_view.as_ref().unwrap().question.is_none());
+    assert_eq!(a.worker_view.as_ref().unwrap().answered, Some(4), "kept off the screen until the worker takes the question away");
 
     a.workers[0].running = false;
     typed(&mut a, "too late");

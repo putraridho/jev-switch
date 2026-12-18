@@ -23,6 +23,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     scenario!(diff_opens_a_full_screen_viewer_that_esc_closes),
     scenario!(commit_proposes_a_message_in_a_card_and_esc_commits_nothing),
     scenario!(the_side_panel_names_each_workers_part_and_the_worker_view_switches_with_arrows),
+    scenario!(a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pilot_files),
 ];
 
 const FULL: &[(&str, Option<&str>)] = &[("JEV_INLINE", None)];
@@ -710,4 +711,132 @@ fn the_side_panel_names_each_workers_part_and_the_worker_view_switches_with_arro
         fail!("Ctrl-D should exit with 0, got {code}");
     }
     Ok(())
+}
+
+/// The person's side of piloting a worker, against the files a worker reads (`workers/pilot/`):
+/// the view marks the worker watched, what is typed goes into its inbox, a question it asks
+/// shows as a card that y or n answers once, and a finished worker is sent nothing.
+fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pilot_files(w: &World) -> R {
+    let workers = path_in(&w.jev_state(), "workers");
+    let pilot = path_in(&workers, "pilot");
+    std::fs::create_dir_all(&workers)?;
+    let owner = serde_json::json!({"pid": std::process::id(), "start": null});
+    let conversation = w.seed_conversation()?;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| Fail(e.to_string()))?.as_millis() as u64;
+    for (wid, running, age) in [("w8-1", true, 30_000u64), ("w8-2", false, 20_000)] {
+        let record = serde_json::json!({
+            "worker_id": wid, "path": w.repo, "repo": w.repo, "provider": "claude", "model": "sonnet-x", "created_ms": now_ms - age,
+            "running": running, "owner": owner, "conversation": conversation
+        });
+        std::fs::write(path_in(&workers, &format!("{wid}.json")), record.to_string())?;
+    }
+    std::fs::write(path_in(&workers, "w8-1.activity"), "2\nBash cargo test")?;
+    let inbox = |id: &str| std::fs::read_to_string(path_in(&pilot, &format!("{id}.in"))).unwrap_or_default();
+    let mut p = Pty::start(w, &["-c", &w.repo], "pilot", Some(w.env(FULL)), 140, 34)?;
+    p.expect("ask anything", 15, "the input")?;
+    p.send("/worker w1\r")?;
+    p.expect("running 0:", 10, "the worker view's status")?;
+    p.expect("message it", 10, "the key that says typing reaches the worker")?;
+    let watch = path_in(&pilot, "w8-1.watch");
+    if !wait_until(&mut p, |_| std::fs::metadata(&watch).is_ok(), 4)? {
+        let listing: Vec<String> = walk(&w.jev_state());
+        fail!("an open view should mark the worker watched ({watch}); state holds {listing:?}");
+    }
+    let first = std::fs::metadata(&watch)?.modified()?;
+    p.settle(1.5)?;
+    if std::fs::metadata(&watch)?.modified()? <= first {
+        fail!("the view should keep marking the worker watched while it is open");
+    }
+
+    p.send("also run clippy\r")?;
+    p.expect("sent to w1", 5, "the notice that the message went")?;
+    if !wait_until(&mut p, |_| inbox("w8-1").contains(r#""say":"also run clippy""#), 3)? {
+        fail!("the message should be in the worker's inbox, got {:?}", inbox("w8-1"));
+    }
+
+    std::fs::write(path_in(&pilot, "w8-1.ask"), r#"{"n":1,"tool":"Bash","detail":"rm -rf target"}"#)?;
+    p.expect("asks to run", 4, "the question card")?;
+    p.expect("rm -rf target", 2, "what it asks to run")?;
+    p.send("y")?;
+    if !wait_until(&mut p, |_| inbox("w8-1").contains(r#""answer":1"#), 3)? {
+        fail!("y should answer question 1, got {:?}", inbox("w8-1"));
+    }
+    if !inbox("w8-1").contains(r#""allow":true"#) {
+        fail!("y should allow the call, got {:?}", inbox("w8-1"));
+    }
+    // The worker has not taken the question away yet: the card must not come back for it.
+    p.settle(0.3)?;
+    let mark = p.raw.len();
+    p.settle(2.5)?;
+    if p.printed_since(mark).contains("asks to run") {
+        fail!("an answered question should stay answered while the worker catches up:\n{}", p.printed_since(mark));
+    }
+    p.send("y")?;
+    p.settle(0.5)?;
+    if inbox("w8-1").matches(r#""answer""#).count() != 1 {
+        fail!("a second y with no question should send nothing, got {:?}", inbox("w8-1"));
+    }
+    std::fs::write(path_in(&pilot, "w8-1.ask"), r#"{"n":2,"tool":"Write","detail":"/etc/hosts"}"#)?;
+    p.expect("/etc/hosts", 4, "the next question")?;
+    p.expect("empty the box to answer", 4, "the stray y is in the box, so y and n type there")?;
+    p.send("\x7f")?;
+    p.expect("refuse", 4, "the answers, once the box is empty")?;
+    p.send("n")?;
+    if !wait_until(&mut p, |_| inbox("w8-1").contains(r#""answer":2"#), 3)? {
+        fail!("n should answer question 2, got {:?}", inbox("w8-1"));
+    }
+    if !inbox("w8-1").contains(r#""allow":false"#) {
+        fail!("n should refuse the call, got {:?}", inbox("w8-1"));
+    }
+    std::fs::remove_file(path_in(&pilot, "w8-1.ask"))?;
+
+    p.send("/restart\r")?;
+    p.expect("restarting w1", 5, "the restart notice")?;
+    p.send("/stop\r")?;
+    p.expect("stopping w1", 5, "the stop notice")?;
+    if !wait_until(&mut p, |_| inbox("w8-1").contains(r#""restart":true"#) && inbox("w8-1").contains(r#""stop":true"#), 3)? {
+        fail!("/restart and /stop should reach the inbox, got {:?}", inbox("w8-1"));
+    }
+    let lines: Vec<String> = inbox("w8-1").lines().map(String::from).collect();
+    if lines.len() != 5 || lines.iter().any(|l| serde_json::from_str::<serde_json::Value>(l).is_err()) {
+        fail!("the inbox should be five whole JSON lines, got {lines:?}");
+    }
+
+    p.send("\x1b[C")?;
+    p.expect("done, waiting for the planner", 10, "→ goes to the finished worker")?;
+    p.send("are you there\r")?;
+    p.expect("w2 is not running", 5, "a finished worker is sent nothing")?;
+    p.settle(0.5)?;
+    if std::fs::metadata(path_in(&pilot, "w8-2.in")).is_ok() {
+        fail!("nothing should be written for a finished worker");
+    }
+    if std::fs::metadata(path_in(&pilot, "w8-2.watch")).is_ok() {
+        fail!("a finished worker should not be marked watched");
+    }
+    if !p.printed().contains("are you there") {
+        fail!("the text should stay in the box to send elsewhere:\n{}", p.screen_tail());
+    }
+    p.send(&"\x7f".repeat("are you there".len()))?;
+    p.send("\x1b")?;
+    p.settle(0.4)?;
+    p.send("\x04")?;
+    let code = p.wait_exit(10)?;
+    if code != 0 {
+        fail!("Ctrl-D should exit with 0, got {code}");
+    }
+    Ok(())
+}
+
+/// Every file under `dir`, for a failure message.
+fn walk(dir: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk(&p.to_string_lossy()));
+        } else {
+            out.push(p.to_string_lossy().into_owned());
+        }
+    }
+    out
 }

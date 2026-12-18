@@ -126,9 +126,11 @@ impl App {
                 let view = self.worker_view.as_mut()?;
                 if let (Some(q), KeyCode::Char(c @ ('y' | 'n'))) = (&view.question, k.code) {
                     if switch {
-                        let message = PilotMessage::Answer { question: q.number, allow: c == 'y' };
+                        let number = q.number;
+                        let message = PilotMessage::Answer { question: number, allow: c == 'y' };
                         let worker = view.id.clone();
                         view.question = None;
+                        view.answered = Some(number);
                         return Some(vec![Action::Pilot { worker, message }]);
                     }
                 }
@@ -195,6 +197,6 @@ impl App {
     /// Watch worker `id` in the chat pane's place.
     pub fn open_worker(&mut self, id: &str) {
         self.selection = None;
-        self.worker_view = Some(WorkerView { id: id.to_string(), steps: Vec::new(), scroll: 0, question: None });
+        self.worker_view = Some(WorkerView { id: id.to_string(), steps: Vec::new(), scroll: 0, question: None, answered: None });
     }
 }
