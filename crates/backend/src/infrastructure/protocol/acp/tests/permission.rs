@@ -23,8 +23,8 @@ fn tool_only_start_asks_host_then_finishes_with_real_answer() {
     }
     let events = acp.parse(&json!({"id":5,"result":{"stopReason":"end_turn"}}));
     assert!(
-        matches!(&events[..], [Event::ToolResult { text, .. }, Event::Finished(f)]
-            if text.contains("still running") && f.text == "Working tree is clean." && f.session_id.as_deref() == Some("s")),
+        matches!(&events[..], [Event::ToolResult { text, .. }, Event::Text(piece), Event::Finished(f)]
+            if text.contains("still running") && piece == "Working tree is clean." && f.text == "Working tree is clean." && f.session_id.as_deref() == Some("s")),
         "the unfinished call's row is closed before the answer: {events:?}"
     );
 }

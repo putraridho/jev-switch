@@ -21,3 +21,12 @@ fn jev_reachability_table() {
         assert_eq!(r.checks.iter().find(|c| c.id == "jev-reachable").map(|c| c.severity), expect);
     }
 }
+
+#[test]
+fn a_reachable_jev_names_the_model_routing_asks_for() {
+    let mut i = inputs(vec![av(Claude, State::Ready)]);
+    i.jev_model = Some("jev-1.16.0".into());
+    assert!(find(&diagnose(&i), "jev-reachable").detail.contains("jev-1.16.0"));
+    i.jev_model = None;
+    assert_eq!(find(&diagnose(&i), "jev-reachable").detail, "A test request was answered.");
+}

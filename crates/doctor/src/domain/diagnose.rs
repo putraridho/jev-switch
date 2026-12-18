@@ -78,6 +78,9 @@ pub struct Inputs {
     pub avail: Vec<Availability>,
     pub jev_key_present: bool,
     pub jev_reachable: Option<bool>,
+    /// The Jev model routing asks for (`JEV_MODEL`, else the pinned default); `None` when
+    /// there is no key.
+    pub jev_model: Option<String>,
     pub in_git_repo: Option<bool>,
     pub state_dir_writable: Option<bool>,
     pub env_file: Option<EnvFileFacts>,

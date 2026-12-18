@@ -118,3 +118,27 @@ fn a_new_agents_name_is_looked_up_once_and_then_shown_on_its_later_rows() {
     assert_eq!(waited, vec![Event::SubAgent(SubAgentStep { agent_id: "sub1".into(), nickname: Some("Ptolemy".into()), model: None, prompt: None, kind: SubAgentKind::Done { message: "done".into() } })]);
     assert!(!b.take_responses().iter().any(|l| l.contains("thread/read")), "a resolved agent is not looked up again");
 }
+
+#[test]
+fn a_message_typed_during_the_turn_is_steered_into_it_once_the_turn_has_an_id() {
+    let b = backend();
+    assert!(b.steerable());
+    open_thread(&b, &req(None));
+    assert_eq!(b.steer_line("also check the tests"), None, "turn/start has not answered: the message stays queued");
+    b.parse_line(r#"{"id":3,"result":{"turn":{"id":"turn-1"}}}"#);
+    let line = b.steer_line("also check the tests").expect("a turn/steer request");
+    assert!(!line.contains('\n'), "the pump adds the line break");
+    let steer: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(steer["method"], "turn/steer");
+    assert_eq!(steer["params"]["threadId"], "t");
+    assert_eq!(steer["params"]["expectedTurnId"], "turn-1");
+    assert_eq!(steer["params"]["input"][0]["text"], "also check the tests");
+    let id = steer["id"].as_u64().unwrap();
+    let taken = b.parse_line(&json!({"id": id, "result": {"turnId": "turn-1"}}).to_string());
+    assert_eq!(taken, vec![Event::Steered("also check the tests".into())]);
+
+    let refused = b.steer_line("one more").unwrap();
+    let id = serde_json::from_str::<serde_json::Value>(&refused).unwrap()["id"].as_u64().unwrap();
+    let events = b.parse_line(&json!({"id": id, "error": {"code": -32600, "message": "no active turn"}}).to_string());
+    assert!(events.is_empty(), "a refused message is not reported, so it runs as the next turn: {events:?}");
+}

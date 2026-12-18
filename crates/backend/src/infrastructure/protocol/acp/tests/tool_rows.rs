@@ -112,7 +112,7 @@ fn thinking_streamed_in_pieces_reaches_the_screen_as_one_block_before_what_follo
     assert_eq!(acp.parse_line(line), vec![Event::Thinking("Done.".into()), Event::TextDelta("All good.".into())]);
     acp.parse(&update(json!({"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"never answered"}})));
     let end = acp.parse(&json!({"id":5,"result":{"stopReason":"end_turn"}}));
-    assert!(matches!(&end[..], [Event::Thinking(t), Event::ToolResult { .. }, Event::Finished(f)] if t == "never answered" && f.text == "All good."), "{end:?}");
+    assert!(matches!(&end[..], [Event::Thinking(t), Event::ToolResult { .. }, Event::Text(piece), Event::Finished(f)] if t == "never answered" && piece == "All good." && f.text == "All good."), "{end:?}");
 }
 
 #[test]
@@ -158,4 +158,22 @@ fn an_answer_chunk_reads_the_same_from_a_line_as_from_its_value() {
         assert_eq!(by_line.drain(), by_value.drain(), "{line}");
     }
     assert_eq!(by_line.parse_line(r#"{"id":5,"result":{"stopReason":"end_turn"}}"#), by_value.parse(&json!({"id":5,"result":{"stopReason":"end_turn"}})));
+}
+
+#[test]
+fn what_the_agent_says_before_a_tool_call_is_a_piece_of_its_own() {
+    let mut acp = Acp::default();
+    setup(&mut acp, Mode::Auto, None);
+    for text in ["I'll check ", "the news first."] {
+        acp.parse(&update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}})));
+    }
+    let row = acp.parse(&update(json!({"sessionUpdate":"tool_call","toolCallId":"c","name":"run_command","rawInput":{"CommandLine":"ls"}})));
+    assert_eq!(row, vec![Event::Text("I'll check the news first.".into()), Event::Tool("Bash ls".into())]);
+    acp.parse(&update(json!({"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"output":"a"}})));
+    acp.parse(&update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Here is the digest."}})));
+    let end = acp.parse(&json!({"id":5,"result":{"stopReason":"end_turn"}}));
+    assert!(
+        matches!(&end[..], [Event::Text(piece), Event::Finished(f)] if piece == "Here is the digest." && f.text.ends_with("Here is the digest.")),
+        "the last piece is its own and the answer keeps every piece: {end:?}"
+    );
 }

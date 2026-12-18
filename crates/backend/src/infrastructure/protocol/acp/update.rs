@@ -30,6 +30,16 @@ impl Acp {
         (!thought.trim().is_empty()).then_some(Event::Thinking(thought))
     }
 
+    /// The answer text written since the last piece, as one [`Event::Text`]: an agent streams
+    /// its text as one run across tool calls ("Let me check.It builds."), so each tool call
+    /// and the end of the turn close a piece, as Claude Code reports each text block. The
+    /// turn then puts the answer back together with each piece as its own paragraph.
+    pub(super) fn piece_so_far(&mut self) -> Option<Event> {
+        let piece = self.text.get(self.piece_start..).unwrap_or("").trim().to_string();
+        self.piece_start = self.text.len();
+        (!piece.is_empty()).then_some(Event::Text(piece))
+    }
+
     fn in_session(&self, session: Option<&str>) -> bool {
         self.active && session == self.session.as_deref()
     }
@@ -65,7 +75,8 @@ impl Acp {
                     }
                 }
                 let ended = matches!(call["status"].as_str(), Some("completed" | "failed"));
-                let mut events: Vec<Event> = self.thought_so_far().into_iter().collect();
+                let mut events: Vec<Event> = self.piece_so_far().into_iter().collect();
+                events.extend(self.thought_so_far());
                 if !self.announced.contains(id) {
                     let call = &self.calls[id];
                     let name = call["name"].as_str().or(call["title"].as_str()).unwrap_or("tool").to_string();

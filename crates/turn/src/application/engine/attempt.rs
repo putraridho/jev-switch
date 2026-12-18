@@ -73,6 +73,9 @@ pub(super) struct Attempt {
     pub(super) shown_live: bool,
     /// The blocked answer, kept after the turn moved on, in case nothing else can do it.
     pub(super) kept_answer: Option<TurnOutcome>,
+    /// The answer's last piece, when the model wrote it in pieces with tool calls between
+    /// (see [`crate::domain::answer_segments::last_piece`]).
+    pub(super) last_piece: Option<String>,
 }
 
 impl Attempt {
