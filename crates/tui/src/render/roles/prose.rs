@@ -39,7 +39,7 @@ pub fn speaker_from_label(label: &str) -> String {
 /// What the model says between tool calls: secondary ink under an empty speaker column, so
 /// it stays legible without competing with the answer that follows.
 pub fn narration(text: &str, style: Style, width: usize) -> String {
-    let width = look::turn_width(clamp_width(width));
+    let width = look::prose_width(clamp_width(width));
     let lk = Look::new(style);
     let mut rows = Vec::new();
     for line in clean(text).trim().lines() {
@@ -72,7 +72,7 @@ fn thought_title(line: &str) -> Option<&str> {
 /// italic behind a faint rule (a line wrapping past [`THOUGHT_LINE_ROWS`] rows is cut there),
 /// paragraphs kept apart. Markdown bold markers are dropped.
 pub fn thinking_block(text: &str, style: Style, width: usize) -> String {
-    let width = look::turn_width(clamp_width(width));
+    let width = look::prose_width(clamp_width(width));
     let lk = Look::new(style);
     let cleaned = clean(text);
     let mut source: Vec<&str> = cleaned.trim().lines().map(str::trim).collect();

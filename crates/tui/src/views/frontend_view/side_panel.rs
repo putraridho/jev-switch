@@ -26,7 +26,7 @@ pub(super) const GAP: usize = 3;
 const LABEL: usize = 8;
 /// The narrowest and widest name column of a PLANS row (`claude  ●●●●○○○○○○  42%`): the
 /// longest name and two spaces, within these.
-const NAME: (usize, usize) = (8, 10);
+const NAME: (usize, usize) = (8, 13);
 /// The most workers listed in the panel; the rest are counted.
 const WORKER_ROWS: usize = 6;
 
@@ -100,7 +100,7 @@ pub(super) fn panel_rows(app: &App, now: Instant, height: usize, lk: &Look) -> V
     }
     if app.last_route.is_some() && app.workers.is_empty() {
         below.push(String::new());
-        below.push(lk.faint("/why for the whole decision"));
+        below.push(format!("{}{}", lk.strong("/why"), lk.secondary(" shows the whole decision")));
     }
     let mut rows = vec![String::new()];
     let (name, mut block) = if app.workers.is_empty() { ("this turn", this_turn(app, now, lk)) } else { ("team", team(app, now, height.saturating_sub(1 + below.len()), lk)) };
@@ -203,11 +203,27 @@ fn this_turn(app: &App, now: Instant, lk: &Look) -> Vec<String> {
         rows.push(format!("{mark}{}", lk.ink(&name)));
     }
     for line in route.into_iter().flat_map(|r| [task_line(&r.reason), why_line(&r.reason)]).flatten() {
-        rows.push(lk.secondary(&line));
+        rows.extend(wrapped_secondary(&line, lk));
     }
     rows.push(String::new());
     rows.extend(costs(t, lk));
     rows
+}
+
+/// The most rows one reason takes in the panel.
+const REASON_ROWS: usize = 3;
+
+/// `text` wrapped to the panel in secondary ink, in at most [`REASON_ROWS`] rows (the last
+/// ends in `…` when cut), so a long reason is read and not cut off at the edge.
+fn wrapped_secondary(text: &str, lk: &Look) -> Vec<String> {
+    let mut parts = crate::render::wrap_to_width(text, PANEL);
+    if parts.len() > REASON_ROWS {
+        parts.truncate(REASON_ROWS);
+        if let Some(last) = parts.last_mut() {
+            *last = truncate_to_width(&format!("{}…", last.trim_end()), PANEL);
+        }
+    }
+    parts.iter().map(|p| lk.secondary(p)).collect()
 }
 
 /// The time, tokens, cache and plan rows of a finished turn; zeros are left out.
@@ -340,6 +356,8 @@ fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, shown: 
 /// PLANS: each subscription's plan window as a dot meter, `claude ●●●●○○○○○○  42% 5h`, and
 /// the second window on its own row when the CLI reported one. A plan that just hit its
 /// limit blinks it three times; a meter that moved fills a dot at a time.
+/// A credit too long for the rest of the row (`$-0.26 left (unavailable)`) goes on a row under
+/// the name, indented, instead of being cut off at the edge.
 fn plans(app: &App, now: Instant, lk: &Look) -> Vec<String> {
     let longest = app.providers.iter().map(|p| display_width(&p.name)).max().unwrap_or(0);
     let name_w = (longest + 2).clamp(NAME.0, NAME.1);
@@ -347,6 +365,13 @@ fn plans(app: &App, now: Instant, lk: &Look) -> Vec<String> {
     for p in &app.providers {
         let shown = super::arrive::plan_dots(app, &p.name, p.used.map_or(0, crate::render::look::meter_dots), now);
         let Some(value) = plan_value(p, name_w, shown, lk) else { continue };
+        if let (None, None, Some(credit)) = (&p.cooling, p.used, &p.credit) {
+            if display_width(credit) > PANEL - name_w {
+                known.push(lk.ink(&truncate_to_width(&p.name, PANEL)));
+                known.push(format!("  {}", lk.secondary(&truncate_to_width(credit, PANEL - 2))));
+                continue;
+            }
+        }
         let value = if super::arrive::limit_shown(app, &p.name, now) { value } else { " ".repeat(display_width(&value)) };
         known.push(format!("{}{value}", lk.ink(&pad_to_width(&truncate_to_width(&p.name, name_w - 1), name_w))));
         if let Some((used, window)) = &p.other {
@@ -476,6 +501,16 @@ fn strip(parts: &[String], w: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_reason_wraps_in_the_panel_up_to_three_rows() {
+        let lk = Look::new(crate::render::Style::off());
+        let rows = wrapped_secondary("claude-sonnet-5-5 takes this at full effort: its 281K token cache is warm, and it moves up if the check fails or you correct it", &lk);
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        assert!(rows.iter().all(|r| display_width(r) <= PANEL) && rows[2].ends_with('…'), "{rows:?}");
+        let rows = wrapped_secondary("explain · first turn", &lk);
+        assert_eq!(rows, vec!["explain · first turn".to_string()]);
+    }
 
     #[test]
     fn the_task_line_says_how_sure_the_router_was() {

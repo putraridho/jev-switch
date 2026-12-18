@@ -428,9 +428,16 @@ pub fn header(brand: &str, parts: &[&str], right: &str, width: usize, lk: &Look)
 /// The speaker column's width: wide enough for `codex`, `sonnet`, `w12`.
 pub const GUTTER: usize = 7;
 
-/// Legacy width hint for consumers that deliberately choose a narrower reading column.
-/// The interactive conversation renderer does not apply this limit.
+/// The widest a block of prose (the answer, narration, reasoning) is laid out, speaker column
+/// included: past about a hundred columns a line is hard to read. Tool rows, the status
+/// flush right and everything else that is not prose keep the full width.
 pub const PROSE_MAX: usize = 100;
+
+/// The width the prose of a screen `width` columns wide is laid out to: the turn's width, no
+/// wider than [`PROSE_MAX`].
+pub fn prose_width(width: usize) -> usize {
+    turn_width(width).min(PROSE_MAX)
+}
 
 /// The width a turn's rows are laid out to on a screen `width` columns wide. Conversation
 /// text uses the full available width; the speaker gutter is part of that width.
@@ -591,6 +598,8 @@ mod tests {
     fn turn_rows_use_the_full_terminal_width() {
         assert_eq!(turn_width(80), 80);
         assert_eq!(turn_width(200), 200);
+        assert_eq!(prose_width(80), 80, "a narrow screen keeps its width");
+        assert_eq!(prose_width(200), PROSE_MAX, "prose stops at a readable width while the screen does not");
     }
 
     #[test]

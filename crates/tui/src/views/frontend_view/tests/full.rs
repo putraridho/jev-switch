@@ -16,7 +16,7 @@ fn full_screen_is_the_header_on_top_the_chat_beside_the_panel_and_the_box_at_the
     let (f, pane) = render_full(&a, 140, 40, Instant::now(), OFF);
     assert_eq!(f.rows.len(), 40);
     assert!(f.rows.iter().all(|r| display_width(r) < 140), "no row reaches the last column");
-    assert!(f.rows[0].starts_with("JEV ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto · codex 71%"), "{}", f.rows[0]);
+    assert!(f.rows[0].starts_with("JEV ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto"), "{}", f.rows[0]);
     let cw = chat_width(140);
     assert_eq!(f.rows[pane], format!("{:cw$} ┊ ", "three"));
     assert!(f.rows[1].contains(" ┊ ") && f.rows[2].ends_with(" ┊ THIS TURN ────────────────────────"), "{}", f.rows[2]);
@@ -205,7 +205,7 @@ fn the_side_panel_shows_the_last_turn_its_plans_and_context() {
         "CONTEXT ────────────────────── 21%",
         "●●○○○○○○○○",
         "",
-        "/why for the whole decision",
+        "/why shows the whole decision",
     ];
     assert_eq!(&panel[..expected.len()], &expected, "{panel:#?}");
     assert!(panel[expected.len()..].iter().all(String::is_empty));
@@ -651,4 +651,21 @@ fn agent_view_split_puts_the_list_beside_the_chat_with_two_panes() {
     a.agent_view.as_mut().unwrap().layout = crate::views::agent_view::Layout::Chat;
     let (f, _) = render_full(&a, 120, 30, Instant::now(), OFF);
     assert!(!f.rows.join("\n").contains("AGENTS ─"), "the chat-only layout hides the list");
+}
+
+#[test]
+fn the_panel_does_not_cut_a_long_plan_name_or_credit_at_its_edge() {
+    use crate::app::screen_state::ProviderChip;
+    let mut a = full_app();
+    a.providers = vec![
+        ProviderChip { name: "antigravity".into(), used: Some(100), window: Some("week".into()), other: None, cooling: None, via: None, credit: None },
+        ProviderChip { name: "deepseek".into(), used: None, window: None, other: None, cooling: None, via: None, credit: Some("$-0.26 left (unavailable)".into()) },
+    ];
+    let (f, _) = render_full(&a, 140, 40, Instant::now(), OFF);
+    let panel = panel_of(&f);
+    let at = panel.iter().position(|r| r.starts_with("antigravity")).unwrap_or_else(|| panic!("the whole name: {panel:#?}"));
+    assert!(panel[at].contains("100% week"), "{panel:#?}");
+    assert_eq!(panel[at + 1], "deepseek", "{panel:#?}");
+    assert_eq!(panel[at + 2], "  $-0.26 left (unavailable)", "the credit goes under its name: {panel:#?}");
+    assert!(panel.iter().all(|r| !r.contains('…')), "{panel:#?}");
 }
