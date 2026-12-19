@@ -639,3 +639,34 @@ async fn auto_effort_follows_the_work_and_a_plain_follow_up_keeps_its_level() {
     r.turn("add another", ProviderWant { continues_p: 0.1, ..want(TaskType::Docs) }).await;
     assert_eq!(r.engine.last_effort(), None, "default passes nothing to the CLI");
 }
+
+#[tokio::test]
+async fn a_vague_prompt_sends_its_attached_picture_to_jev_and_a_clear_one_does_not() {
+    use kael_judgment::infrastructure::typesafe_http::TypeSafe;
+    use kael_testkit::fake_jev::fake_jev;
+
+    let (url, seen) = fake_jev(|_| (500, "no answers needed".into())).await;
+    let mut r = rig(&[Claude]);
+    r.engine.router = Router::new(TypeSafe::with_url("k", &url), 1.0);
+    let mut shot = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+    shot.extend_from_slice(&1200u32.to_be_bytes());
+    shot.extend_from_slice(&720u32.to_be_bytes());
+    std::fs::write(r.engine.dir.join("shot.png"), &shot).unwrap();
+
+    r.engine.attach_images(vec![PathBuf::from("shot.png")]);
+    r.engine.judge("fix this [image: shot.png]", &mut r.ui).await;
+    r.engine.judge("add a retry with backoff to the upload client and log every attempt [image: shot.png]", &mut r.ui).await;
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0]["assets"]["attached-image-1"]["format"], "png", "{}", seen[0]);
+        assert_eq!(seen[0]["assets"]["attached-image-1"]["data_base64"], kael_shared::domain::base64::encode(&shot));
+        assert!(seen[1].get("assets").is_none(), "the prompt says what it wants: {}", seen[1]);
+    }
+
+    r.engine.guards.privacy = crate::domain::privacy::Policy::parse("block private/** from cloud", crate::domain::privacy::Source::User).0;
+    r.engine.judge("fix this [image: shot.png]", &mut r.ui).await;
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 3, "the text is still judged");
+    assert!(seen[2].get("assets").is_none(), "with privacy rules set, the picture stays here: {}", seen[2]);
+}
