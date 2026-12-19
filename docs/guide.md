@@ -968,6 +968,14 @@ skip Jev (`KAEL_CASCADE=off` asks every time). Corrections, questions, images an
 still go through Jev. [Evaluation and retraining](routing-evaluation.md) records the split,
 agreement measurements and remaining quality limits.
 
+A short prompt that points at an attached picture ("fix this", "what's wrong here?", at most
+12 words) sends Jev the first PNG or JPEG that fits its limits (each side 280 to 1568 pixels,
+at most 4 MiB, so the upload fits the routing wait) with the routing question, since the ask may be written inside the picture. On
+Jev 1.16 that moved a screenshot whose text asked a hard question to the strong model, while
+pictures with no question in them did not change the route. One picture adds about 2,400
+input tokens to the judgment. A longer prompt is routed on its words alone; the model gets
+every picture either way. Larger screenshots, such as most Retina captures, are not sent.
+
 #### Context windows and prompt caches are per backend
 
 Both are facts about one model on one backend (its native login, an API key or a custom

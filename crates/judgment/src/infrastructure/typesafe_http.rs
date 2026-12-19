@@ -3,6 +3,7 @@
 
 use anyhow::{bail, Context, Result};
 use crate::application::ports::{BoxFut, JevTransport};
+use crate::domain::routing_image::RoutingImage;
 use serde_json::{json, Value};
 
 /// The real Jev transport: one HTTPS round trip per [`JevTransport::ask_many`].
@@ -17,6 +18,9 @@ pub struct TypeSafe {
 }
 
 const TYPESAFE_URL: &str = "https://api.typesafe.ai/v1/systemone";
+
+/// The header without which TypeSafe refuses a request that carries pictures.
+const IMAGES_HEADER: &str = "TypeSafe-Danger-Zone-Images";
 
 /// The Jev model asked for when `JEV_MODEL` is not set: a pinned version, as TypeSafe advises
 /// for production, so routing does not shift when TypeSafe moves its `jev-latest` alias.
@@ -48,7 +52,11 @@ fn http_client() -> reqwest::Client {
 
 impl JevTransport for TypeSafe {
     fn ask_many(&self, state: Value, questions: Value) -> BoxFut<'_, Result<Value>> {
-        Box::pin(self.ask(state, questions))
+        Box::pin(self.ask(state, questions, &[]))
+    }
+
+    fn ask_many_seeing<'a>(&'a self, state: Value, questions: Value, images: &'a [RoutingImage]) -> BoxFut<'a, Result<Value>> {
+        Box::pin(self.ask(state, questions, images))
     }
 
     fn configured(&self) -> bool {
@@ -87,19 +95,36 @@ impl TypeSafe {
         &self.model
     }
 
-    async fn ask(&self, mut state: Value, questions: Value) -> Result<Value> {
+    /// One request. Each of `images` goes in Jev's `assets` and is named by a plain field of
+    /// `state` (`attached_image`, then `attached_image_2`, …), the shape the 2026-12-19 probes
+    /// confirmed Jev reads, with the header that turns pictures on. A masking client sends
+    /// none, since a picture's secrets cannot be masked.
+    async fn ask(&self, mut state: Value, questions: Value, images: &[RoutingImage]) -> Result<Value> {
         if self.mask {
             mask_strings(&mut state);
         }
         if self.key.is_empty() {
             bail!("Jev key not configured");
         }
-        let req = json!({ "state": state, "model": self.model, "questions": questions });
-        let resp = self
-            .http
-            .get_or_init(http_client)
-            .post(&self.url)
-            .header("authorization", format!("Bearer {}", self.key))
+        let images = if self.mask { &[][..] } else { images };
+        let mut req = json!({ "state": state, "model": self.model, "questions": questions });
+        if !images.is_empty() {
+            let mut assets = serde_json::Map::new();
+            for (n, image) in (1..).zip(images) {
+                let name = format!("attached-image-{n}");
+                if let Some(state) = req["state"].as_object_mut() {
+                    let field = if n == 1 { "attached_image".to_string() } else { format!("attached_image_{n}") };
+                    state.insert(field, json!(name));
+                }
+                assets.insert(name, json!({ "type": "image", "format": image.format.wire_name(), "data_base64": image.data_base64 }));
+            }
+            req["assets"] = Value::Object(assets);
+        }
+        let mut post = self.http.get_or_init(http_client).post(&self.url).header("authorization", format!("Bearer {}", self.key));
+        if !images.is_empty() {
+            post = post.header(IMAGES_HEADER, "true");
+        }
+        let resp = post
             .json(&req)
             .send()
             .await
@@ -217,6 +242,11 @@ mod tests {
     /// A loopback server that answers one request with `answers` and returns the exact
     /// bytes of the body it received.
     async fn body_sent(call: impl std::future::Future<Output = ()>, listener: tokio::net::TcpListener) -> String {
+        request_sent(call, listener).await.1
+    }
+
+    /// [`body_sent`] that also returns the request's head (request line and headers), lower-cased.
+    async fn request_sent(call: impl std::future::Future<Output = ()>, listener: tokio::net::TcpListener) -> (String, String) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let server = async move {
             let (mut sock, _) = listener.accept().await.unwrap();
@@ -229,7 +259,7 @@ mod tests {
                 let head = String::from_utf8_lossy(&buf[..end]).to_lowercase();
                 let len: usize = head.lines().find_map(|l| l.strip_prefix("content-length:")).unwrap().trim().parse().unwrap();
                 if buf.len() >= end + 4 + len {
-                    break String::from_utf8(buf[end + 4..end + 4 + len].to_vec()).unwrap();
+                    break (head, String::from_utf8(buf[end + 4..end + 4 + len].to_vec()).unwrap());
                 }
             };
             let reply = r#"{"answers":{"q":{"choice":"a","confidence":0.5},"n":{"noul":0.5}}}"#;
@@ -237,8 +267,8 @@ mod tests {
             sock.write_all(resp.as_bytes()).await.unwrap();
             body
         };
-        let (body, ()) = tokio::join!(server, call);
-        body
+        let (sent, ()) = tokio::join!(server, call);
+        sent
     }
 
     /// A loopback server that answers every request with `status`, and its endpoint.
@@ -270,6 +300,34 @@ mod tests {
         let url = format!("http://{}/v1/systemone", closed.local_addr().unwrap());
         drop(closed);
         assert_eq!(check_key_at("k", &url, DEFAULT_MODEL).await, KeyCheck::Unreachable("could not connect to Jev".into()));
+    }
+
+    #[tokio::test]
+    async fn a_picture_turns_on_typesafes_image_header_and_a_masking_client_sends_none() {
+        use crate::domain::routing_image::{ImageFormat, RoutingImage};
+        let shot = || vec![RoutingImage { format: ImageFormat::Png, data_base64: "aGVsbG8=".into() }];
+        let ask = |client: TypeSafe, images: Vec<RoutingImage>| async move {
+            client.ask_many_seeing(json!({ "request": "fix this" }), json!({ "q": choice_question("pick", json!({ "a": "A" })) }), &images).await.unwrap();
+        };
+        let at = |listener: &tokio::net::TcpListener| format!("http://{}/v1/systemone", listener.local_addr().unwrap());
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TypeSafe::with_url("k", &at(&listener));
+        let (head, body) = request_sent(ask(client, shot()), listener).await;
+        assert!(head.contains("typesafe-danger-zone-images: true"), "{head}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["assets"]["attached-image-1"]["data_base64"], "aGVsbG8=");
+        assert_eq!(body["state"]["attached_image"], "attached-image-1");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TypeSafe::with_url("k", &at(&listener));
+        let (head, body) = request_sent(ask(client, Vec::new()), listener).await;
+        assert!(!head.contains("danger-zone") && !body.contains("assets"), "{head}\n{body}");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TypeSafe::with_url("k", &at(&listener)).masking();
+        let (head, body) = request_sent(ask(client, shot()), listener).await;
+        assert!(!head.contains("danger-zone") && !body.contains("assets") && !body.contains("aGVsbG8="), "a picture's secrets cannot be masked: {body}");
     }
 
     #[tokio::test]
