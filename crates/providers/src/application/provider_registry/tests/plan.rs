@@ -66,3 +66,29 @@ fn fixture_turns_keep_supplied_account_readings() {
         assert!(!path.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+#[test]
+fn the_newest_codex_reading_counts_and_an_old_one_is_asked_again() {
+    use crate::application::provider_registry::plan::codex_reading_choice;
+    let min = 60_000;
+    let at = |u: f64, ms: u64| Some((PlanUsage::single("five_hour", u, None), ms));
+    let (newest, ask) = codex_reading_choice(at(0.2, 100 * min), at(0.3, 98 * min), 101 * min);
+    assert_eq!((newest.map(|(p, _)| p.utilization), ask), (Some(0.2), false), "a fetch a minute old beats an older session file");
+    let (newest, ask) = codex_reading_choice(at(0.2, 90 * min), at(0.3, 98 * min), 101 * min);
+    assert_eq!((newest.map(|(p, _)| p.utilization), ask), (Some(0.3), false), "a session file written since the fetch wins");
+    let (newest, ask) = codex_reading_choice(None, at(0.3, 60 * min), 101 * min);
+    assert_eq!((newest.map(|(p, _)| p.utilization), ask), (Some(0.3), true), "an hour-old reading still shows, and is asked again");
+    assert_eq!(codex_reading_choice(None, None, 101 * min), (None, true));
+}
+
+#[test]
+fn a_fetched_codex_reading_older_than_the_noted_one_does_not_hide_it() {
+    let mut rt = runtime();
+    *rt.codex_plan.reading.lock().unwrap() = Some(PlanUsage::single("five_hour", 0.05, None));
+    rt.codex_plan.answered_ms.store(1_000, std::sync::atomic::Ordering::Relaxed);
+    rt.note_plan(Codex, PlanUsage::single("five_hour", 0.4, None));
+    rt.codex_noted_ms = 2_000;
+    assert_eq!(rt.plan_utilization(Codex), Some(0.4));
+    rt.codex_plan.answered_ms.store(3_000, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(rt.plan_utilization(Codex), Some(0.05));
+}

@@ -432,6 +432,9 @@ pub struct ProviderChip {
     pub via: Option<String>,
     /// Account credit left, for a pay-per-token provider: `$12.34 left`.
     pub credit: Option<String>,
+    /// The product this plan's allowance is shared with (`ChatGPT` for Codex on Plus, Pro and
+    /// Business), whose use also moves the meter.
+    pub shared: Option<&'static str>,
 }
 
 /// How long a footer notice stays.

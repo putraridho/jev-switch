@@ -354,7 +354,8 @@ fn plan_value(p: &crate::app::screen_state::ProviderChip, name_w: usize, shown: 
 }
 
 /// PLANS: each subscription's plan window as a dot meter, `claude ●●●●○○○○○○  42% 5h`, and
-/// the second window on its own row when the CLI reported one. A plan that just hit its
+/// the second window on its own row when the CLI reported one, then `shared with ChatGPT` when
+/// another product draws from the same allowance. A plan that just hit its
 /// limit blinks it three times; a meter that moved fills a dot at a time.
 /// A credit too long for the rest of the row (`$-0.26 left (unavailable)`) goes on a row under
 /// the name, indented, instead of being cut off at the edge.
@@ -377,6 +378,9 @@ fn plans(app: &App, now: Instant, lk: &Look) -> Vec<String> {
         if let Some((used, window)) = &p.other {
             let meter = dots(crate::render::look::meter_dots(*used), 10, Role::Ink, lk);
             known.push(format!("{}{} {}{}", " ".repeat(name_w), meter, lk.secondary(&format!("{:>4}", format!("{used}%"))), lk.secondary(&format!(" {window}"))));
+        }
+        if let (Some(with), None) = (p.shared, &p.cooling) {
+            known.push(format!("{}{}", " ".repeat(name_w), lk.faint(&truncate_to_width(&format!("shared with {with}"), PANEL - name_w))));
         }
     }
     if known.is_empty() {
@@ -541,7 +545,7 @@ mod tests {
         use crate::render::look::Look;
         use crate::render::Style;
         let lk = Look::new(Style::off());
-        let p = ProviderChip { name: "codex".into(), used: Some(71), window: Some("5h".into()), other: Some((35, "week".into())), cooling: None, via: None, credit: None };
+        let p = ProviderChip { shared: None, name: "codex".into(), used: Some(71), window: Some("5h".into()), other: Some((35, "week".into())), cooling: None, via: None, credit: None };
         let v = plan_value(&p, 10, 7, &lk).unwrap();
         assert!(v.contains("71%") && v.contains("5h"), "{v:?}");
     }

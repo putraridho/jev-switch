@@ -68,6 +68,8 @@ pub struct Runtime {
     balance: std::sync::Arc<Mutex<Option<CreditReading>>>,
     /// Codex's quota, filled in by a background `codex app-server` fetch when rollouts lack one.
     codex_plan: plan::PlanSlot,
+    /// When the Codex reading in `plan` was taken (unix milliseconds; 0 for a saved one).
+    codex_noted_ms: u64,
     /// Gemini's quota, filled in by a background fetch (see [`plan`]).
     gemini_plan: plan::PlanSlot,
     /// Providers that failed in a way another provider can cover and that is not a usage
@@ -173,6 +175,7 @@ impl Runtime {
             refresh_accounts: true,
             balance: std::sync::Arc::default(),
             codex_plan: Default::default(),
+            codex_noted_ms: 0,
             gemini_plan: Default::default(),
             blocked: HashMap::new(),
             breakers: Breakers::default(),

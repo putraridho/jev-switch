@@ -63,10 +63,11 @@ pub trait ProviderHost: ReadinessHost {
     fn save_plans(&self, path: &Path, plans: &HashMap<ProviderId, PlanUsage>);
     /// Whether the reading's window has not reset by `now_s`.
     fn plan_is_current(&self, plan: &PlanUsage, now_s: u64) -> bool;
-    /// Codex's own latest reading, from its session files.
-    fn latest_codex_plan(&self) -> Option<PlanUsage>;
-    /// Codex's latest quota reading, asked from `codex app-server` when rollout files have no
-    /// current reading; `None` on any failure.
+    /// Codex's own latest reading, from its session files, and when that file was written
+    /// (unix milliseconds).
+    fn latest_codex_plan(&self) -> Option<(PlanUsage, u64)>;
+    /// Codex's latest quota reading, asked from `codex app-server` when no recent reading is
+    /// at hand; `None` on any failure.
     fn fetch_codex_plan(&self) -> BoxFuture<Option<PlanUsage>> {
         Box::pin(std::future::ready(None))
     }

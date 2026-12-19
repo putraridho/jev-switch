@@ -5,7 +5,7 @@ pub(super) fn full_app() -> App {
     let mut a = app();
     a.fullscreen = true;
     a.git = Some("main ±3".into());
-    a.providers = vec![crate::app::screen_state::ProviderChip { name: "codex".into(), used: Some(71), window: None, other: None, cooling: None, via: None, credit: None }];
+    a.providers = vec![crate::app::screen_state::ProviderChip { shared: None, name: "codex".into(), used: Some(71), window: None, other: None, cooling: None, via: None, credit: None }];
     a.show("one\ntwo\nthree");
     a
 }
@@ -139,9 +139,9 @@ fn team_app() -> App {
     a.context = Some(21);
     a.context_tokens = Some(41_203);
     a.providers = vec![
-        ProviderChip { name: "claude".into(), used: Some(42), window: None, other: None, cooling: None, via: None, credit: None },
-        ProviderChip { name: "codex".into(), used: Some(18), window: None, other: None, cooling: None, via: None, credit: None },
-        ProviderChip { name: "agy".into(), used: Some(7), window: None, other: None, cooling: None, via: None, credit: None },
+        ProviderChip { shared: None, name: "claude".into(), used: Some(42), window: None, other: None, cooling: None, via: None, credit: None },
+        ProviderChip { shared: None, name: "codex".into(), used: Some(18), window: None, other: None, cooling: None, via: None, credit: None },
+        ProviderChip { shared: None, name: "agy".into(), used: Some(7), window: None, other: None, cooling: None, via: None, credit: None },
     ];
     let wk = |id: &str, provider: &str, running: bool, age_ms: u64, activity: Option<&str>| WorkerChip {
         id: id.into(),
@@ -560,8 +560,8 @@ fn the_stop_menu_sits_over_the_screen_with_its_own_keys() {
 fn a_provider_cooling_down_shows_a_full_alert_meter_and_when_it_cools() {
     let mut a = full_app();
     a.providers = vec![
-        crate::app::screen_state::ProviderChip { name: "claude".into(), used: None, window: None, other: None, cooling: Some("1h 12m".into()), via: None, credit: None },
-        crate::app::screen_state::ProviderChip { name: "codex".into(), used: Some(27), window: None, other: None, cooling: None, via: None, credit: None },
+        crate::app::screen_state::ProviderChip { shared: None, name: "claude".into(), used: None, window: None, other: None, cooling: Some("1h 12m".into()), via: None, credit: None },
+        crate::app::screen_state::ProviderChip { shared: None, name: "codex".into(), used: Some(27), window: None, other: None, cooling: None, via: None, credit: None },
     ];
     let panel = panel_of(&render_full(&a, 140, 30, Instant::now(), OFF).0);
     assert!(panel.contains(&"claude  ●●●●●●●●●● cools in 1h 12m".to_string()) && panel.contains(&"codex   ●●●○○○○○○○  27%".to_string()), "{panel:#?}");
@@ -658,8 +658,8 @@ fn the_panel_does_not_cut_a_long_plan_name_or_credit_at_its_edge() {
     use crate::app::screen_state::ProviderChip;
     let mut a = full_app();
     a.providers = vec![
-        ProviderChip { name: "antigravity".into(), used: Some(100), window: Some("week".into()), other: None, cooling: None, via: None, credit: None },
-        ProviderChip { name: "deepseek".into(), used: None, window: None, other: None, cooling: None, via: None, credit: Some("$-0.26 left (unavailable)".into()) },
+        ProviderChip { shared: None, name: "antigravity".into(), used: Some(100), window: Some("week".into()), other: None, cooling: None, via: None, credit: None },
+        ProviderChip { shared: None, name: "deepseek".into(), used: None, window: None, other: None, cooling: None, via: None, credit: Some("$-0.26 left (unavailable)".into()) },
     ];
     let (f, _) = render_full(&a, 140, 40, Instant::now(), OFF);
     let panel = panel_of(&f);
@@ -668,4 +668,18 @@ fn the_panel_does_not_cut_a_long_plan_name_or_credit_at_its_edge() {
     assert_eq!(panel[at + 1], "deepseek", "{panel:#?}");
     assert_eq!(panel[at + 2], "  $-0.26 left (unavailable)", "the credit goes under its name: {panel:#?}");
     assert!(panel.iter().all(|r| !r.contains('…')), "{panel:#?}");
+}
+
+#[test]
+fn a_plan_shared_with_another_product_says_so_under_its_meter() {
+    let mut a = team_app();
+    a.providers[1].shared = Some("ChatGPT");
+    let (f, _) = render_full(&a, 140, 40, Instant::now(), OFF);
+    let panel = panel_of(&f);
+    let codex = panel.iter().position(|r| r.starts_with("codex ")).expect("the codex plan row");
+    assert_eq!(panel[codex + 1].trim_start(), "shared with ChatGPT", "{panel:#?}");
+    assert!(!panel.iter().any(|r| r.contains("shared with") && !r.contains("ChatGPT")));
+    a.providers[1].shared = None;
+    let (f, _) = render_full(&a, 140, 40, Instant::now(), OFF);
+    assert!(!panel_of(&f).iter().any(|r| r.contains("shared with")));
 }
