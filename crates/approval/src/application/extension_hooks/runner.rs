@@ -85,6 +85,8 @@ fn kill_tree(pid: u32) {
 pub(super) fn run_command(command: &str, dir: &Path, input: &str, event: Event, tool: Option<&str>, timeout: Duration) -> Ran {
     let mut cmd = shell(command);
     cmd.current_dir(dir)
+        .env("KAEL_HOOK_EVENT", event.as_str())
+        .env("KAEL_HOOK_TOOL", tool.unwrap_or(""))
         .env("JEV_HOOK_EVENT", event.as_str())
         .env("JEV_HOOK_TOOL", tool.unwrap_or(""))
         .stdin(Stdio::piped())
