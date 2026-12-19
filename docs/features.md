@@ -1,7 +1,7 @@
 # Feature map
 
-Every user-facing slash command in jev-code, in one place. The command table
-`crates/tui/src/command_table.rs` is the source of truth; `jev-code check feature-map`
+Every user-facing slash command in Kael, in one place. The command table
+`crates/tui/src/command_table.rs` is the source of truth; `kael check feature-map`
 (`cargo xtask feature-map` in the gate) fails the build when a command is missing here or a name here is absent from the
 table, so this map cannot go stale unnoticed.
 
@@ -96,6 +96,6 @@ not-yet-asserted proof).
 | `/keys` | Key cheat sheet | `help_lists_every_command_and_the_keys` |
 | `/whatsnew` | What changed in this version | `help_search_tips_cheat_sheet_and_whatsnew_teach_the_tool` |
 | `/doctor` | Check the setup | `doctor_exit_codes` |
-| `/update` | Update jev-code | `update_shows_the_new_commits_asks_then_pulls_and_reinstalls` |
-| `/uninstall` | Uninstall jev-code; settings, API key, sessions and audit log stay | `applying_removes_only_the_planned_files_and_the_mod` |
+| `/update` | Update Kael | `update_shows_the_new_commits_asks_then_pulls_and_reinstalls` |
+| `/uninstall` | Uninstall Kael; settings, API key, sessions and audit log stay | `applying_removes_only_the_planned_files_and_the_mod` |
 | `/terminal-setup` | Make Shift-Enter add a new line | `terminal_setup_names_the_terminal_and_the_snippet` |

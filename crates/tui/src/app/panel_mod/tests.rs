@@ -146,7 +146,7 @@ mod running {
     #[test]
     fn it_reads_the_snapshot_in_its_folder_and_prints_lines() {
         let dir = scratch("run-ok");
-        let d = script(&dir, "p.sh", "pwd; cat; echo; echo \"$JEV_PANEL\"");
+        let d = script(&dir, "p.sh", "pwd; cat; echo; echo \"$KAEL_PANEL\"");
         let Outcome::Printed(out) = run_once(&d, "{\"version\":1}", TIMEOUT) else { panic!() };
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], std::fs::canonicalize(&dir).unwrap().to_string_lossy());

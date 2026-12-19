@@ -169,7 +169,7 @@ fn stop_tree(child: &mut std::process::Child) {
 /// Run `def` once with `input` on its stdin, in its folder, for at most `timeout`.
 pub fn run_once(def: &PanelDef, input: &str, timeout: Duration) -> Outcome {
     let mut cmd = Command::new(program(def));
-    cmd.args(&def.command[1..]).current_dir(&def.dir).env("JEV_PANEL", &def.name).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(&def.command[1..]).current_dir(&def.dir).env("KAEL_PANEL", &def.name).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = match cmd.spawn() {
