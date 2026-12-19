@@ -63,7 +63,10 @@ impl Engine {
                 Judged::Legacy(CodeWant { tier: self.sticky.tier.unwrap_or(1), confident: false, reason: "short follow-up, same model (Jev not asked)".into(), signals: Value::Null.into() })
             };
         }
-        let images = crate::application::routing_images::for_routing(prompt, &self.images, &self.dir);
+        let images = {
+            let (asked, attached, dir) = (prompt.to_string(), self.images.clone(), self.dir.clone());
+            tokio::task::spawn_blocking(move || crate::application::routing_images::for_routing(&asked, &attached, &dir)).await.unwrap_or_default()
+        };
         let blank = |text: &str| crate::domain::privacy::outgoing::prepare(&self.guards.privacy, text).prompt;
         let (prompt, recent) = (blank(prompt), blank(&recent_raw));
         let previous_pair = self.previous.as_ref().map(|(p, r)| (blank(p), blank(r)));

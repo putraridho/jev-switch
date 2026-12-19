@@ -5,7 +5,8 @@
 //! asked a hard question went to the strong model 6 of 6 times, while the same sketch with that
 //! text covered, a deadlock graph and a CPU profile stayed on the mid model. Each picture costs
 //! about 2,400 input tokens. So a picture is sent only with a short prompt that points at it,
-//! where its words may be the whole ask, and only the first one Jev takes.
+//! where its words may be the whole ask, and only the first one that can be made to fit.
+//! A picture larger than Jev takes, such as a Retina screenshot, is scaled down to fit first.
 
 /// The picture formats Jev takes, named as its `assets` want them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,17 +94,94 @@ pub enum LeftOut {
     NotPngOrJpeg,
     /// Outside Jev's limits on sides, pixels or bytes.
     OutsideLimits { width: u32, height: u32, bytes: u64 },
+    /// Too small for Jev, or so long and thin that scaling it to fit leaves a side under
+    /// [`SIDE_FEWEST`]: scaling down cannot fix it.
+    CannotFit { width: u32, height: u32 },
+    /// Too big to decode safely: over [`BYTES_MOST`], or over [`DECODED_PIXELS_MOST`] pixels.
+    TooBigToShrink { width: u32, height: u32, bytes: u64 },
+    /// The header was readable but the picture itself was not, or its shrunk copy was still
+    /// over [`SENT_BYTES_MOST`].
+    Unreadable,
+}
+
+/// Most pixels a picture may have to be decoded and shrunk: about 8K by 6K, enough for any
+/// screenshot, while a picture claiming more (a decompression bomb, a photo of a poster) is
+/// passed over rather than decoded into hundreds of megabytes.
+pub const DECODED_PIXELS_MOST: u64 = 50_000_000;
+/// Memory the decoder may use for one picture.
+const DECODE_ALLOC_MOST: u64 = 256 * 1024 * 1024;
+/// JPEG quality of a shrunk picture: text in a screenshot stays readable, and a 1568-pixel
+/// copy stays well under [`SENT_BYTES_MOST`].
+const SHRUNK_QUALITY: u8 = 85;
+
+/// `data` as Jev takes it: as is when it fits, else scaled down (keeping its shape) until
+/// each side is at most [`SIDE_MOST`], and sent as a JPEG. A picture that fits but is over
+/// [`SENT_BYTES_MOST`] is re-encoded as a JPEG at its own size.
+pub fn prepare(data: &[u8]) -> Result<RoutingImage, LeftOut> {
+    let (format, bytes) = prepared(data)?;
+    Ok(RoutingImage { format, data_base64: kael_shared::domain::base64::encode(&bytes) })
+}
+
+/// [`prepare`] before base64: the format and bytes that are sent.
+fn prepared(data: &[u8]) -> Result<(ImageFormat, std::borrow::Cow<'_, [u8]>), LeftOut> {
+    let (format, width, height) = read_header(data).ok_or(LeftOut::NotPngOrJpeg)?;
+    let bytes = data.len() as u64;
+    if check(data).is_ok() && bytes <= SENT_BYTES_MOST {
+        return Ok((format, std::borrow::Cow::Borrowed(data)));
+    }
+    let (to_width, to_height) = fitted(width, height).ok_or(LeftOut::CannotFit { width, height })?;
+    if bytes > BYTES_MOST || u64::from(width) * u64::from(height) > DECODED_PIXELS_MOST {
+        return Err(LeftOut::TooBigToShrink { width, height, bytes });
+    }
+    let jpeg = shrink(data, to_width, to_height).ok_or(LeftOut::Unreadable)?;
+    if jpeg.len() as u64 > SENT_BYTES_MOST {
+        return Err(LeftOut::Unreadable);
+    }
+    Ok((ImageFormat::Jpeg, std::borrow::Cow::Owned(jpeg)))
+}
+
+/// The size a `width` by `height` picture is sent at: the same when it fits Jev's sides, else
+/// scaled down by one factor so the longer side is [`SIDE_MOST`]. `None` when a side is, or
+/// would end up, under [`SIDE_FEWEST`]. Within those sides the pixel limits always hold,
+/// since 280² and 1568² are exactly Jev's fewest and most pixels.
+fn fitted(width: u32, height: u32) -> Option<(u32, u32)> {
+    let longer = width.max(height);
+    let (to_width, to_height) = if longer <= SIDE_MOST {
+        (width, height)
+    } else {
+        let scale = |side: u32| ((u64::from(side) * u64::from(SIDE_MOST)) / u64::from(longer)) as u32;
+        (scale(width), scale(height))
+    };
+    (to_width.min(to_height) >= SIDE_FEWEST).then_some((to_width, to_height))
+}
+
+/// `data` decoded, resized to `width` by `height` and encoded as a JPEG; `None` when it
+/// cannot be decoded within [`DECODE_ALLOC_MOST`].
+fn shrink(data: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(DECODE_ALLOC_MOST);
+    reader.limits(limits);
+    let picture = reader.decode().ok()?;
+    let resized = if (picture.width(), picture.height()) == (width, height) {
+        picture
+    } else {
+        picture.resize_exact(width, height, image::imageops::FilterType::Triangle)
+    };
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, SHRUNK_QUALITY);
+    image::DynamicImage::ImageRgb8(resized.to_rgb8()).write_with_encoder(encoder).ok()?;
+    Some(out)
+}
+
+/// The format, width and height from the file's own header.
+fn read_header(data: &[u8]) -> Option<(ImageFormat, u32, u32)> {
+    png_size(data).map(|(w, h)| (ImageFormat::Png, w, h)).or_else(|| jpeg_size(data).map(|(w, h)| (ImageFormat::Jpeg, w, h)))
 }
 
 /// The format of `data` and whether Jev takes it, read from the file's own header.
 pub fn check(data: &[u8]) -> Result<ImageFormat, LeftOut> {
-    let (format, (width, height)) = if let Some(size) = png_size(data) {
-        (ImageFormat::Png, size)
-    } else if let Some(size) = jpeg_size(data) {
-        (ImageFormat::Jpeg, size)
-    } else {
-        return Err(LeftOut::NotPngOrJpeg);
-    };
+    let (format, width, height) = read_header(data).ok_or(LeftOut::NotPngOrJpeg)?;
     let bytes = data.len() as u64;
     let pixels = u64::from(width) * u64::from(height);
     let sides = (SIDE_FEWEST..=SIDE_MOST).contains(&width) && (SIDE_FEWEST..=SIDE_MOST).contains(&height);
@@ -217,6 +295,70 @@ pub(crate) mod tests {
     #[test]
     fn an_unclosed_image_mark_drops_the_rest_rather_than_counting_a_path() {
         assert!(points_at_picture("fix this [image: /a/b c d e f g h i j k l m n o p"));
+    }
+
+    /// A real PNG `width` by `height`. `noisy` fills it with pixels that barely compress.
+    fn real_png(width: u32, height: u32, noisy: bool) -> Vec<u8> {
+        let mut seed = 0x2545_f491_u32;
+        let picture = image::RgbImage::from_fn(width, height, |x, y| {
+            if noisy {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let [a, b, c, _] = seed.to_le_bytes();
+                image::Rgb([a, b, c])
+            } else {
+                image::Rgb([(x % 251) as u8, (y % 241) as u8, 90])
+            }
+        });
+        let mut out = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    /// The format and decoded size of what [`prepared`] sends for `data`, and whether Jev takes it.
+    fn sent_as(data: &[u8]) -> (ImageFormat, (u32, u32), bool) {
+        let (format, bytes) = prepared(data).unwrap();
+        let picture = image::load_from_memory(&bytes).unwrap();
+        (format, (picture.width(), picture.height()), check(&bytes).is_ok() && bytes.len() as u64 <= SENT_BYTES_MOST)
+    }
+
+    #[test]
+    fn a_large_picture_keeps_its_shape_and_its_longer_side_becomes_1568() {
+        assert_eq!(fitted(2880, 1800), Some((1568, 980)), "a Retina screenshot");
+        assert_eq!(fitted(1800, 2880), Some((980, 1568)), "standing up");
+        assert_eq!(fitted(1200, 720), Some((1200, 720)), "already fits");
+        assert_eq!(fitted(1568, 1568), Some((1568, 1568)));
+        assert_eq!(fitted(4000, 300), None, "so thin its short side would be 117");
+        assert_eq!(fitted(1800, 300), None, "260 after scaling");
+        assert_eq!(fitted(200, 900), None, "too small to start with");
+    }
+
+    #[test]
+    fn a_picture_that_fits_goes_as_is_and_a_large_one_is_scaled_down_to_a_jpeg() {
+        let small = real_png(1200, 720, false);
+        let sent = prepare(&small).unwrap();
+        assert_eq!(sent, RoutingImage { format: ImageFormat::Png, data_base64: kael_shared::domain::base64::encode(&small) });
+
+        assert_eq!(sent_as(&real_png(2000, 1250, false)), (ImageFormat::Jpeg, (1568, 980), true));
+    }
+
+    #[test]
+    fn a_picture_that_fits_jev_but_is_too_heavy_to_send_is_reencoded_at_its_own_size() {
+        let heavy = real_png(1500, 1000, true);
+        assert!(heavy.len() as u64 > SENT_BYTES_MOST, "noise barely compresses: {} bytes", heavy.len());
+        assert_eq!(sent_as(&heavy), (ImageFormat::Jpeg, (1500, 1000), true));
+    }
+
+    #[test]
+    fn what_cannot_be_made_to_fit_or_safely_decoded_is_left_out() {
+        assert_eq!(prepare(b"GIF89a"), Err(LeftOut::NotPngOrJpeg));
+        assert_eq!(prepare(&png_head(200, 200)), Err(LeftOut::CannotFit { width: 200, height: 200 }));
+        assert_eq!(prepare(&png_head(20_000, 20_000)), Err(LeftOut::TooBigToShrink { width: 20_000, height: 20_000, bytes: 29 }), "a bomb is not decoded");
+        assert_eq!(prepare(&png_head(2000, 1250)), Err(LeftOut::Unreadable), "a header with no picture behind it");
+        let mut cut = real_png(2000, 1250, false);
+        cut.truncate(cut.len() / 2);
+        assert_eq!(prepare(&cut), Err(LeftOut::Unreadable), "a file cut short");
     }
 
     #[test]
