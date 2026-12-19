@@ -15,10 +15,12 @@
 //! ```
 //!
 //! With no images it uses the five sample screenshots in `examples/jev_image_probe_images`.
+//! `--set 2` uses a second set that separates the picture from the words written in it.
 //! `--repeat 3` asks each pair three times, to tell a steady change from Jev's own drift.
-//! The images and prompts are sent to TypeSafe with your key. Nothing names the files, and the
-//! key is never printed. `--yes` skips the question before sending.
+//! The images and prompts are sent to TypeSafe with your key. Your own files are named only
+//! img1, img2 and so on, and the key is never printed. `--yes` skips the question before sending.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
@@ -40,13 +42,28 @@ const PROMO_USD_PER_M: f64 = 0.021;
 const SIDE: std::ops::RangeInclusive<u32> = 280..=1568;
 const PIXELS: std::ops::RangeInclusive<u64> = 78_400..=2_458_624;
 const BYTES_MOST: usize = 16 * 1024 * 1024;
-/// The sample screenshots used when no image is given: a failing test in a terminal, a phone
-/// page whose button overlaps its heading, an architecture sketch with a question written on
-/// it, and two design pictures with no question on them (two workers racing on one row, and a
+/// The sample screenshots used when no image is given (set 1): a failing test in a terminal, a
+/// phone page whose button overlaps its heading, an architecture sketch with a question written
+/// on it, and two design pictures with no question on them (two workers racing on one row, and a
 /// database schema), which show whether Jev reacts to the picture or only to text in it.
 const SAMPLES: [&str; 5] = ["failing-test.png", "broken-layout.png", "architecture.png", "race.png", "schema.png"];
 /// The two prompts asked of each image, both leaning on it: a bare order and a question.
 const PROMPTS: [&str; 2] = ["fix this", "what is wrong here, and how should I fix it?"];
+/// The question written on `architecture.png`, typed instead.
+const WRITTEN: &str = "Orders and billing disagree after retries: which service owns the invoice state?";
+/// Set 2 (`--set 2`) separates the picture from the words in it: the architecture sketch with its
+/// question written on it, the same sketch without it (asked once more with the question typed,
+/// and that typed question alone is the text-only side), a deadlock between two threads and a
+/// CPU profile, both hard problems that only the picture shows.
+const SET_TWO: [(&str, Option<&str>); 4] =
+    [("architecture.png", None), ("architecture-plain.png", Some(WRITTEN)), ("deadlock.png", None), ("flame.png", None)];
+
+/// One image and the prompts asked about it.
+struct Case {
+    label: String,
+    image: Image,
+    prompts: Vec<&'static str>,
+}
 
 /// One image that passed TypeSafe's limits.
 struct Image {
@@ -77,31 +94,45 @@ fn main() -> Result<()> {
         None => 1,
     };
     let strong_at = lookup("CODE_STRONG_THRESHOLD").and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(CODE_STRONG_THRESHOLD);
-    if args.is_empty() {
-        args = SAMPLES.iter().map(|name| format!("{}/examples/jev_image_probe_images/{name}", env!("CARGO_MANIFEST_DIR"))).collect();
+    let set = match args.iter().position(|a| a == "--set") {
+        Some(at) => {
+            let Some(n) = args.get(at + 1).and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=2).contains(n)) else { bail!("--set takes 1 or 2") };
+            args.drain(at..=at + 1);
+            n
+        }
+        None => 1,
+    };
+    let sample = |name: &str| format!("{}/examples/jev_image_probe_images/{name}", env!("CARGO_MANIFEST_DIR"));
+    let wanted: Vec<(String, String, Vec<&'static str>)> = if !args.is_empty() {
+        if args.len() > IMAGES_MOST {
+            bail!("at most {IMAGES_MOST} images, so the run stays under about 60 requests");
+        }
+        args.iter().enumerate().map(|(n, path)| (format!("img{}", n + 1), path.clone(), PROMPTS.to_vec())).collect()
+    } else if set == 2 {
+        println!("Set 2: the picture against the words in it.");
+        SET_TWO.iter().map(|(name, extra)| (name.trim_end_matches(".png").to_string(), sample(name), PROMPTS.iter().copied().chain(*extra).collect())).collect()
+    } else {
         println!("No images given, so the sample screenshots are used: {}.", SAMPLES.join(", "));
-    }
-    if args.len() > IMAGES_MOST {
-        bail!("at most {IMAGES_MOST} images, so the run stays under about 60 requests");
-    }
+        SAMPLES.iter().map(|name| (name.trim_end_matches(".png").to_string(), sample(name), PROMPTS.to_vec())).collect()
+    };
     let key = saved_key().context("no Jev key found: run `kael key`, or set JEV_API_KEY")?;
     let url = endpoint(lookup("JEV_TYPESAFE_URL").as_deref());
     let model = model(lookup("JEV_MODEL").as_deref());
 
-    let mut images = Vec::new();
-    for (n, path) in args.iter().enumerate() {
-        match read_image(path) {
+    let mut cases = Vec::new();
+    for (label, path, prompts) in wanted {
+        match read_image(&path) {
             Ok(image) => {
-                println!("img{}: {} {}x{}", n + 1, image.format, image.width, image.height);
-                images.push((n + 1, image));
+                println!("{label}: {} {}x{}", image.format, image.width, image.height);
+                cases.push(Case { label, image, prompts });
             }
-            Err(why) => println!("img{}: left out, {why}", n + 1),
+            Err(why) => println!("{label}: left out, {why}"),
         }
     }
-    if images.is_empty() {
+    if cases.is_empty() {
         bail!("no image is within TypeSafe's limits");
     }
-    let requests = images.len() * PROMPTS.len() * 2 * repeat;
+    let requests = cases.iter().map(|c| c.prompts.len()).sum::<usize>() * 2 * repeat;
     println!("\nThis sends {requests} requests to {model} at {url} with your Jev key, {} of them with an image.", requests / 2);
     if !yes && !confirm()? {
         println!("Nothing sent.");
@@ -117,33 +148,49 @@ fn main() -> Result<()> {
     let mut extra_tokens = Vec::new();
     let mut extra_ms = Vec::new();
     let mut billed: u64 = 0;
-    let mut text_tiers: Vec<std::collections::BTreeSet<String>> = vec![Default::default(); PROMPTS.len()];
-    let mut per_image: std::collections::BTreeMap<usize, (usize, usize)> = Default::default();
+    let mut text_tiers: BTreeMap<String, (BTreeSet<String>, usize)> = BTreeMap::new();
+    let mut per_pair: BTreeMap<(usize, usize), (Vec<String>, Vec<String>)> = BTreeMap::new();
+    let prompt_names: Vec<&str> = {
+        let mut seen: Vec<&str> = Vec::new();
+        for c in &cases {
+            for p in &c.prompts {
+                if !seen.contains(p) {
+                    seen.push(p);
+                }
+            }
+        }
+        seen
+    };
+    let pname = |prompt: &str| format!("p{}", prompt_names.iter().position(|p| *p == prompt).map_or(0, |i| i + 1));
     for run in 1..=repeat {
-        for (n, image) in &images {
-            for (p, prompt) in PROMPTS.iter().enumerate() {
+        for (c, case) in cases.iter().enumerate() {
+            for (p, prompt) in case.prompts.iter().enumerate() {
                 let text = runtime.block_on(ask(&http, &url, &key, &model, prompt, None));
-                let seen = runtime.block_on(ask(&http, &url, &key, &model, prompt, Some(image)));
-                let tag = if repeat > 1 { format!("run{run} img{n} p{}", p + 1) } else { format!("img{n} p{}", p + 1) };
+                let seen = runtime.block_on(ask(&http, &url, &key, &model, prompt, Some(&case.image)));
+                let run_tag = if repeat > 1 { format!("run{run} ") } else { String::new() };
+                let tag = format!("{run_tag}{} {}", case.label, pname(prompt));
                 let line = match (&text, &seen) {
                     (Ok(a), Ok(b)) => {
                         pairs += 1;
-                        text_tiers[p].insert(a.answer.choice.clone());
+                        let baseline = text_tiers.entry(pname(prompt)).or_default();
+                        baseline.0.insert(a.answer.choice.clone());
+                        baseline.1 += 1;
                         if a.answer.choice != b.answer.choice {
                             changed += 1;
                         }
-                        let entry = per_image.entry(*n).or_default();
-                        entry.1 += 1;
-                        if model_of(&a.answer, strong_at) != model_of(&b.answer, strong_at) {
+                        let (with_text, with_image) = (model_of(&a.answer, strong_at), model_of(&b.answer, strong_at));
+                        if with_text != with_image {
                             moved += 1;
-                            entry.0 += 1;
                         }
+                        let entry = per_pair.entry((c, p)).or_default();
+                        entry.0.push(format!("{} {:.2}", a.answer.choice, a.answer.confidence));
+                        entry.1.push(format!("{} {:.2} {with_image}", b.answer.choice, b.answer.confidence));
                         if let (Some(x), Some(y)) = (a.input_tokens, b.input_tokens) {
                             extra_tokens.push(y.saturating_sub(x));
                         }
                         billed += a.input_tokens.unwrap_or(0) + b.input_tokens.unwrap_or(0);
                         extra_ms.push(b.took.as_millis() as i64 - a.took.as_millis() as i64);
-                        format!("{tag}: text {} -> {} | image {} -> {}", shown(a), model_of(&a.answer, strong_at), shown(b), model_of(&b.answer, strong_at))
+                        format!("{tag}: text {} -> {with_text} | image {} -> {with_image}", shown(a), shown(b))
                     }
                     _ => format!("{tag}: text {} | image {}", failure(&text), failure(&seen)),
                 };
@@ -154,20 +201,25 @@ fn main() -> Result<()> {
     }
 
     println!("\n--- paste from here ---");
-    println!("model {model}, {} image(s), prompts: {}", images.len(), PROMPTS.iter().enumerate().map(|(i, p)| format!("p{}=\"{p}\"", i + 1)).collect::<Vec<_>>().join(" "));
-    for (n, image) in &images {
-        println!("img{n}: {} {}x{}", image.format, image.width, image.height);
+    println!("model {model}, {} image(s), {repeat} run(s), strong at {strong_at}", cases.len());
+    for (i, p) in prompt_names.iter().enumerate() {
+        println!("p{}=\"{p}\"", i + 1);
+    }
+    for case in &cases {
+        println!("{}: {} {}x{}", case.label, case.image.format, case.image.width, case.image.height);
     }
     for line in &lines {
         println!("{line}");
     }
-    println!("tier changed with the image in {changed} of {pairs} pairs; the model Kael would pick changed in {moved}");
-    for (n, (hits, of)) in &per_image {
-        println!("img{n}: model changed in {hits} of {of}");
+    println!("per image and prompt, every run (text alone | with the image -> model):");
+    for ((c, p), (text, image)) in &per_pair {
+        let case = &cases[*c];
+        println!("  {} {}: {} | {}", case.label, pname(case.prompts[*p]), text.join(", "), image.join(", "));
     }
-    for (p, tiers) in text_tiers.iter().enumerate() {
+    println!("tier changed with the image in {changed} of {pairs} pairs; the model Kael would pick changed in {moved}");
+    for (name, (tiers, asked)) in &text_tiers {
         let tiers: Vec<_> = tiers.iter().map(String::as_str).collect();
-        println!("p{} without an image, asked {} times, answered: {}", p + 1, images.len() * repeat, tiers.join(", "));
+        println!("{name} without an image, asked {asked} times, answered: {}", tiers.join(", "));
     }
     if !extra_tokens.is_empty() {
         let mean = extra_tokens.iter().sum::<u64>() / extra_tokens.len() as u64;
