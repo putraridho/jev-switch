@@ -1,9 +1,9 @@
 # Configuration reference
 
-Every setting jev-code and its tools read, grouped by what it changes. You need none of them to
-start: [`.kael.env.example`](../.kael.env.example) has the keys, and `jev-code doctor`
+Every setting Kael and its tools read, grouped by what it changes. You need none of them to
+start: [`.kael.env.example`](../.kael.env.example) has the keys, and `kael doctor`
 says what is ready and what is missing. Everyday choices are not settings: change them inside
-jev-code with `/provider`, `/orchestrate`, `/verify` and `/mode` (or Shift-Tab), and each is kept
+Kael with `/provider`, `/orchestrate`, `/verify` and `/mode` (or Shift-Tab), and each is kept
 for the next session.
 
 ## Where settings live
@@ -12,10 +12,17 @@ for the next session.
   are optional, and a leading `export ` is allowed. Keep it private with `chmod 600`, because it
   holds keys. `KAEL_ENV` (or the older `JEV_ROUTER_ENV`), exported in your shell, names a
   different file. An older `~/.jev-router.env` is still read, after `~/.kael.env`.
+- **Older names**: every setting here was called `JEV_` before the rename, and the `JEV_` name
+  still works. In your shell and in `~/.kael.env`, the `KAEL_` name wins when both are set. The
+  layered files (`config.env` and profiles, below) still take only the `JEV_` names: write
+  `JEV_THEME` there, not `KAEL_THEME`. Some names stay as they are: `JEV_API_KEY` is TypeSafe's
+  Jev key, not a Kael setting; `JEV_MODEL`, `JEV_TYPESAFE_URL` and `JEV_TIMEOUT_MS` are about
+  TypeSafe's Jev service; and `kael-claude` and its Claude Code mod read `JEV_GATEWAY_ADDR`,
+  `JEV_DELEGATE` and `JEV_ORCH_DEFAULT` by those names only.
 - **Your shell**: a variable set in the environment wins over the file. A few settings are read
   from the shell only; they are listed under [Shell only](#shell-only).
 - **Layered files**: `~/.config/kael/config.env` (your defaults),
-  `~/.config/kael/profiles/<name>.env` (chosen with `--profile <name>` or `JEV_PROFILE`) and a
+  `~/.config/kael/profiles/<name>.env` (chosen with `--profile <name>` or `KAEL_PROFILE`) and a
   project's `.kael/config.env` (only `JEV_BELL`, `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`).
   These win over `~/.kael.env`, and the shell wins over them. Keys never go in them.
   `/config` shows the effective settings and the file each one came from.
@@ -44,23 +51,23 @@ own command.
 
 ### Adding the Jev key
 
-`jev-code key` (or `kael key`) is the easy way to set `JEV_API_KEY`. Get a key at
+`kael key` is the easy way to set `JEV_API_KEY`. Get a key at
 console.typesafe.ai, under API Keys, then run it and paste the key:
 
 - The key shows as dots with a count, never as text, and Enter checks it with Jev before saving
   (one small test request; no prompt or file is sent). A key Jev turns down is not saved and you
   can paste again. A paste of several lines is refused rather than joined into one key. If Jev
-  can't be reached, the key is saved anyway and marked as not checked; `jev-code doctor` checks
+  can't be reached, the key is saved anyway and marked as not checked; `kael doctor` checks
   it later. Esc while Jev checks stops the check and saves nothing.
 - It is saved as `JEV_API_KEY` in `~/.kael.env` (or the file `KAEL_ENV` names). Other lines in the
   file stay as they are, an older `TYPESAFE_API_KEY` line is replaced, and the file is written in
   one step and kept readable by you only (on Windows, by your user only).
 - Enter with nothing typed keeps the current key; Esc cancels and changes nothing (exit 130).
-- `jev-code key status` shows whether a key is set, its last four characters (none for a key
+- `kael key status` shows whether a key is set, its last four characters (none for a key
   shorter than 12) and where it comes from. It exits 1 when no key is set, so scripts can check.
-- `jev-code key remove` asks, then takes the line out of the file. `--yes` skips the question,
+- `kael key remove` asks, then takes the line out of the file. `--yes` skips the question,
   which is needed when no terminal can answer.
-- Piped in (`echo "$KEY" | jev-code key`), it checks and saves without questions; a refused key
+- Piped in (`echo "$KEY" | kael key`), it checks and saves without questions; a refused key
   or an empty pipe exits 2 and nothing is saved. A key on the command line itself is refused, so
   it never lands in your shell history.
 - A key your shell sets (`JEV_API_KEY` or `TYPESAFE_API_KEY`) is read before the file. The screens
@@ -75,15 +82,15 @@ never asked. The screens follow `NO_COLOR` and `--no-color`, and fall back to pl
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `JEV_CHAINS` | unset | A JSON file that replaces the model order for some task types, for example `{ "hard_debug": ["codex:gpt-6.1-sol", "claude:claude-opus-5-5"] }`. |
-| `JEV_LEARNED_ROUTING` | `on` | Lets accepted outcomes (checked turns that held up) reorder models of the same tier in a task's chain once each has at least 5 checked turns. Pins, your own chains, security rules, budget and quota steering are never overridden. With no data nothing changes. |
-| `JEV_PROMPT_ROUTE` | `on` | Follows a model or provider named in a message ("use claude", "don't use codex") for that turn. `off` ignores it; jev-gateway reads it too. |
-| `JEV_CASCADE` | `on` | A short plain follow-up ("ok", "go on", "yes do it") stays on the current model without asking Jev, so it never waits on the network. `off` asks Jev about every message. |
-| `JEV_UPGRADE_WAITS` | `on` | With a large warm cache (100k tokens or more), an upgrade Jev suggests for a non-security turn waits: the current model takes the turn at high effort and moves up only when a check fails or you correct it. `off` upgrades at once. |
+| `KAEL_CHAINS` | unset | A JSON file that replaces the model order for some task types, for example `{ "hard_debug": ["codex:gpt-6.1-sol", "claude:claude-opus-5-5"] }`. |
+| `KAEL_LEARNED_ROUTING` | `on` | Lets accepted outcomes (checked turns that held up) reorder models of the same tier in a task's chain once each has at least 5 checked turns. Pins, your own chains, security rules, budget and quota steering are never overridden. With no data nothing changes. |
+| `KAEL_PROMPT_ROUTE` | `on` | Follows a model or provider named in a message ("use claude", "don't use codex") for that turn. `off` ignores it; kael-gateway reads it too. |
+| `KAEL_CASCADE` | `on` | A short plain follow-up ("ok", "go on", "yes do it") stays on the current model without asking Jev, so it never waits on the network. `off` asks Jev about every message. |
+| `KAEL_UPGRADE_WAITS` | `on` | With a large warm cache (100k tokens or more), an upgrade Jev suggests for a non-security turn waits: the current model takes the turn at high effort and moves up only when a check fails or you correct it. `off` upgrades at once. |
 | `JEV_TIMEOUT_MS` | `3000` | Longest wait for Jev before a turn goes ahead on its current model. |
-| `JEV_LOCAL_ONLY` | `0` | Prevents prompts from leaving this machine. The current providers are cloud-based, so this can leave no route rather than silently sending the prompt elsewhere. |
-| `JEV_PROBE_CACHE` | on | `off` skips the cached provider readiness snapshot and probes again at startup. |
-| `JEV_GEMINI_USAGE` | on | Reads Gemini plan usage from `agy -p /usage`. `off` stops it. |
+| `KAEL_LOCAL_ONLY` | `0` | Prevents prompts from leaving this machine. The current providers are cloud-based, so this can leave no route rather than silently sending the prompt elsewhere. |
+| `KAEL_PROBE_CACHE` | on | `off` skips the cached provider readiness snapshot and probes again at startup. |
+| `KAEL_GEMINI_USAGE` | on | Reads Gemini plan usage from `agy -p /usage`. `off` stops it. |
 | `DOWNGRADE_AFTER` | `2` | With routing off (`/provider off`), or in the gateway: easier turns before stepping back to Sonnet. Automatic provider routing uses task-specific chains instead. |
 | `CODE_STRONG_THRESHOLD` | `0.85` | With routing off (`/provider off`), or in the gateway: the Jev reasoning confidence for Opus. |
 
@@ -91,20 +98,20 @@ never asked. The screens follow `NO_COLOR` and `--no-color`, and fall back to pl
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `JEV_ORCH_TRIGGER_P` | `0.60` | A request is orchestrated when Jev scores it multi-part at this cutoff or above (0 to 1). |
-| `JEV_ORCH_REQUIRE_TOP` | `on` | Orchestrates only turns normal routing already sends to a top model, so planning never costs a tier the turn would not have paid for. `off`: a multi-part request on an everyday route is planned by a top model instead. |
-| `JEV_AUTO_MERGE` | `on` | Merges eligible workers after checks pass. `off` requires explicit review and merge. This does not turn worker accounting into a shared main or MCP budget ledger. |
-| `JEV_DELEGATE_DAEMON` | `on` | A background process keeps workers running after jev-code or the terminal closes. `off` runs workers inside the planner's own delegate tool, so they stop with it. |
-| `JEV_DELEGATE_BIN` | next to jev-code | The delegate tool orchestration uses, if it is not next to jev-code. |
+| `KAEL_ORCH_TRIGGER_P` | `0.60` | A request is orchestrated when Jev scores it multi-part at this cutoff or above (0 to 1). |
+| `KAEL_ORCH_REQUIRE_TOP` | `on` | Orchestrates only turns normal routing already sends to a top model, so planning never costs a tier the turn would not have paid for. `off`: a multi-part request on an everyday route is planned by a top model instead. |
+| `KAEL_AUTO_MERGE` | `on` | Merges eligible workers after checks pass. `off` requires explicit review and merge. This does not turn worker accounting into a shared main or MCP budget ledger. |
+| `KAEL_DELEGATE_DAEMON` | `on` | A background process keeps workers running after Kael or the terminal closes. `off` runs workers inside the planner's own delegate tool, so they stop with it. |
+| `KAEL_DELEGATE_BIN` | next to `kael` | The delegate tool orchestration uses, if it is not next to `kael`. |
 
 ## After a turn
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `JEV_VERIFY_REUSE` | `off` | Experimental: reuses a check reported by the model. Tool results are not correlated with calls, so concurrent or background tools can cause an incorrect pass. |
-| `JEV_DIGEST` | `on` | Keeps long outputs whole: a long `!command` output is saved to `<project>/.kael/outputs/`, and a shortened catch-up for another provider writes the missed turns to `<project>/.kael/handoff/`; the message names the file and carries a digest. `off` keeps only what fits. |
-| `JEV_AUTOCOMPACT` | `90` | Compacts before a message when reported context occupancy reaches this percent. `50` to `99`, or `off`. Unknown occupancy never triggers auto-compaction. |
-| `JEV_BELL` | `on` | Rings the terminal bell after turns taking at least 15 seconds, and in a session when something new waits on you (an approval, a question, a worker's question) after 15 seconds without a key. `off` disables it. |
+| `KAEL_VERIFY_REUSE` | `off` | Experimental: reuses a check reported by the model. Tool results are not correlated with calls, so concurrent or background tools can cause an incorrect pass. |
+| `KAEL_DIGEST` | `on` | Keeps long outputs whole: a long `!command` output is saved to `<project>/.kael/outputs/`, and a shortened catch-up for another provider writes the missed turns to `<project>/.kael/handoff/`; the message names the file and carries a digest. `off` keeps only what fits. |
+| `KAEL_AUTOCOMPACT` | `90` | Compacts before a message when reported context occupancy reaches this percent. `50` to `99`, or `off`. Unknown occupancy never triggers auto-compaction. |
+| `KAEL_BELL` | `on` | Rings the terminal bell after turns taking at least 15 seconds, and in a session when something new waits on you (an approval, a question, a worker's question) after 15 seconds without a key. `off` disables it. |
 | `CODE_IDLE_TIMEOUT_SECS` | `900` | Stops a turn when the tool prints nothing for this long. |
 
 ## Routing trial
@@ -114,7 +121,7 @@ off unless you set it, and nothing is ever sent anywhere: you export the numbers
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `JEV_TRIAL` | unset | Your usual model, written as `/model` takes it (`codex`, `sonnet`, `claude:<model>`). At the first turn of each session a coin flip puts the session on that model or on auto; you never choose, and the screen never says which. `/model` still works, and is recorded as you overriding the side. `off` or unset ends the trial. `auto` is not accepted, since it is one of the two sides. |
+| `KAEL_TRIAL` | unset | Your usual model, written as `/model` takes it (`codex`, `sonnet`, `claude:<model>`). At the first turn of each session a coin flip puts the session on that model or on auto; you never choose, and the screen never says which. `/model` still works, and is recorded as you overriding the side. `off` or unset ends the trial. `auto` is not accepted, since it is one of the two sides. |
 
 Each turn in a trial is logged to `audit.jsonl`, from the terminal and from the editor bridge
 alike: which front end ran it, the side, whether Jev or the local rules judged it, whether the
@@ -126,12 +133,12 @@ A folder is measured when it holds `.kael/trial-check`: its first line that is n
 it runs after each turn that changed files, in place of `/verify`, even when verify is off. A
 folder without it is counted as unmeasured, so its pass rate is not mistaken for one.
 
-- `jev-code trial export [file]` writes the trial's turns to `file` (or prints them), one JSON
+- `kael trial export [file]` writes the trial's turns to `file` (or prints them), one JSON
   line each: days since the first trial turn, session and folder as plain numbers, front end,
   side, judge, override, provider switch, provider name, outcome, check verdict, acceptance,
   time, tokens and tool calls. No prompts, answers, folder names or model names. Read it before
   you share it.
-- `jev-code trial report [exports...]` compares the two sides: sessions, turns, answered share,
+- `kael trial report [exports...]` compares the two sides: sessions, turns, answered share,
   overrides by turn and by session, provider switches, check pass rate in measured folders,
   accepted share, median time and tokens per turn, split by front end, and auto's overrides in
   the first three days against later ones. With no files it reads this machine's log; several
@@ -139,7 +146,7 @@ folder without it is counted as unmeasured, so its pass rate is not mistaken for
 
 ## Tool permissions
 
-A session starts in `edit` mode: edits go ahead and commands ask, so use jev-code inside a git
+A session starts in `edit` mode: edits go ahead and commands ask, so use Kael inside a git
 repository. `/mode` or Shift-Tab changes it (`ask`, `edit`, `plan`, `auto`) and is kept; `--mode`
 sets it for one session.
 
@@ -150,7 +157,7 @@ sets it for one session.
 | `CODEX_SANDBOX` | `workspace-write` | The Codex sandbox: `read-only` or `workspace-write`. Anything else is ignored. |
 | `CODEX_NETWORK` | `on` | Lets Codex commands use the network and open local ports (vitest, dev servers, `gh`, `git push`). The workspace-write sandbox still confines file writes. `off` closes them. |
 | `CODEX_GIT_WRITE` | `off` | Lets Codex write the repository's git folder, so `git add` and `git commit` work. It also lets Codex change `.git/hooks` and `.git/config`, and a hook runs outside the sandbox the next time you commit. |
-| `CODEX_PERSISTENT` | `off` | Codex persistent mode: GPT-6.3 Astra keeps working on one request for hours, up to a day, in place of the `/effort` level, and jev-code waits up to 24 hours for a quiet Codex turn instead of `CODE_IDLE_TIMEOUT_SECS`. A model without the mode uses its default effort. `/persistent on\|off` changes it for one session. |
+| `CODEX_PERSISTENT` | `off` | Codex persistent mode: GPT-6.3 Astra keeps working on one request for hours, up to a day, in place of the `/effort` level, and Kael waits up to 24 hours for a quiet Codex turn instead of `CODE_IDLE_TIMEOUT_SECS`. A model without the mode uses its default effort. `/persistent on\|off` changes it for one session. |
 
 ## Programs and updates
 
@@ -159,8 +166,8 @@ sets it for one session.
 | `CLAUDE_BIN`, `CODEX_BIN`, `GROK_BIN`, `GEMINI_BIN`, `AGY_BIN`, `DSH_BIN` | found on `PATH` | Paths, only if a tool is not on your `PATH`. |
 | `PAGER` | `less -R` | What `/diff` pipes long output through on a terminal. |
 | `VISUAL`, `EDITOR` | `vi` | The editor of `/edit` and `/memory`. `VISUAL` wins over `EDITOR`. |
-| `JEV_UPDATE_CHECK` | `on` | Says at startup when a newer jev-code is on main (checked at most once a day). `off` disables it. |
-| `JEV_SOURCE_DIR` | found automatically | The checkout `/update` uses, only if it cannot locate the installed source. |
+| `KAEL_UPDATE_CHECK` | `on` | Says at startup when a newer Kael is on main (checked at most once a day). `off` disables it. |
+| `KAEL_SOURCE_DIR` | found automatically | The checkout `/update` uses, only if it cannot locate the installed source. |
 
 ## Logs
 
@@ -168,63 +175,63 @@ All are JSON lines in `~/.local/state/kael` unless you name another file.
 
 | Setting | Default file | What it holds |
 | --- | --- | --- |
-| `JEV_CODE_LOG` | `code-turns.jsonl` | jev-code's turns. |
-| `JEV_FAILURE_LOG` | `provider-failures.jsonl` | Provider failure messages and raw lines. |
-| `JEV_DELEGATE_LOG` | `orchestration.jsonl` | Delegated worker attempts. |
-| `JEV_GATEWAY_LOG` | `gateway.jsonl` | Gateway routing decisions. |
-| `JEV_USAGE_LOG` | `usage.jsonl` | Gateway request and response usage. |
-| `JEV_TURNS_LOG` | `turns.jsonl` | Gateway aggregated turns. |
-| `JEV_ORCH_LOG` | `orch.jsonl` | Gateway orchestration decisions. |
+| `KAEL_CODE_LOG` | `code-turns.jsonl` | Kael's turns. |
+| `KAEL_FAILURE_LOG` | `provider-failures.jsonl` | Provider failure messages and raw lines. |
+| `KAEL_DELEGATE_LOG` | `orchestration.jsonl` | Delegated worker attempts. |
+| `KAEL_GATEWAY_LOG` | `gateway.jsonl` | Gateway routing decisions. |
+| `KAEL_USAGE_LOG` | `usage.jsonl` | Gateway request and response usage. |
+| `KAEL_TURNS_LOG` | `turns.jsonl` | Gateway aggregated turns. |
+| `KAEL_ORCH_LOG` | `orch.jsonl` | Gateway orchestration decisions. |
 
 ## Shell only
 
-These are read from the process environment, not from `~/.jev-router.env`. Export them in your
+These are read from the process environment, not from `~/.kael.env`. Export them in your
 shell; a line in the file alone has no effect.
 
 ### Display and files
 
 | Setting | What it does |
 | --- | --- |
-| `JEV_ROUTER_ENV` | Uses another settings file instead of `~/.jev-router.env`. Must be exported before startup. |
-| `JEV_PROFILE` | The profile in `~/.config/kael/profiles/<name>.env`, like `--profile`. |
-| `JEV_THEME` | `light` or `dark` palette (default: the terminal's background); `mono` for no colour. |
+| `KAEL_ENV` | Uses another settings file instead of `~/.kael.env`. Must be exported before startup. |
+| `KAEL_PROFILE` | The profile in `~/.config/kael/profiles/<name>.env`, like `--profile`. |
+| `KAEL_THEME` | `light` or `dark` palette (default: the terminal's background); `mono` for no colour. |
 | `NO_COLOR` | Set to turn colours off. |
-| `JEV_REDUCED_MOTION`, `REDUCE_MOTION` | `1` keeps the screen still (no animated meter, blink or eased scroll). |
-| `JEV_VIM` | `1` for vim keys in the input box (Esc, then h j k l; i, a or o to type again). |
-| `JEV_INLINE` | `1` keeps the conversation in the terminal's scrollback with no side panel (easier for screen readers). |
-| `JEV_CLASSIC_UI` | Set to anything to use the plain line-by-line interface instead of the full screen. MCP forms can't be answered there. |
-| `JEV_SHOW_THINKING` | `1` prints the model's whole reasoning at start. `/thinking` changes it in a session. |
-| `JEV_SHOW_NARRATION` | `1` prints what the model says between tool calls into the scrollback. |
-| `JEV_CODE_GUTTER` | `1` adds the speaker column beside an answer printed outside the interactive screen (pipes, `-p`). Off so plain output stays flush left. |
-| `JEV_TOOL_ROWS` | `all` prints every tool call as it comes, with its result and an edit's diff, instead of one row per run. |
-| `JEV_KEYBINDINGS` | Your keybindings file. The default is `~/.config/kael/keybindings`; an older `~/.config/jev-router/keybindings` is still read when that one is missing. |
-| `JEV_LOG_MAX_MB` | Log rotation size in MB. Default `50`; `0` disables rotation. |
+| `KAEL_REDUCED_MOTION`, `REDUCE_MOTION` | `1` keeps the screen still (no animated meter, blink or eased scroll). |
+| `KAEL_VIM` | `1` for vim keys in the input box (Esc, then h j k l; i, a or o to type again). |
+| `KAEL_INLINE` | `1` keeps the conversation in the terminal's scrollback with no side panel (easier for screen readers). |
+| `KAEL_CLASSIC_UI` | Set to anything to use the plain line-by-line interface instead of the full screen. MCP forms can't be answered there. |
+| `KAEL_SHOW_THINKING` | `1` prints the model's whole reasoning at start. `/thinking` changes it in a session. |
+| `KAEL_SHOW_NARRATION` | `1` prints what the model says between tool calls into the scrollback. |
+| `KAEL_CODE_GUTTER` | `1` adds the speaker column beside an answer printed outside the interactive screen (pipes, `-p`). Off so plain output stays flush left. |
+| `KAEL_TOOL_ROWS` | `all` prints every tool call as it comes, with its result and an edit's diff, instead of one row per run. |
+| `KAEL_KEYBINDINGS` | Your keybindings file. The default is `~/.config/kael/keybindings`; an older `~/.config/jev-router/keybindings` is still read when that one is missing. |
+| `KAEL_LOG_MAX_MB` | Log rotation size in MB. Default `50`; `0` disables rotation. |
 | `CODEX_HOME` | Codex's home folder, so both the CLI and its telemetry reader see it. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | Where config, data and state folders go. |
 
-### Gateway (`jev-claude`, `jev-gateway`)
+### Gateway (`kael-claude`, `kael-gateway`)
 
 Export these before starting the gateway; a running gateway keeps its startup settings.
-`JEV_ORCH` is separate from jev-code's `/orchestrate`, and the Claude mod starts with it off
+`KAEL_ORCH` is separate from Kael's `/orchestrate`, and the Claude mod starts with it off
 unless `JEV_ORCH_DEFAULT` is on.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `JEV_GATEWAY_ADDR` | `127.0.0.1:18780` | The address the gateway listens on. |
-| `JEV_GATEWAY_ALLOW_REMOTE` | `0` | Only `1` permits a non-loopback bind. Keep it off unless exposure is intentional. |
-| `JEV_GATEWAY_MAX_INFLIGHT` | `32` | Most requests in flight at once. |
-| `JEV_GATEWAY_UPSTREAM` | `https://api.anthropic.com` | Where the gateway forwards requests. |
-| `JEV_DELEGATE` | `on` | `off` starts `jev-claude` without the delegate tool (the MCP server `kael`). |
-| `JEV_ORCH` | `on` | Orchestrate mode in the gateway. `off` disables it. |
-| `JEV_ORCH_DEFAULT` | `off` | `on` starts a `jev-claude` session with orchestrate mode on. |
+| `KAEL_GATEWAY_ALLOW_REMOTE` | `0` | Only `1` permits a non-loopback bind. Keep it off unless exposure is intentional. |
+| `KAEL_GATEWAY_MAX_INFLIGHT` | `32` | Most requests in flight at once. |
+| `KAEL_GATEWAY_UPSTREAM` | `https://api.anthropic.com` | Where the gateway forwards requests. |
+| `JEV_DELEGATE` | `on` | `off` starts `kael-claude` without the delegate tool (the MCP server `kael`). |
+| `KAEL_ORCH` | `on` | Orchestrate mode in the gateway. `off` disables it. |
+| `JEV_ORCH_DEFAULT` | `off` | `on` starts a `kael-claude` session with orchestrate mode on. |
 | `ORCH_TRIGGER_P` | `0.70` | The gateway orchestrates a prompt Jev scores multi-part at this cutoff or above. |
 | `ORCH_PLANNER` | `claude-opus-5-5` | The gateway's planner model. |
 | `ORCH_REQUIRE_OPUS` | `on` | Orchestrates only a prompt normal routing would have sent to Opus. `0` or `off` disables it. |
-| `JEV_FABLE` | `on` | The gateway's Fable tier. `off` disables it. |
+| `KAEL_FABLE` | `on` | The gateway's Fable tier. `off` disables it. |
 | `FABLE_THRESHOLD` | `0.90` | The very-hard score at or above which a turn bound for Opus goes to Fable instead. Not calibrated yet. |
 | `WORKER_CHEAP_P` | unset | Optional worker simple-task confidence override. Unset, workers never get Haiku. |
-| `JEV_CORRECTION_CHECK` | `0` | `1` adds a judgment of whether each turn corrects the last one. Off because it has not proved useful yet. |
-| `DOWNGRADE_AFTER`, `CODE_STRONG_THRESHOLD` | `2`, `0.85` | Shared with routing-off jev-code, but the gateway reads them from the shell only. |
+| `KAEL_CORRECTION_CHECK` | `0` | `1` adds a judgment of whether each turn corrects the last one. Off because it has not proved useful yet. |
+| `DOWNGRADE_AFTER`, `CODE_STRONG_THRESHOLD` | `2`, `0.85` | Shared with routing-off Kael, but the gateway reads them from the shell only. |
 
 ### Evaluation tools
 
@@ -236,7 +243,7 @@ defaults vary by command; calibrate before changing them.
 | `CHEAP_THRESHOLD` | `0.50` | `chat` and `route`: the Jev simple confidence for Haiku. `tune` suggests a value. |
 | `STRONG_THRESHOLD` | `0.85` | `chat`: the Jev reasoning confidence for Opus. |
 | `MISS_BUDGET` | `0.05` | `tune`: the miss rate its suggested cutoff must stay within. |
-| `ASK_IDLE_SECS` | `600` | `ask`'s silent-turn timeout in seconds (separate from jev-code's idle timeout). |
+| `ASK_IDLE_SECS` | `600` | `ask`'s silent-turn timeout in seconds (separate from Kael's idle timeout). |
 | `ROUTE_MODE` | `code` | `route`: `code` uses code mode's tiers, `provider` measures the multi-provider router's judgment. |
 | `ROUTE_SIGNALS` | `1` | `route` in code mode: print the signals too. |
 | `ROUTE_JSON` | `1` | `route`: print one JSON object per prompt. |
@@ -245,7 +252,7 @@ defaults vary by command; calibrate before changing them.
 
 ## Settings that were removed
 
-jev-code no longer reads these. It starts with the default instead, and `jev-code doctor` and
+Kael no longer reads these. It starts with the default instead, and `kael doctor` and
 `/settings` say when one is still set.
 
 | Setting | Use instead |
