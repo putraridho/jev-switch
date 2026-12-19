@@ -219,7 +219,7 @@ mod running {
         let d = find_one(&config, "workers-first").unwrap();
         let mut a = app();
         a.workers = vec![WorkerChip { id: "w7-1".into(), provider: "codex".into(), running: true, age_ms: 42_000, activity: Some("cargo test".into()), asks: Some(Asked { tool: "Bash".into(), detail: "ls".into(), answers_in_ms: None }), ..Default::default() }];
-        a.providers = vec![ProviderChip { name: "claude".into(), used: Some(42), window: Some("5h".into()), other: Some((18, "week".into())), cooling: None, via: None, credit: None }];
+        a.providers = vec![ProviderChip { shared: None, name: "claude".into(), used: Some(42), window: Some("5h".into()), other: Some((18, "week".into())), cooling: None, via: None, credit: None }];
         a.context = Some(21);
         a.context_tokens = Some(41_203);
         let input = serde_json::to_string(&snapshot::snapshot(&a, 34, 30, Instant::now(), 1, true)).unwrap();
@@ -227,6 +227,17 @@ mod running {
         let shown: Vec<String> = ink_lines(&out, 50).iter().map(|l| plain(l)).collect();
         assert_eq!(shown, ["WORKERS 1", "? w1 codex  0:42", "  cargo test", "", "PLANS", "claude  42% 5h · 18% week", "", "CONTEXT  21% · 41k tokens"], "{out:?}");
         assert_eq!(ink_lines(&out, 50)[1][0].tone, Tone::Decide, "a worker that asks is in amber");
+    }
+
+    #[test]
+    fn a_plan_shared_with_another_product_says_so_in_the_snapshot() {
+        let mut a = app();
+        a.providers = vec![crate::app::screen_state::ProviderChip { shared: Some("ChatGPT"), name: "codex".into(), used: Some(71), window: Some("5h".into()), other: None, cooling: None, via: None, credit: None }];
+        let json = serde_json::to_value(snapshot::snapshot(&a, 34, 30, Instant::now(), 1, true)).unwrap();
+        assert_eq!(json["plans"][0]["shared_with"], "ChatGPT");
+        a.providers[0].shared = None;
+        let json = serde_json::to_value(snapshot::snapshot(&a, 34, 30, Instant::now(), 1, true)).unwrap();
+        assert!(json["plans"][0]["shared_with"].is_null());
     }
 
     fn settle(m: &mut PanelMod) {
