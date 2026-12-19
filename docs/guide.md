@@ -305,12 +305,17 @@ To skip the build, install a release. Every release attaches, for each platform,
 and a portable archive, each with a `.sha256` (the release notes have a table of which file is for
 which system):
 
-| System                                          | Installer                            | Installs to                               | Portable archive                      |
-| ----------------------------------------------- | ------------------------------------ | ----------------------------------------- | ------------------------------------- |
-| Debian, Ubuntu (x86_64, ARM64)                  | `jev-code-vX.Y.Z-linux-<arch>.deb`   | `/usr/bin`                                | `jev-code-vX.Y.Z-linux-<arch>.tar.gz` |
-| Fedora, RHEL, openSUSE (x86_64, ARM64)          | `jev-code-vX.Y.Z-linux-<arch>.rpm`   | `/usr/bin`                                | the same `.tar.gz`                    |
-| macOS (Intel `x86_64`, Apple Silicon `aarch64`) | `jev-code-vX.Y.Z-macos-<arch>.pkg`   | `/usr/local/bin`                          | `jev-code-vX.Y.Z-macos-<arch>.tar.gz` |
-| Windows 10/11 (64-bit `x86_64`, 32-bit `i686`)  | `jev-code-vX.Y.Z-windows-<arch>.msi` | `Program Files\jev-code`, added to `PATH` | `jev-code-vX.Y.Z-windows-<arch>.zip`  |
+| System                                          | Installer                        | Installs to                           | Portable archive                  |
+| ----------------------------------------------- | -------------------------------- | ------------------------------------- | --------------------------------- |
+| Debian, Ubuntu (x86_64, ARM64)                  | `kael-vX.Y.Z-linux-<arch>.deb`   | `/usr/bin`                            | `kael-vX.Y.Z-linux-<arch>.tar.gz` |
+| Fedora, RHEL, openSUSE (x86_64, ARM64)          | `kael-vX.Y.Z-linux-<arch>.rpm`   | `/usr/bin`                            | the same `.tar.gz`                |
+| macOS (Intel `x86_64`, Apple Silicon `aarch64`) | `kael-vX.Y.Z-macos-<arch>.pkg`   | `/usr/local/bin`                      | `kael-vX.Y.Z-macos-<arch>.tar.gz` |
+| Windows 10/11 (64-bit `x86_64`, 32-bit `i686`)  | `kael-vX.Y.Z-windows-<arch>.msi` | `Program Files\Kael`, added to `PATH` | `kael-vX.Y.Z-windows-<arch>.zip`  |
+
+The `.deb` and `.rpm` are the package `kael`, and installing one replaces the `jev-code` package
+of a release from before the rename; the Kael MSI likewise replaces the jev-code MSI and its
+`Program Files\jev-code`. Releases also carry `jev-code-vX.Y.Z-*` copies of the archive and the
+macOS `.pkg`, which only the `/update` of 1.58 and earlier uses.
 
 Each installer carries all six programs; the packages put the orchestrate mod in
 `<prefix>/share/kael/mods` (beside the programs on Windows), where `kael-claude` finds it when
@@ -329,9 +334,9 @@ into `%USERPROFILE%\.local\bin` (or the folder) instead. Every download's SHA-25
 The macOS `.pkg` is unsigned unless the release workflow has signing secrets (see the top of
 `.github/workflows/release.yml`); for an unsigned one opened from Finder, allow it in System Settings ›
 Privacy & Security (the install script's `installer -pkg` is not affected). Uninstall a package with
-`sudo apt remove jev-code`, `sudo dnf remove jev-code` (the packages keep the jev-code name for now), Windows'
+`sudo apt remove kael`, `sudo dnf remove kael` (`jev-code` for a package from before the rename), Windows'
 Installed apps, or on macOS
-`sudo rm /usr/local/bin/{kael,kael-ask,kael-delegate-mcp,kael-chat,kael-gateway,kael-claude} /usr/local/bin/jev-{code,ask,delegate-mcp,chat,gateway,claude}; sudo rm -r /usr/local/share/kael /usr/local/share/doc/jev-code; sudo pkgutil --forget dev.jev.code`.
+`sudo rm /usr/local/bin/{kael,kael-ask,kael-delegate-mcp,kael-chat,kael-gateway,kael-claude} /usr/local/bin/jev-{code,ask,delegate-mcp,chat,gateway,claude}; sudo rm -r /usr/local/share/kael /usr/local/share/doc/kael /usr/local/share/doc/jev-code; sudo pkgutil --forget dev.jev.code`.
 A source checkout or portable copy is removed by `/uninstall` inside Kael (or `kael uninstall`),
 `scripts/install.sh --uninstall [dest]`, or `scripts/install-release.sh --uninstall [--portable] [dest]`;
 on Windows, `install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]`. These remove the programs and

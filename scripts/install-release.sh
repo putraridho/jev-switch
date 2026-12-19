@@ -14,8 +14,8 @@
 # To build from a clone instead, use scripts/install.sh.
 #
 # The programs are kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude;
-# each older jev-* name is a link to its program. The package is still called jev-code. A
-# release from before the rename (1.58 and earlier) has only the jev-* programs and the
+# each older jev-* name is a link to its program. The package is called kael, and installing it
+# replaces the jev-code package of a release from before the rename. A release from before the rename (1.58 and earlier) has only the jev-* programs and the
 # jev-orchestrate mod: those are installed as that release expects, and `jev-code` runs it.
 #
 # `--uninstall` removes what this script installed: the native package, the portable programs
@@ -66,24 +66,27 @@ if [ "$mode" = uninstall ]; then
   if [ "$portable" = no ]; then
     case "$os" in
       Linux)
-        if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W -f='${Status}' jev-code 2>/dev/null | grep -q 'install ok installed'; then
-          as_root apt-get remove -y jev-code || status=1
-          echo "uninstalled the jev-code .deb package"
-        elif command -v rpm >/dev/null 2>&1 && rpm -q jev-code >/dev/null 2>&1; then
-          if command -v dnf >/dev/null 2>&1; then as_root dnf remove -y jev-code || status=1
-          elif command -v yum >/dev/null 2>&1; then as_root yum remove -y jev-code || status=1
-          else as_root zypper --non-interactive remove jev-code || status=1
+        # The package is kael, or jev-code when it came from a release from before the rename.
+        for package in kael jev-code; do
+          if command -v dpkg-query >/dev/null 2>&1 && dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
+            as_root apt-get remove -y "$package" || status=1
+            echo "uninstalled the $package .deb package"
+          elif command -v rpm >/dev/null 2>&1 && rpm -q "$package" >/dev/null 2>&1; then
+            if command -v dnf >/dev/null 2>&1; then as_root dnf remove -y "$package" || status=1
+            elif command -v yum >/dev/null 2>&1; then as_root yum remove -y "$package" || status=1
+            else as_root zypper --non-interactive remove "$package" || status=1
+            fi
+            echo "uninstalled the $package .rpm package"
           fi
-          echo "uninstalled the jev-code .rpm package"
-        fi
+        done
         ;;
       Darwin)
         if command -v pkgutil >/dev/null 2>&1 && pkgutil --pkg-info dev.jev.code >/dev/null 2>&1; then
           for p in $programs $old_programs; do as_root rm -f -- "/usr/local/bin/$p" || status=1; done
           as_root rm -rf -- /usr/local/share/kael /usr/local/share/jev-router || status=1
-          as_root rm -rf -- /usr/local/share/doc/jev-code || status=1
+          as_root rm -rf -- /usr/local/share/doc/kael /usr/local/share/doc/jev-code || status=1
           as_root pkgutil --forget dev.jev.code >/dev/null 2>&1 || status=1
-          echo "uninstalled the jev-code .pkg"
+          echo "uninstalled the Kael .pkg"
         fi
         ;;
     esac
@@ -108,9 +111,15 @@ case "$os-$arch" in
 esac
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-tag="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
+release="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest")" || release=""
+tag="$(printf '%s\n' "$release" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
 case "$tag" in v[0-9]*) ;; *) echo "could not find the newest release of $repo" >&2; exit 1 ;; esac
-name="jev-code-$tag-$platform"
+# A release's files are named kael-*; one from before the rename named them jev-code-*.
+name="kael-$tag-$platform"
+case "$release" in
+  *"\"$name."*) ;;
+  *) name="jev-code-$tag-$platform" ;;
+esac
 base="https://github.com/$repo/releases/download/$tag"
 
 # Download <file> and its .sha256 into $work and check it; fails (returns 1) if either is missing.

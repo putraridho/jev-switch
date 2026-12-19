@@ -6,7 +6,8 @@
 #   .\install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]
 #
 # By default it runs the release's MSI for this Windows (64-bit or 32-bit): Kael goes to
-# Program Files\jev-code, which the MSI adds to PATH (Windows asks for administrator approval).
+# Program Files\Kael (Program Files\jev-code for a release from before the rename), which the MSI
+# adds to PATH (Windows asks for administrator approval). The Kael MSI replaces the jev-code one.
 # Update by running this script again, or by installing the newer MSI. With -Portable or -Dest,
 # or when the release has no MSI, it unpacks the zip into Dest instead (default
 # %USERPROFILE%\.local\bin, no administrator needed), and `kael update` (or /update inside
@@ -34,31 +35,32 @@ $programFiles = 'kael-ask.exe', 'kael-delegate-mcp.exe', 'kael-chat.exe', 'kael-
 $oldFiles = 'jev-ask.exe', 'jev-delegate-mcp.exe', 'jev-chat.exe', 'jev-gateway.exe', 'jev-claude.ps1', 'jev-claude.cmd', 'jev-code.exe'
 $portableFiles = $programFiles + $oldFiles
 
-# The jev-code MSI entries Windows lists for this machine and user.
-function Get-JevEntries {
+# The Kael MSI entries Windows lists for this machine and user, and the jev-code ones from
+# before the rename.
+function Get-KaelEntries {
     $keys = @(
         'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
         'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
         'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
     )
-    Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq 'jev-code' }
+    Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -in 'Kael', 'jev-code' }
 }
 
 if ($Uninstall) {
     Stop-Process -Name 'kael-gateway', 'jev-gateway' -ErrorAction SilentlyContinue
     $status = 0
     if (-not $Portable) {
-        foreach ($entry in Get-JevEntries) {
+        foreach ($entry in Get-KaelEntries) {
             try {
                 if ($entry.WindowsInstaller -eq 1) {
                     $p = Start-Process msiexec.exe -ArgumentList '/x', $entry.PSChildName, '/quiet', '/norestart' -Wait -PassThru
                     if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "msiexec exited with $($p.ExitCode)" }
-                    Write-Host 'uninstalled the jev-code MSI'
+                    Write-Host "uninstalled the $($entry.DisplayName) MSI"
                 } else {
-                    Write-Host "jev-code is registered with this uninstaller; run it to remove that copy: $($entry.UninstallString)"
+                    Write-Host "$($entry.DisplayName) is registered with this uninstaller; run it to remove that copy: $($entry.UninstallString)"
                 }
             } catch {
-                Write-Warning "could not uninstall jev-code: $_"
+                Write-Warning "could not uninstall $($entry.DisplayName): $_"
                 $status = 1
             }
         }
@@ -85,12 +87,14 @@ $platform = switch ($arch) {
     'ARM64' { 'windows-x86_64' }
     default { throw "no prebuilt Kael for Windows $arch" }
 }
-$latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'jev-code-installer' }
+$latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'kael-installer' }
 $tag = $latest.tag_name
 if ($tag -notmatch '^v[0-9][0-9A-Za-z.+-]*$') { throw "could not find the newest release of $repo" }
-$name = "jev-code-$tag-$platform"
 $base = "https://github.com/$repo/releases/download/$tag"
 $assets = @($latest.assets | ForEach-Object { $_.name })
+# A release's files are named kael-*; one from before the rename named them jev-code-*.
+$name = "kael-$tag-$platform"
+if (-not ($assets -contains "$name.zip")) { $name = "jev-code-$tag-$platform" }
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("jev-install-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 
@@ -117,8 +121,9 @@ try {
             throw "the MSI failed (msiexec exit code $($p.ExitCode)); run again with -Portable to install without administrator rights"
         }
         $dir = if ($platform -eq 'windows-i686' -and ${env:ProgramFiles(x86)}) { ${env:ProgramFiles(x86)} } else { $env:ProgramFiles }
-        $command = if (Test-Path (Join-Path $dir 'jev-code\kael.exe')) { 'kael' } else { 'jev-code' }
-        Write-Host "installed Kael $tag in $dir\jev-code and added it to PATH (open a new terminal to use it)"
+        $folder = if (Test-Path (Join-Path $dir 'Kael')) { 'Kael' } else { 'jev-code' }
+        $command = if (Test-Path (Join-Path $dir "$folder\kael.exe")) { 'kael' } else { 'jev-code' }
+        Write-Host "installed Kael $tag in $dir\$folder and added it to PATH (open a new terminal to use it)"
         # An earlier zip install would shadow the MSI's copy of the mod (kael-claude looks there first).
         $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
         foreach ($oldMod in @((Join-Path $mods 'kael-orchestrate'), (Join-Path $oldMods 'jev-orchestrate'))) {

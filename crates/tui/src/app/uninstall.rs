@@ -41,10 +41,10 @@ pub struct Outcome {
 /// The command that removes a copy a native package installed.
 pub fn package_command(kind: &str) -> String {
     match kind {
-        "deb" => "sudo apt-get remove jev-code".into(),
-        "rpm" => "sudo dnf remove jev-code (or yum / zypper remove jev-code)".into(),
+        "deb" => "sudo apt-get remove kael".into(),
+        "rpm" => "sudo dnf remove kael (or yum / zypper remove kael)".into(),
         "pkg" => "sudo rm -f /usr/local/bin/kael /usr/local/bin/jev-code /usr/local/bin/{kael,jev}-{ask,delegate-mcp,chat,gateway,claude} && sudo pkgutil --forget dev.jev.code".into(),
-        "msi" => "Settings > Apps > jev-code > Uninstall".into(),
+        "msi" => "Settings > Apps > Kael > Uninstall".into(),
         other => format!("your package manager (the .{other} package)"),
     }
 }

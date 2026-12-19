@@ -46,6 +46,11 @@ pub const PROGRAMS: [&str; 6] = ["kael", "kael-ask", "kael-delegate-mcp", "kael-
 /// The programs' older names, in the same order as [`PROGRAMS`]: each still runs its program.
 pub const OLD_PROGRAMS: [&str; 6] = ["jev-code", "jev-ask", "jev-delegate-mcp", "jev-chat", "jev-gateway", "jev-claude"];
 
+/// What a release's files are named before `-<tag>-<platform>`, newest first: releases from
+/// before the rename name them `jev-code`, and newer ones carry both names (the older for the
+/// `/update` of 1.58 and earlier), so the first that a release has is the one used.
+pub const RELEASE_NAMES: [&str; 2] = ["kael", "jev-code"];
+
 /// The mod kael-claude loads, shipped beside the programs under `mods/`.
 pub const MOD: &str = "kael-orchestrate";
 
@@ -190,6 +195,9 @@ pub struct Release {
     pub version: String,
     /// `v1.14.0`.
     pub tag: String,
+    /// What its files for this platform are named, and the folder at the top of its archive:
+    /// `kael-v1.14.0-linux-x86_64` (see [`RELEASE_NAMES`]).
+    pub name: String,
     /// Where the release is described, for the person to read.
     pub page: String,
     pub platform: Platform,
@@ -210,7 +218,7 @@ pub struct Download {
 impl Release {
     /// The folder at the top of the tarball.
     fn top_dir(&self) -> String {
-        format!("jev-code-{}-{}", self.tag, self.platform.name())
+        self.name.clone()
     }
 
     /// The archive's file name on the release page.
@@ -249,13 +257,18 @@ fn tag_version(tag: &str) -> Option<&str> {
 pub fn parse_release(json: &str, platform: Platform, allow: Allow) -> Result<Release, String> {
     let api: ApiRelease = serde_json::from_str(json).map_err(|e| format!("the release answer was not understood: {e}"))?;
     let version = tag_version(&api.tag_name).ok_or_else(|| format!("the newest release has an unusable tag ({:?})", api.tag_name))?.to_string();
-    let archive = format!("jev-code-{}-{}.{}", api.tag_name, platform.name(), platform.archive().extension());
-    let checksum = format!("{archive}.sha256");
     let find = |name: &str| api.assets.iter().find(|a| a.name == name).map(|a| a.browser_download_url.clone());
-    let (Some(archive_url), Some(checksum_url)) = (find(&archive), find(&checksum)) else {
+    let extension = platform.archive().extension();
+    let found = RELEASE_NAMES.iter().find_map(|prefix| {
+        let name = format!("{prefix}-{}-{}", api.tag_name, platform.name());
+        let archive = format!("{name}.{extension}");
+        Some((find(&archive)?, find(&format!("{archive}.sha256"))?, name))
+    });
+    let Some((archive_url, checksum_url, name)) = found else {
+        let archive = format!("{}-{}-{}.{extension}", RELEASE_NAMES[0], api.tag_name, platform.name());
         return Err(format!("release {} has no {archive} (with its .sha256) for this platform", api.tag_name));
     };
-    let pkg = format!("jev-code-{}-{}.pkg", api.tag_name, platform.name());
+    let pkg = format!("{name}.pkg");
     let package = match (platform.is_macos(), find(&pkg), find(&format!("{pkg}.sha256"))) {
         (true, Some(url), Some(checksum_url)) => Some(Download { url, checksum_url }),
         _ => None,
@@ -264,7 +277,7 @@ pub fn parse_release(json: &str, platform: Platform, allow: Allow) -> Result<Rel
     if let Some(bad) = [&archive_url, &checksum_url].into_iter().chain(package_urls).find(|u| !allow.permits(u)) {
         return Err(format!("release {} points at {bad}, which is not an https address", api.tag_name));
     }
-    Ok(Release { version, tag: api.tag_name, page: api.html_url, platform, archive_url, checksum_url, package, allow })
+    Ok(Release { version, tag: api.tag_name, name, page: api.html_url, platform, archive_url, checksum_url, package, allow })
 }
 
 /// `curl` one URL: its body, or written to `dest`. Fails on an HTTP error, and stays within
@@ -274,7 +287,7 @@ fn fetch(url: &str, dest: Option<&Path>, max_bytes: u64, allow: Allow) -> Result
     cmd.args(["--fail", "--silent", "--show-error", "--location", "--connect-timeout", "15", "--max-time", "600"])
         .args(["--proto", allow.protocols(), "--proto-redir", allow.protocols()])
         .args(["--max-filesize", &max_bytes.to_string()])
-        .args(["-H", "User-Agent: jev-code-updater", "-H", "Accept: application/vnd.github+json, application/octet-stream"]);
+        .args(["-H", "User-Agent: kael-updater", "-H", "Accept: application/vnd.github+json, application/octet-stream"]);
     if let Some(dest) = dest {
         cmd.arg("--output").arg(dest);
     }
@@ -705,7 +718,31 @@ mod tests {
         assert_eq!((r.version.as_str(), r.archive_url.as_str(), r.checksum_url.as_str()), ("1.14.0", "https://h/lin.tgz", "https://h/lin.sha"));
         assert_eq!(r.top_dir(), "jev-code-v1.14.0-linux-x86_64");
         let none = parse_release(&json, Platform::MacosAarch64, Allow::HttpsOnly);
-        assert!(none.unwrap_err().contains("no jev-code-v1.14.0-macos-aarch64.tar.gz"), "a build without its checksum is refused");
+        assert!(none.unwrap_err().contains("no kael-v1.14.0-macos-aarch64.tar.gz"), "a build without its checksum is refused");
+    }
+
+    #[test]
+    fn a_release_with_both_names_is_read_by_its_kael_files() {
+        let json = api(
+            "v1.60.0",
+            &[
+                ("jev-code-v1.60.0-macos-aarch64.tar.gz", "https://h/old.tgz"),
+                ("jev-code-v1.60.0-macos-aarch64.tar.gz.sha256", "https://h/old.sha"),
+                ("jev-code-v1.60.0-macos-aarch64.pkg", "https://h/old.pkg"),
+                ("jev-code-v1.60.0-macos-aarch64.pkg.sha256", "https://h/oldpkg.sha"),
+                ("kael-v1.60.0-macos-aarch64.tar.gz", "https://h/new.tgz"),
+                ("kael-v1.60.0-macos-aarch64.tar.gz.sha256", "https://h/new.sha"),
+                ("kael-v1.60.0-macos-aarch64.pkg", "https://h/new.pkg"),
+                ("kael-v1.60.0-macos-aarch64.pkg.sha256", "https://h/newpkg.sha"),
+                ("kael-v1.60.0-linux-x86_64.tar.gz", "https://h/lin.tgz"),
+            ],
+        );
+        let mac = parse_release(&json, Platform::MacosAarch64, Allow::HttpsOnly).unwrap();
+        assert_eq!((mac.top_dir().as_str(), mac.archive_url.as_str(), mac.checksum_url.as_str()), ("kael-v1.60.0-macos-aarch64", "https://h/new.tgz", "https://h/new.sha"));
+        assert_eq!((mac.archive_name().as_str(), mac.package_name().as_str()), ("kael-v1.60.0-macos-aarch64.tar.gz", "kael-v1.60.0-macos-aarch64.pkg"));
+        assert_eq!(mac.package, Some(Download { url: "https://h/new.pkg".into(), checksum_url: "https://h/newpkg.sha".into() }));
+        let lin = parse_release(&json, Platform::LinuxX86_64, Allow::HttpsOnly);
+        assert!(lin.unwrap_err().contains("no kael-v1.60.0-linux-x86_64.tar.gz"), "a kael archive without its checksum is not used");
     }
 
     #[test]
@@ -801,6 +838,7 @@ mod tests {
             package: None,
             version: "2.0.0".into(),
             tag: "v2.0.0".into(),
+            name: top.to_string(),
             page: String::new(),
             platform: Platform::LinuxX86_64,
             archive_url: format!("file://{}", archive.display()),
