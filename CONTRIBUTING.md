@@ -1,4 +1,4 @@
-# Contributing to jev-router
+# Contributing to Kael
 
 This file says plainly what we want and what we do not want right now, so you can tell quickly
 whether a change is worth your time. The current plan lives in [`NEXT.md`](NEXT.md) section 0;
@@ -6,10 +6,10 @@ read it before proposing anything that is not a bug fix.
 
 ## What we want
 
-- **Bug fixes.** Please send them. Small, tested fixes to `jev-code`, `jev-claude` or the routing
+- **Bug fixes.** Please send them. Small, tested fixes to `kael`, `kael-claude` or the routing
   core are welcome at any time.
 - **Clear bug reports.** Use the bug report template. A repro plus the output of
-  `jev-code doctor` gets a fix much faster than a one-line description.
+  `kael doctor` gets a fix much faster than a one-line description.
 
 ## What is gated
 
