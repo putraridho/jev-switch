@@ -3,6 +3,7 @@ use std::path::Path;
 
 use kael::backend::infrastructure::gemini::gemini_cli::auth::AUTH_ENV_VARS;
 use kael::backend::infrastructure::grok::grok_cli::API_KEY_ENV;
+use kael::shared::infrastructure::env_file::kael_twin;
 
 const EXAMPLE: &str = include_str!("../.kael.env.example");
 const REFERENCE: &str = include_str!("../docs/configuration.md");
@@ -64,8 +65,9 @@ fn reference_covers_public_file_backed_configuration_readers() {
     public_file_keys(&Path::new(env!("CARGO_MANIFEST_DIR")).join("crates"), &mut required);
     assert!(!required.is_empty(), "configuration reader scan found no keys");
     let documented = reference_keys();
-    let missing: Vec<_> = required.iter().filter(|key| !documented.contains(key.as_str())).collect();
-    assert!(missing.is_empty(), "file-backed settings missing from docs/configuration.md: {missing:?}");
+    let named = |key: &str| documented.contains(key) || kael_twin(key).is_some_and(|kael| documented.contains(kael.as_str()));
+    let missing: Vec<_> = required.iter().filter(|key| !named(key.as_str())).collect();
+    assert!(missing.is_empty(), "file-backed settings missing from docs/configuration.md (by their JEV_ or KAEL_ name): {missing:?}");
 }
 
 #[test]
