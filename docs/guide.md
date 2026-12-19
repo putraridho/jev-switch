@@ -82,11 +82,12 @@ without being routed, at most `KAEL_GATEWAY_MAX_INFLIGHT` (32) requests run at o
 non-loopback `KAEL_GATEWAY_ADDR` is refused unless `KAEL_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `kael-delegate-mcp` is installed, `kael-claude` also attaches it to Claude
-Code as the MCP server `kael` (`mcp__kael__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
+Code as the MCP server `kael` (`mcp__kael__list_models`, `delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
 hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity,
 Grok and DeepSeek); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `kael`
-(see "Orchestration across providers"; Jev picks the worker, the tool has no model parameter).
+(see "Orchestration across providers"; Kael picks every worker, and Claude cannot choose its
+provider or model). [The delegate server](delegate-server.md) lists every tool and input.
 Claude Code asks before each use like any MCP tool. The server's config is written to
 `<state dir>/mcp-delegate-claude-<folder hash>.json` (0600) at each start. `KAEL_DELEGATE=off`
 starts `kael-claude` without it.
@@ -743,7 +744,9 @@ bad command line). A one-shot starts a fresh conversation and leaves your saved 
 `-c` / `--continue` resumes the most recent saved session of the folder (in a session, or with `-p`).
 `-m`/`--model <target>` starts pinned (as `/model`), `--mode <mode>` starts in a permission mode (as `/mode`).
 `--no-color` or `NO_COLOR=1` turns colours and the live line off. A turn of 15 s or more rings
-the terminal bell when it ends (`KAEL_BELL=off` to silence it). `kael doctor` exits 1 when
+the terminal bell when it ends (`KAEL_BELL=off` to silence it). In a session the window title
+starts with `?` while anything waits on you (an approval, a question, a worker's question),
+and a new wait rings the bell once when you have not pressed a key for 15 s. `kael doctor` exits 1 when
 something is a Problem.
 
 `-p ... --output-format json` prints one JSON object on stdout
@@ -757,7 +760,9 @@ not stop the loop.
 Custom commands, skills and recipes are markdown files in `.kael/commands/`,
 `.kael/skills/` and `.kael/recipes/` (or the same folders in `~/.config/kael`): `$ARGUMENTS`
 and `$1` fill in, a `## step` heading per turn in a recipe. `/extensions`, `/recipe`, `/hooks`
-list them; hooks (`hooks.json`) run shell commands before and after tool calls and at turn end,
+list them; hooks (`hooks.json`) run shell commands before and after tool calls, at turn end, and when
+something new waits on you in a session (`needs_you`, with the tool and one line such as
+`w2: Bash rm -rf target` in its JSON, so `notify-send` can tell you while you are away),
 and a project's own hooks stay off until `/hooks trust`, which shows the exact commands it
 approves. The trust is for the file as it is then: any change to `.kael/hooks.json` (a pull, a
 branch switch, an agent's edit) turns the project's hooks off again until you trust it anew.
@@ -1008,6 +1013,20 @@ without supporting evidence. Plain continuations and sufficiently confident simp
 skip Jev (`KAEL_CASCADE=off` asks every time). Corrections, questions, images and security cues
 still go through Jev. [Evaluation and retraining](routing-evaluation.md) records the split,
 agreement measurements and remaining quality limits.
+
+A short prompt that points at an attached picture ("fix this", "what's wrong here?", at most
+12 words) sends Jev the first PNG or JPEG that can be made to fit with the routing question,
+since the ask may be written inside the picture. A picture with a side over 1568 pixels, such
+as a Retina screenshot, is scaled down to 1568 on its longer side, turned upright by its EXIF
+orientation and sent as a JPEG, as is one over 1 MiB, so the upload fits the routing wait.
+One under 280 pixels on a side, or so long and thin it would end up that way, is passed
+over. If Jev refuses the picture, it is asked again without it. Pictures are not sent when
+you have privacy rules (`privacy.rules`), since a picture cannot be checked for what those
+rules cover. On Jev 1.16 a picture moved a screenshot whose text asked a hard question to the
+strong model, while pictures with no question in them did not change the route. One picture
+adds about 2,400 input tokens to the judgment, and scaling one down takes about 0.2 seconds.
+A longer prompt is routed on its words alone; the model gets every picture, at full size,
+either way.
 
 #### Context windows and prompt caches are per backend
 
@@ -1292,7 +1311,7 @@ conversation whose planner started it (its saved session's name), and reloaded a
 by that conversation only. `/agents`, `/workflows` and the worker rows above the box list only
 this conversation's workers, so Kael in another terminal, even in the same folder, never
 shows or adopts them. Checkouts older than 24 hours and unlisted worker checkouts under `worktrees/` are removed at
-startup (only folders named like a worker's own, `w<tag>-<n>`) and `git worktree prune` runs. **Automatic worker selection by default, with optional explicit targeting:** omitting `provider`, `model`, and `effort` on `delegate` lets Jev choose the worker model automatically using hard rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs never go to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls read-only may use Light only if Jev agrees it does not edit), workers are spread across providers by plan usage and by workers already running, a provider whose plan window is fully used (as it last reported) is not a worker option until the window resets, and a worker that hits a limit, a login or an entitlement failure is retried once on the next pick. When the planner wants a specific harness or model (for example, a multi-model review), it can call `list_models` to see ready providers and pass optional `provider`, `model`, and/or `effort` (`low`, `medium`, `high`) on `delegate`; explicit targets still enforce readiness, spent-plan exclusion, and security rules. `wait` also accepts `any: true` to return as soon as at least one worker finishes instead of waiting for every running task. Planners can be claude, codex,
+startup (only folders named like a worker's own, `w<tag>-<n>`) and `git worktree prune` runs. **Kael picks every worker:** the planner never chooses a worker's provider or model, whichever client it is, and `delegate` refuses a call that names either. Kael picks using hard rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs never go to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls read-only may use Light only if Jev agrees it does not edit), workers are spread across providers by plan usage and by workers already running, a provider whose plan window is fully used (as it last reported) is not a worker option until the window resets, and a worker that hits a limit, a login or an entitlement failure is retried once on the next pick. The planner may pass `effort` (`low`, `medium`, `high`) on `delegate`, and `list_models` shows what Kael can pick from right now, for information only. `wait` also accepts `any: true` to return as soon as at least one worker finishes instead of waiting for every running task. Planners can be claude, codex,
 and deepseek: gemini and grok cannot take the tool yet, so they are never chosen as
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`

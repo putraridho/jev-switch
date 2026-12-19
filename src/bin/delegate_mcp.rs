@@ -1,11 +1,13 @@
-//! delegate_mcp: the MCP server that gives an orchestration PLANNER its `delegate`,
-//! `wait`, `show_diff`, `merge`, `discard` and `undo` tools. A planner CLI (Claude Code, Codex)
-//! starts it as a stdio child: newline-delimited JSON-RPC 2.0, one message per line.
+//! delegate_mcp: the MCP server that gives an orchestration PLANNER its `list_models`,
+//! `delegate`, `wait`, `show_diff`, `merge`, `discard` and `undo` tools. A planner CLI (Claude
+//! Code, Codex) starts it as a stdio child: newline-delimited JSON-RPC 2.0, one message per line.
 //!
-//! The tool has NO model parameter. Which worker model runs a piece is Jev's decision
-//! (see `kael::orchestration::application::delegator::Delegator`); anything the planner says about models is ignored.
+//! Kael picks every worker's provider and model, whichever planner calls it: `delegate`
+//! refuses `provider` and `model`, and takes only an optional `effort` (see
+//! `kael::orchestration::application::delegator::Delegator`). docs/delegate-server.md
+//! is the reference.
 //!
-//!   delegate_mcp [--dir <project dir>] [--planner <provider:model>]
+//!   delegate_mcp [--dir <project dir>] [--planner <provider:model>] [--avoid <provider:model>,...] [--conversation <key>]
 //!
 //! Provider probing and Jev are set up lazily on the first `delegate` call, so the
 //! handshake is instant. Stdout is the protocol channel: this binary prints nothing else

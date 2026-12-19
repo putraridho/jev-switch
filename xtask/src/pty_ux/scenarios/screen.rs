@@ -737,6 +737,10 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
     std::fs::create_dir_all(&pilot)?;
     std::fs::write(path_in(&pilot, "w8-1.open"), "")?;
     let inbox = |id: &str| std::fs::read_to_string(path_in(&pilot, &format!("{id}.in"))).unwrap_or_default();
+    let told = path_in(&w.tmp, "needs-you.json");
+    let config = path_in(&w.home, ".config/kael");
+    std::fs::create_dir_all(&config)?;
+    std::fs::write(path_in(&config, "hooks.json"), serde_json::json!({"hooks":[{"event":"needs_you","run":format!("cat > '{told}'")}]}).to_string())?;
     let mut p = Pty::start(w, &["-c", &w.repo], "pilot", Some(w.env(FULL)), 140, 34)?;
     p.expect("ask anything", 15, "the input")?;
     p.send("/worker w1\r")?;
@@ -848,11 +852,27 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
     p.settle(0.4)?;
 
     // Back in the chat, a question from w1 shows in the panel, and ctrl t opens it.
+    let _ = std::fs::remove_file(&told);
+    let mark = p.raw.len();
     std::fs::write(path_in(&pilot, "w8-1.ask"), r#"{"n":3,"tool":"Bash","detail":"git push"}"#)?;
     on_screen(&mut p, "? w1 asks · Bash", 5, "the panel's NEEDS YOU card for a waiting question")?;
     on_screen(&mut p, "no in 0:", 2, "how long until its rules answer no")?;
     on_screen(&mut p, "  git push", 2, "what the question would run")?;
     on_screen(&mut p, "ctrl t, then y or n", 2, "the card says how to answer")?;
+    if !String::from_utf8_lossy(&p.raw[mark..]).contains("\x1b]0;? ") {
+        fail!("the window title should say something waits on you");
+    }
+    let mut hook = String::new();
+    for _ in 0..40 {
+        hook = std::fs::read_to_string(&told).unwrap_or_default();
+        if hook.contains("w1: Bash git push") {
+            break;
+        }
+        p.settle(0.1)?;
+    }
+    if !hook.contains(r#""event":"needs_you""#) || !hook.contains("w1: Bash git push") {
+        fail!("the needs_you hook should run once the question waits, got {hook:?}");
+    }
     p.send("\x14")?;
     p.expect("asks to run", 5, "ctrl t opens the worker that asks, with its card")?;
     std::fs::remove_file(path_in(&pilot, "w8-1.ask"))?;

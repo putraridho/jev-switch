@@ -146,3 +146,27 @@ fn only_deepseek_v4_pro_is_blind_to_attached_images() {
     let blind: Vec<&str> = models().iter().filter(|m| !sees_images(m)).map(|m| m.id).collect();
     assert_eq!(blind, ["deepseek-v4-pro"]);
 }
+
+#[test]
+fn gemini_helium_is_routed_beside_hydrogen_and_ranks_by_its_own_evidence() {
+    use crate::domain::evidence::{measured, Basis};
+    let helium = find(Gemini, "gemini-helium").expect("Helium is in the catalog");
+    assert_eq!((helium.tier, helium.routed, helium.only_when_listed), (Tier::Everyday, true, false));
+    for t in [TaskType::Unclear, TaskType::Docs, TaskType::Explain] {
+        assert!(measured(helium, Basis::Task(t)).is_some(), "its Intelligence Index of 55 counts for {t}");
+    }
+    for t in [TaskType::Feature, TaskType::Frontend, TaskType::SimpleEdit] {
+        assert!(measured(helium, Basis::Task(t)).is_none(), "no coding figure for Helium yet, so {t} has it unmeasured");
+    }
+    for t in [TaskType::Feature, TaskType::Unclear, TaskType::Docs, TaskType::Explain] {
+        let chain = default_chain(t, false);
+        let at = |id: &str| chain.iter().position(|s| s.id == id).unwrap_or_else(|| panic!("{id} not in the {t} chain"));
+        assert!(at("gemini-4-hydrogen") < at("gemini-helium"), "Hydrogen comes first for {t} while both are listed");
+    }
+}
+
+#[test]
+fn gpt_5_6_sol_and_terra_are_gone_and_luna_stays_superseded() {
+    assert!(find(Codex, "gpt-5.6-sol").is_none() && find(Codex, "gpt-5.6-terra").is_none(), "retired from Codex on 2026-12-23");
+    assert!(find(Codex, "gpt-5.6-luna").is_some_and(|m| !m.routed));
+}
