@@ -47,11 +47,15 @@ pub const PROGRAMS: [&str; 6] = ["kael", "kael-ask", "kael-delegate-mcp", "kael-
 pub const OLD_PROGRAMS: [&str; 6] = ["jev-code", "jev-ask", "jev-delegate-mcp", "jev-chat", "jev-gateway", "jev-claude"];
 
 /// The mod kael-claude loads, shipped beside the programs under `mods/`.
-const MOD: &str = "jev-orchestrate";
+pub const MOD: &str = "kael-orchestrate";
+
+/// The mod's name before the rename, in the older mods folder ([`old_mods_dir`]).
+pub const OLD_MOD: &str = "jev-orchestrate";
 
 /// The file a native package installs to say it owns the programs; it holds the package's kind
-/// (`deb`, `rpm`, `pkg` or `msi`). On Unix it is `<prefix>/share/jev-router/package` beside
-/// `<prefix>/bin`; on Windows it sits in the install folder itself.
+/// (`deb`, `rpm`, `pkg` or `msi`). On Unix it is `<prefix>/share/kael/package` beside
+/// `<prefix>/bin` (`<prefix>/share/jev-router/package` for packages from before the rename); on
+/// Windows it sits in the install folder itself.
 pub const PACKAGE_MARKER: &str = "package";
 
 /// Bounds on what is downloaded.
@@ -336,19 +340,20 @@ fn resolve_install_dir(exe: &Path) -> Result<PathBuf, String> {
     parent.canonicalize().map_err(|e| format!("cannot tell where Kael is installed: {e}"))
 }
 
-/// Where a native package's [`PACKAGE_MARKER`] is for programs installed in `dir`.
-fn package_marker(dir: &Path) -> PathBuf {
+/// Where a native package's [`PACKAGE_MARKER`] is for programs installed in `dir`, then where a
+/// package from before the rename put it.
+fn package_markers(dir: &Path) -> Vec<PathBuf> {
     if cfg!(windows) {
-        dir.join(PACKAGE_MARKER)
-    } else {
-        dir.parent().unwrap_or(dir).join("share").join("jev-router").join(PACKAGE_MARKER)
+        return vec![dir.join(PACKAGE_MARKER)];
     }
+    let share = dir.parent().unwrap_or(dir).join("share");
+    vec![share.join("kael").join(PACKAGE_MARKER), share.join("jev-router").join(PACKAGE_MARKER)]
 }
 
 /// The kind of native package (`deb`, `rpm`, `pkg`, `msi`) the programs in `dir` were installed
 /// from, or `None` for an archive install that `/update` may replace itself.
 pub fn package_kind(dir: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(package_marker(dir)).ok()?;
+    let text = package_markers(dir).iter().find_map(|m| std::fs::read_to_string(m).ok())?;
     let kind = text.trim();
     (!kind.is_empty() && kind.len() <= 8 && kind.chars().all(|c| c.is_ascii_alphanumeric())).then(|| kind.to_ascii_lowercase())
 }
@@ -358,10 +363,18 @@ pub fn installed_package() -> Option<String> {
     install_dir().ok().as_deref().and_then(package_kind)
 }
 
+fn data_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| Path::new(&h).join(".local/share")))
+}
+
 /// Where `kael-claude` loads the orchestrate mod from.
 pub fn mods_dir() -> Option<PathBuf> {
-    let data = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| Path::new(&h).join(".local/share")))?;
-    Some(data.join("jev-router/mods"))
+    Some(data_dir()?.join("kael/mods"))
+}
+
+/// Where installs from before the rename put the mod ([`OLD_MOD`]).
+pub fn old_mods_dir() -> Option<PathBuf> {
+    Some(data_dir()?.join("jev-router/mods"))
 }
 
 /// The hash a `.sha256` file names: its first word, 64 hex digits, lower-cased.
@@ -592,7 +605,7 @@ fn stage_program(from: &Path, stage: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Replace `<mods>/jev-orchestrate` with the shipped copy, through a sibling so a failure
+/// Replace `<mods>/kael-orchestrate` with the shipped copy, through a sibling so a failure
 /// leaves the old one.
 fn install_mod(shipped: &Path, mods: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(mods)?;
@@ -627,6 +640,11 @@ fn stop_gateway() {
 pub fn apply(release: &Release, on_line: &mut dyn FnMut(&str)) -> Result<String, String> {
     let dir = install_dir()?;
     install(release, &dir, mods_dir().as_deref(), on_line)?;
+    if let Some(old) = old_mods_dir().map(|d| d.join(OLD_MOD)).filter(|m| m.is_dir()) {
+        if std::fs::remove_dir_all(&old).is_ok() {
+            on_line(&format!("removed the older {OLD_MOD} mod; {MOD} replaces it"));
+        }
+    }
     stop_gateway();
     Ok(release.version.clone())
 }
@@ -731,11 +749,16 @@ mod tests {
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         assert_eq!(package_kind(&bin), None, "an archive install has no marker");
-        let marker = package_marker(&bin);
+        let markers = package_markers(&bin);
+        let older = markers.last().unwrap();
+        std::fs::create_dir_all(older.parent().unwrap()).unwrap();
+        std::fs::write(older, "rpm\n").unwrap();
+        assert_eq!(package_kind(&bin).as_deref(), Some("rpm"), "a package from before the rename");
+        let marker = &markers[0];
         std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
-        std::fs::write(&marker, "deb\n").unwrap();
+        std::fs::write(marker, "deb\n").unwrap();
         assert_eq!(package_kind(&bin).as_deref(), Some("deb"));
-        std::fs::write(&marker, "../../etc").unwrap();
+        std::fs::write(marker, "../../etc").unwrap();
         assert_eq!(package_kind(&bin), None, "only a short word is a kind");
         let _ = std::fs::remove_dir_all(&root);
     }

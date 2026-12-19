@@ -82,6 +82,9 @@ pub async fn run() -> Result<()> {
     });
     let http = Http::new()
         .route("/healthz", get(|| async { "ok" }))
+        .route("/kael/orchestrate", post(orchestrate_check))
+        .route("/kael/worker", post(worker_check))
+        .route("/kael/stop", post(stop_notice))
         .route("/jev/orchestrate", post(orchestrate_check))
         .route("/jev/worker", post(worker_check))
         .route("/jev/stop", post(stop_notice))

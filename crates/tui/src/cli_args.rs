@@ -277,7 +277,7 @@ USAGE:
   jev-code ext <list|install|update|remove|pack>   manage extensions (checksummed folders)
   jev-code update [--yes]            pull the newest jev-code (its checkout's upstream) and reinstall it
                                      (also `jev-code -u`, `--update` or `--upgrade`)
-  jev-code uninstall [--yes]         remove the installed jev-code programs and the jev-orchestrate
+  jev-code uninstall [--yes]         remove the installed jev-code programs and the kael-orchestrate
                                      mod; settings, API key, sessions and the audit log stay
   jev-code key                       add your Jev key (optional): it is asked for, checked with Jev
                                      and saved in the key file, readable only by you

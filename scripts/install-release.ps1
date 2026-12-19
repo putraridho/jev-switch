@@ -16,7 +16,7 @@
 # The zip also carries each under its older jev-* name, as a copy, so those keep working.
 #
 # -Uninstall removes the MSI (asking for administrator approval) and the portable programs and
-# jev-orchestrate mod. With -Portable or -Dest it removes only the portable copy there. Your
+# kael-orchestrate mod. With -Portable or -Dest it removes only the portable copy there. Your
 # settings, API key, sessions and audit log are left alone.
 param([string]$Dest, [switch]$Portable, [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
@@ -25,7 +25,8 @@ $repo = 'putraridho/jev-switch'
 if ($Dest) { $Portable = $true } else { $Dest = Join-Path $env:USERPROFILE '.local\bin' }
 
 $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
-$mods = Join-Path $dataRoot 'jev-router\mods'
+$mods = Join-Path $dataRoot 'kael\mods'
+$oldMods = Join-Path $dataRoot 'jev-router\mods'
 # kael.exe last, so it is replaced last; then the older names, which only some releases carry.
 $programFiles = 'kael-ask.exe', 'kael-delegate-mcp.exe', 'kael-chat.exe', 'kael-gateway.exe', 'kael-claude.ps1', 'kael-claude.cmd', 'kael.exe'
 $oldFiles = 'jev-ask.exe', 'jev-delegate-mcp.exe', 'jev-chat.exe', 'jev-gateway.exe', 'jev-claude.ps1', 'jev-claude.cmd', 'jev-code.exe'
@@ -65,9 +66,10 @@ if ($Uninstall) {
             Remove-Item (Join-Path $Dest $name) -Force -ErrorAction SilentlyContinue
         }
     }
-    Remove-Item (Join-Path $mods 'jev-orchestrate') -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $mods 'jev-orchestrate.new') -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "removed the portable Kael programs from $Dest and the jev-orchestrate mod from $mods"
+    foreach ($m in @((Join-Path $mods 'kael-orchestrate'), (Join-Path $mods 'kael-orchestrate.new'), (Join-Path $oldMods 'jev-orchestrate'), (Join-Path $oldMods 'jev-orchestrate.new'))) {
+        Remove-Item $m -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host "removed the portable Kael programs from $Dest and the kael-orchestrate mod from $mods"
     Write-Host "kept your settings, API key, sessions and audit log ($env:USERPROFILE\.kael.env and $env:USERPROFILE\.local\state\kael, or the older .jev-router.env and state\jev-router)"
     exit $status
 }
@@ -116,8 +118,9 @@ try {
         Write-Host "installed Kael $tag in $dir\jev-code and added it to PATH (open a new terminal to use it)"
         # An earlier zip install would shadow the MSI's copy of the mod (kael-claude looks there first).
         $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
-        $oldMod = Join-Path $dataRoot 'jev-router\mods\jev-orchestrate'
-        if (Test-Path $oldMod) { Remove-Item $oldMod -Recurse -Force; Write-Host "removed the older jev-orchestrate mod copy in $oldMod" }
+        foreach ($oldMod in @((Join-Path $mods 'kael-orchestrate'), (Join-Path $oldMods 'jev-orchestrate'))) {
+            if (Test-Path $oldMod) { Remove-Item $oldMod -Recurse -Force; Write-Host "removed the older mod copy in $oldMod" }
+        }
         $old = @('kael.exe', 'jev-code.exe') | ForEach-Object { Join-Path $env:USERPROFILE ".local\bin\$_" } | Where-Object { Test-Path $_ } | Select-Object -First 1
         if ($old) {
             Write-Host "note: an older portable copy is in $(Split-Path $old) and may come first on PATH; remove it with -Uninstall -Portable to use the installed one"
@@ -148,13 +151,13 @@ try {
         if (Test-Path $target) { Move-Item $target (Join-Path $Dest ".$f.old") -Force -ErrorAction SilentlyContinue }
     }
     $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
-    $mods = Join-Path $dataRoot 'jev-router\mods'
     New-Item -ItemType Directory -Force -Path $mods | Out-Null
-    $mod = Join-Path $mods 'jev-orchestrate'
+    $mod = Join-Path $mods 'kael-orchestrate'
     if (Test-Path $mod) { Remove-Item $mod -Recurse -Force }
-    Copy-Item (Join-Path $work "$name\mods\jev-orchestrate") $mod -Recurse
+    Copy-Item (Join-Path $work "$name\mods\kael-orchestrate") $mod -Recurse
+    Remove-Item (Join-Path $oldMods 'jev-orchestrate') -Recurse -Force -ErrorAction SilentlyContinue
     Stop-Process -Name 'kael-gateway', 'jev-gateway' -ErrorAction SilentlyContinue
-    Write-Host "installed Kael $tag in $Dest, and the jev-orchestrate mod in $mods"
+    Write-Host "installed Kael $tag in $Dest, and the kael-orchestrate mod in $mods"
     if (($env:PATH -split ';') -notcontains $Dest) {
         Write-Host "note: $Dest is not on your PATH; add it to run kael from anywhere"
     }

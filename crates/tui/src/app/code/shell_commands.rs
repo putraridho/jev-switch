@@ -79,7 +79,7 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
     for file in &plan.files {
         println!("  {}", crate::render::clean(&file.display().to_string()));
     }
-    if let Some(mods) = &plan.mods {
+    for mods in &plan.mods {
         println!("  {}", crate::render::clean(&format!("{} (the kael-claude mod)", mods.display())));
     }
     println!("settings, API key, sessions and the audit log stay");
@@ -99,7 +99,7 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
     }
     match uninstall::apply(&plan) {
         Ok(outcome) => {
-            println!("removed {} program(s){}", outcome.removed.len(), if outcome.mods_removed { " and the jev-orchestrate mod" } else { "" });
+            println!("removed {} program(s){}", outcome.removed.len(), if outcome.mods_removed { " and the orchestrate mod" } else { "" });
             if let Some(running) = outcome.running_left {
                 println!("close jev-code, then delete {} to finish", running.display());
             }

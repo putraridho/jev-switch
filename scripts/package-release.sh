@@ -48,7 +48,7 @@ case "$platform" in
     archive="$name.tar.gz"
     ;;
 esac
-cp -r mods/jev-orchestrate "$stage/$name/mods/jev-orchestrate"
+cp -r mods/kael-orchestrate "$stage/$name/mods/kael-orchestrate"
 case "$archive" in
   *.zip) (cd "$stage" && 7z a -tzip -bso0 "$out/$archive" "$name") ;;
   *) tar -czf "$out/$archive" -C "$stage" "$name" ;;
