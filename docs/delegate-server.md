@@ -1,8 +1,8 @@
-# The delegate server (`jev-delegate-mcp`)
+# The delegate server (`kael-delegate-mcp`)
 
-`jev-delegate-mcp` is an MCP server that lets a planner model hand self-contained pieces of
-work to worker models on your other subscriptions. `jev-code` attaches it to the planner of an
-orchestrated turn, and `jev-claude` attaches it to Claude Code as the server `jev`, so most
+`kael-delegate-mcp` is an MCP server that lets a planner model hand self-contained pieces of
+work to worker models on your other subscriptions. `kael` attaches it to the planner of an
+orchestrated turn, and `kael-claude` attaches it to Claude Code as the server `kael`, so most
 people never start it by hand. This page is the reference for what its tools do, and for
 attaching it to another MCP client.
 
@@ -15,7 +15,7 @@ It speaks MCP over stdio: newline-delimited JSON-RPC 2.0, one message per line, 
 nothing else on stdout.
 
 ```
-jev-delegate-mcp [--dir <project>] [--planner <provider:model>] [--avoid <provider:model>,...] [--conversation <key>]
+kael-delegate-mcp [--dir <project>] [--planner <provider:model>] [--avoid <provider:model>,...] [--conversation <key>]
 ```
 
 | Option | What it does |
@@ -28,18 +28,18 @@ jev-delegate-mcp [--dir <project>] [--planner <provider:model>] [--avoid <provid
 The handshake is instant: providers are looked at on the first call that needs them. A client that takes the usual `mcpServers` entry can attach it like this:
 
 ```json
-{ "mcpServers": { "jev": { "command": "jev-delegate-mcp", "args": ["--dir", "/path/to/project"] } } }
+{ "mcpServers": { "kael": { "command": "kael-delegate-mcp", "args": ["--dir", "/path/to/project"] } } }
 ```
 
 Workers answer to the privacy policy, routing rules and budget in your state folder and the
-project, as `jev-code`'s workers do, and run on your providers' own logins. Your client
+project, as `kael`'s workers do, and run on your providers' own logins. Your client
 decides whether it asks you before each tool call.
 
 ## Tools
 
 | Tool | Input | What it does |
 | --- | --- | --- |
-| `list_models` | none | The models Jev can pick a worker from now (logged in, not cooling down, plan not spent, billing allowed), with each plan's usage and how many workers it runs. For information only: the planner cannot choose from it. |
+| `list_models` | none | The models Kael can pick a worker from now (logged in, not cooling down, plan not spent, billing allowed), with each plan's usage and how many workers it runs. For information only: the planner cannot choose from it. |
 | `delegate` | `brief` (required), `files`, `read_only`, `review`, `part`, `effort` | Starts one worker on the brief and returns its task id at once; the worker runs in the background. |
 | `wait` | `task_ids`, `timeout_seconds`, `any` | Collects workers that ended, with each one's result. An editing worker's changes are merged here, never while the planner works. |
 | `show_diff` | `worker_id` (required), `file`, `offset` | Pages a worker's diff, about 20,000 characters a page, whole or one file. |
@@ -58,13 +58,13 @@ decides whether it asks you before each tool call.
 - `part`: a short name for the piece (`tests for the empty case`), shown beside the worker.
 - `effort`: `low`, `medium` or `high`, for harnesses that support it.
 
-Jev always picks the worker's provider and model, by the same rules whichever client is
+Kael always picks the worker's provider and model, by the same rules whichever client is
 planning: no planner gets to choose, and none is treated as first-class. A call that still
 passes `provider` or `model` is refused with a message saying so, rather than quietly ignored.
 
 ## When an editing worker ends
 
-Jev runs the project's tests in the worker's worktree. When `wait` collects it, the tests
+Kael runs the project's tests in the worker's worktree. When `wait` collects it, the tests
 passed and the changes apply cleanly, they are merged into your working tree and `wait`
 lists every file changed; `undo` takes them out. Otherwise (no test command, failing tests,
 a conflict, `review: true`, or `JEV_AUTO_MERGE=off`) `wait` gives the reason and the diffs
@@ -79,5 +79,5 @@ that fit. Read a file it did not show with `show_diff`, `merge` what you checked
 | `JEV_DELEGATE_DAEMON` | `on` | Workers run in a background process, so they keep running when the client closes, and the next planner of the same conversation collects them. `off`: they run inside this server and stop with it. |
 | `JEV_DELEGATE_LOG` | `orchestration.jsonl` in the state folder | The file each worker attempt is written to. |
 
-Every setting is also read from the key file, as for `jev-code`; see
+Every setting is also read from the key file, as for `kael`; see
 [configuration](configuration.md).

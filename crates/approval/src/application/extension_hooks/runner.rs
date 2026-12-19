@@ -43,7 +43,7 @@ pub(super) fn kept_text(bytes: &[u8]) -> String {
 }
 
 /// The hook's command line through the platform's shell: `sh -c`, `cmd /C` on Windows. The same
-/// shape as `jev_shared::infrastructure::platform::shell`, kept here because this layer may not
+/// shape as `kael_shared::infrastructure::platform::shell`, kept here because this layer may not
 /// reach that one (the architecture test).
 fn shell(script: &str) -> Command {
     #[cfg(windows)]

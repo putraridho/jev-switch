@@ -2,12 +2,12 @@
 
 use serde_json::Value;
 
-use jev_session::domain::turn_status::TurnStatus;
-use jev_changes::application::track_turn::{snapshot_until, summarize_until};
-use jev_changes::domain::change_set::ChangeSummary;
-use jev_changes::domain::snapshot::Snapshot;
-use jev_changes::domain::turn_activity::TurnActivity;
-use jev_judgment::domain::want::CodeWant;
+use kael_session::domain::turn_status::TurnStatus;
+use kael_changes::application::track_turn::{snapshot_until, summarize_until};
+use kael_changes::domain::change_set::ChangeSummary;
+use kael_changes::domain::snapshot::Snapshot;
+use kael_changes::domain::turn_activity::TurnActivity;
+use kael_judgment::domain::want::CodeWant;
 use crate::application::cancel::{stop_signal, Cancel};
 use crate::application::judged::Judged;
 use crate::application::ports::Ui;
@@ -53,9 +53,9 @@ impl Engine {
                 Judged::Legacy(CodeWant { tier, confident: false, reason: "jev not asked (privacy policy)".into(), signals: Value::Null.into() })
             };
         }
-        let cascade_off = jev_shared::domain::switch::switched_off(self.host.env("JEV_CASCADE").as_deref());
+        let cascade_off = kael_shared::domain::switch::switched_off(self.host.env("JEV_CASCADE").as_deref());
         if self.router.jev_configured() && !cascade_off && self.images.is_empty()
-            && jev_judgment::domain::cascade::settled_locally(prompt, self.previous.is_some() || self.sessions.turns() > 0)
+            && kael_judgment::domain::cascade::settled_locally(prompt, self.previous.is_some() || self.sessions.turns() > 0)
         {
             return if self.enabled {
                 Judged::Providers(None)
@@ -102,7 +102,7 @@ impl Engine {
         self.turn_activity = TurnActivity::default();
         self.turn_started_ms = self.host.now_ms();
         self.quality.begin_turn();
-        if judged.signals(prompt).is_some_and(|s| s.source == jev_routing::domain::decide::SignalSource::Jev && s.correction_p.is_some_and(|p| p >= 0.8))
+        if judged.signals(prompt).is_some_and(|s| s.source == kael_routing::domain::decide::SignalSource::Jev && s.correction_p.is_some_and(|p| p >= 0.8))
             && self.previous.is_some() && self.quality.prior.is_some()
         {
             self.quality.corrected = true;

@@ -10,10 +10,10 @@ use std::time::Duration;
 use anyhow::Result;
 use serde_json::Value;
 
-use jev_backend::{Approver, BackendFactory, ProviderId, TurnError, TurnOutcome, TurnRequest, Usage};
-use jev_catalog::domain::model_table::{ModelSpec, TaskType};
-use jev_judgment::application::judge::Router;
-use jev_judgment::domain::want::ProviderWant;
+use kael_backend::{Approver, BackendFactory, ProviderId, TurnError, TurnOutcome, TurnRequest, Usage};
+use kael_catalog::domain::model_table::{ModelSpec, TaskType};
+use kael_judgment::application::judge::Router;
+use kael_judgment::domain::want::ProviderWant;
 use crate::domain::delegation::DelegateRequest;
 use crate::domain::recovery::Scan;
 use crate::domain::worker::{Owner, Saved};
@@ -80,13 +80,13 @@ pub trait Records: Send + Sync {
     }
 }
 
-/// The person's line to a running worker, from jev-code's worker view: what they send it, and
+/// The person's line to a running worker, from Kael's worker view: what they send it, and
 /// the questions it puts to them while they watch. The delegate server holds one per state
 /// directory; [`crate::infrastructure::worker_pilot_file`] keeps it in files.
 pub trait Pilot: Send + Sync {
     /// What the person sent worker `id` since the last call, oldest first.
     fn take(&self, id: &str) -> Vec<crate::domain::worker_pilot::PilotMessage>;
-    /// Whether the person has worker `id` open in jev-code right now.
+    /// Whether the person has worker `id` open in Kael right now.
     fn watched(&self, id: &str) -> bool;
     /// Put `question` to the person watching worker `id`, in place of any earlier one.
     fn ask(&self, id: &str, question: &crate::domain::worker_pilot::PilotQuestion);
@@ -191,7 +191,7 @@ pub trait DelegationLog: Send + Sync {
     /// worker was cut from.
     fn append(&self, path: &str, planner: &str, repo: &Path, a: &AttemptLog);
     /// Write down in the record at `path` that `conversation` changed `files` (absolute) in
-    /// the main tree just now (see [`jev_shared::application::claimed_changes`]), so another
+    /// the main tree just now (see [`kael_shared::application::claimed_changes`]), so another
     /// conversation's turn in the same folder does not count them as its own.
     fn claim(&self, _path: &Path, _conversation: &str, _files: &[std::path::PathBuf]) {}
 }
@@ -252,8 +252,8 @@ pub trait WorkerPolicy: Send + Sync {
     fn outgoing(&self, prompt: &str, provider: ProviderId, model: &str, now_ms: u64) -> String;
     /// The request that runs a worker in `dir`: plan mode when `read_only`.
     fn request(&self, dir: &Path, model: &str, prompt: String, read_only: bool) -> TurnRequest;
-    /// Who answers the tool calls a worker's CLI asks jev-code about, for a worker in `dir`.
-    /// The rule; while the person watches the worker in jev-code, what it refuses is put to them
+    /// Who answers the tool calls a worker's CLI asks Kael about, for a worker in `dir`.
+    /// The rule; while the person watches the worker in Kael, what it refuses is put to them
     /// instead (see [`Pilot`]).
     fn approver(&self, dir: &Path, read_only: bool) -> Arc<dyn Approver>;
 }

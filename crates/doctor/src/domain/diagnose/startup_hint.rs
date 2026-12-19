@@ -1,7 +1,7 @@
 //! The short startup nudge.
 
-use jev_providers::domain::availability::{Availability, State};
-use jev_providers::domain::login_hints::DEFAULT_ENV_PATH;
+use kael_providers::domain::availability::{Availability, State};
+use kael_providers::domain::login_hints::DEFAULT_ENV_PATH;
 
 use super::provider_checks::fix_steps;
 

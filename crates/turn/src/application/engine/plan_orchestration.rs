@@ -1,19 +1,19 @@
 //! Giving a turn a planner when the orchestration gate opens.
 
-use jev_backend::{McpAttachment, ProviderId};
-use jev_catalog::domain::model_table::{self as catalog, ModelSpec, Tier, Usable};
-use jev_approval::domain::mode::Mode;
-use jev_orchestration::domain::orchestration_gate as orchestrate;
-use jev_orchestration::domain::orchestration_gate::Outcome;
-use jev_routing::domain::decide as routing;
-use jev_routing::domain::decide::{Pin, RouteDecision, RouteInput, RoutingState, SignalSource, Signals};
+use kael_backend::{McpAttachment, ProviderId};
+use kael_catalog::domain::model_table::{self as catalog, ModelSpec, Tier, Usable};
+use kael_approval::domain::mode::Mode;
+use kael_orchestration::domain::orchestration_gate as orchestrate;
+use kael_orchestration::domain::orchestration_gate::Outcome;
+use kael_routing::domain::decide as routing;
+use kael_routing::domain::decide::{Pin, RouteDecision, RouteInput, RoutingState, SignalSource, Signals};
 use super::Engine;
 
 impl Engine {
     /// Providers whose CLI can have the delegate tool attached. A backend is cheap to
     /// build and says it itself, so no list of providers is kept here to drift.
     fn mcp_providers(&self) -> Vec<ProviderId> {
-        jev_shared::ALL_PROVIDERS.into_iter().filter(|p| (self.backend_factory)(*p).capabilities().mcp.is_supported()).collect()
+        kael_shared::ALL_PROVIDERS.into_iter().filter(|p| (self.backend_factory)(*p).capabilities().mcp.is_supported()).collect()
     }
 
     /// Whether this turn may have a planner at all. Plan mode changes nothing, and the

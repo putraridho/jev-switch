@@ -1,10 +1,10 @@
 //! What a turn came to.
 
-use jev_backend::{ProviderId, Usage};
-use jev_session::domain::session_log::TurnRecord;
-use jev_session::domain::turn_status::TurnStatus;
-use jev_changes::domain::change_set::ChangeSummary;
-use jev_shared::domain::acceptance::Quality;
+use kael_backend::{ProviderId, Usage};
+use kael_session::domain::session_log::TurnRecord;
+use kael_session::domain::turn_status::TurnStatus;
+use kael_changes::domain::change_set::ChangeSummary;
+use kael_shared::domain::acceptance::Quality;
 use crate::domain::verification::Verification;
 #[derive(Debug, Clone)]
 pub struct TurnReport {
@@ -13,7 +13,7 @@ pub struct TurnReport {
     /// it in pieces, with tool calls between them, every piece, each as its own paragraph.
     pub text: String,
     /// The last of those pieces, what the model wrote after its last tool call; `None` when
-    /// the answer is one piece. `jev-code -p` prints this alone, as a deliverable: the
+    /// the answer is one piece. `kael -p` prints this alone, as a deliverable: the
     /// earlier pieces narrate the work ("I'll check the news first") and only the person
     /// who watched them being written needs them.
     pub last_piece: Option<String>,
@@ -22,7 +22,7 @@ pub struct TurnReport {
     /// The provider and model that answered, or that failed last.
     pub provider: Option<ProviderId>,
     pub model: Option<String>,
-    /// The model jev-code asked for, when the provider served a different one (`model`).
+    /// The model Kael asked for, when the provider served a different one (`model`).
     pub requested_model: Option<String>,
     pub usage: Option<Usage>,
     /// Models started for this turn.
@@ -41,7 +41,7 @@ pub struct TurnReport {
 }
 
 impl TurnReport {
-    /// What a script or a scheduled run gets as the answer (`jev-code -p`): the last piece the
+    /// What a script or a scheduled run gets as the answer (`kael -p`): the last piece the
     /// model wrote when it wrote several, else the whole answer.
     pub fn deliverable(&self) -> &str {
         self.last_piece.as_deref().unwrap_or(&self.text)

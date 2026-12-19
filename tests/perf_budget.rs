@@ -1,6 +1,6 @@
 //! The start-up performance budget, checked against the real `code` binary with no provider
 //! CLI on `PATH` (so nothing real runs and no quota is spent). The second start must read
-//! the probe cache and stay within every phase budget of [`jev_router::tui::app::startup_timeline::Phase::budget`].
+//! the probe cache and stay within every phase budget of [`kael::tui::app::startup_timeline::Phase::budget`].
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -80,10 +80,10 @@ fn a_changed_path_does_not_reuse_the_cache() {
 mod render_cost {
     use std::time::{Duration, Instant};
 
-    use jev_router::tui::app::screen_state::{App, ProviderChip, WorkerChip};
-    use jev_router::tui::console::front::FrontMsg;
-    use jev_router::tui::render::Style;
-    use jev_router::tui::views::frontend_view::render_full;
+    use kael::tui::app::screen_state::{App, ProviderChip, WorkerChip};
+    use kael::tui::console::front::FrontMsg;
+    use kael::tui::render::Style;
+    use kael::tui::views::frontend_view::render_full;
 
     const ON: Style = Style { enabled: true, terminal: true };
     const PARA: &str = "The parser keeps **trailing commas** and reports `span` for each token; see `src/lexer.rs`.\n\n";
@@ -91,7 +91,7 @@ mod render_cost {
 
     /// A working session with plans, context, workers and a long conversation.
     fn session() -> App {
-        let mut a = App::new(std::path::PathBuf::from("/nonexistent"), Default::default(), jev_router::approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
+        let mut a = App::new(std::path::PathBuf::from("/nonexistent"), Default::default(), kael::approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
         a.fullscreen = true;
         a.context = Some(42);
         a.sent = 3;

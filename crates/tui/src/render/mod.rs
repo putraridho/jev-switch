@@ -1,4 +1,4 @@
-//! The presentation layer of `jev-code`: every string the terminal UI prints is built
+//! The presentation layer of `kael`: every string the terminal UI prints is built
 //! here, as a pure function from plain facts to a `String`, so the binary only decides
 //! WHERE to print and each wording, colour and width rule is a unit test.
 //!
@@ -85,7 +85,7 @@ pub use roles::sent::{route_row, sent_block};
 pub use roles::sub_agent::sub_agent_row;
 pub use roles::tool::{display_tool, tool_name, tool_row};
 pub use route::{brief_reason, route_line, short_reason, worth_announcing};
-pub use jev_turn::domain::route_facts::RouteFacts;
+pub use kael_turn::domain::route_facts::RouteFacts;
 pub use screens::{doctor_report, doctor_summary, help_text, status_text, DoctorItem, ReadyProvider, Severity, StatusFacts};
 pub use session::{config_text, context_text, cost_text, mcp_text, terminal_setup_text, why_text, ConfigRow, ContextFacts, CostRow, TerminalSetupFacts, COMPACT_SUGGEST_AT};
 pub use status::{input_row, status_line};
@@ -102,7 +102,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use jev_backend::ErrorKind;
+    use kael_backend::ErrorKind;
 
     use super::*;
     use crate::render::test_facts::*;

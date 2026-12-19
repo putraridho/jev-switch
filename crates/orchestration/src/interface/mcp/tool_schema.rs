@@ -2,12 +2,12 @@
 
 use serde_json::{json, Value};
 
-const LIST_MODELS_DESCRIPTION: &str = "List the models Jev can pick a worker from right now (logged in, not cooling down, plan \
-not spent, billing allowed), with each provider's plan usage and live worker count. For information only: Jev picks every \
+const LIST_MODELS_DESCRIPTION: &str = "List the models Kael can pick a worker from right now (logged in, not cooling down, plan \
+not spent, billing allowed), with each provider's plan usage and live worker count. For information only: Kael picks every \
 worker's model, and delegate takes no provider or model.";
 const DELEGATE_DESCRIPTION: &str = "Hand ONE self-contained piece of a larger task to a worker model. It returns a task id AT \
 ONCE and the worker runs in the background: start every independent piece first, carry on with your own work, then call wait to \
-collect the results. Give each call a COMPLETE, self-contained brief: the worker sees only the brief, not your conversation. Jev \
+collect the results. Give each call a COMPLETE, self-contained brief: the worker sees only the brief, not your conversation. Kael \
 picks the worker's provider and model for cost and load, the same for every planner; you cannot choose them. Pass optional \
 `effort` for harnesses that support it.\n\
 READ-ONLY pieces (read_only: true; research, finding code, explaining) run in your folder in plan mode, see your uncommitted edits, \

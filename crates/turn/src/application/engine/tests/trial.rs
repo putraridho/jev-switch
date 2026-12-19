@@ -2,8 +2,8 @@
 
 use super::*;
 use super::quality::FakeChecks;
-use jev_orchestration::application::ports::CheckRun;
-use jev_shared::domain::trial::{Arm, Judge, Override, TrialFacts};
+use kael_orchestration::application::ports::CheckRun;
+use kael_shared::domain::trial::{Arm, Judge, Override, TrialFacts};
 use crate::domain::trial::CHECK_FILE;
 use crate::domain::verify_mode::VerifyMode;
 
@@ -152,7 +152,7 @@ async fn a_turn_with_no_answer_switches_nothing() {
 #[tokio::test]
 async fn a_repository_with_a_trial_check_is_measured_by_it_even_with_verify_off() {
     let repo = Repo::new("trial-check", true);
-    std::fs::create_dir_all(repo.0.join(".jev")).unwrap();
+    std::fs::create_dir_all(repo.0.join(".kael")).unwrap();
     std::fs::write(repo.0.join(CHECK_FILE), "# the trial's check\nmake trial-check\n").unwrap();
     let checks = FakeChecks::new(vec![CheckRun::Passed], None);
     let mut r = rig_in(repo.0.clone(), &states_for(&[Claude]), "echo more >> a.txt; printf 'FIN:edited\\n'");
@@ -160,14 +160,14 @@ async fn a_repository_with_a_trial_check_is_measured_by_it_even_with_verify_off(
         .with_trial(Some(sonnet())).with_trial_coin(coin(&[0, 6]));
     let report = r.turn("edit a", want(TaskType::Feature)).await;
     assert_eq!(checks.ran(), ["make trial-check"]);
-    assert_eq!(report.verification.as_ref().and_then(crate::domain::verification::Verification::verdict), Some(jev_shared::domain::audit::Verdict::Passed));
+    assert_eq!(report.verification.as_ref().and_then(crate::domain::verification::Verification::verdict), Some(kael_shared::domain::audit::Verdict::Passed));
     assert_eq!(r.engine.last_trial_facts().measured, Some(true));
 }
 
 #[tokio::test]
 async fn without_a_trial_the_check_file_is_ignored() {
     let repo = Repo::new("trial-check-off", true);
-    std::fs::create_dir_all(repo.0.join(".jev")).unwrap();
+    std::fs::create_dir_all(repo.0.join(".kael")).unwrap();
     std::fs::write(repo.0.join(CHECK_FILE), "make trial-check\n").unwrap();
     let checks = FakeChecks::new(vec![CheckRun::Passed], None);
     let mut r = rig_in(repo.0.clone(), &states_for(&[Claude]), "echo more >> a.txt; printf 'FIN:edited\\n'");
@@ -182,7 +182,7 @@ async fn the_turn_log_rows_carry_the_side_the_judge_and_an_override() {
     let path = std::env::temp_dir().join(format!("jev-turn-trial-{}.jsonl", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut r = trial_rig(&[Claude, Codex], Pin::Provider(Codex), &[0, 77]);
-    r.engine = r.engine.with_turn_log(Some(path.to_string_lossy().into_owned())).with_surface(jev_shared::domain::audit::Surface::Acp);
+    r.engine = r.engine.with_turn_log(Some(path.to_string_lossy().into_owned())).with_surface(kael_shared::domain::audit::Surface::Acp);
     r.turn("add a retry", want(TaskType::Feature)).await;
     r.engine.read_prompt_route("use claude");
     r.engine.run_judged("use claude", Judged::Providers(None), &mut r.ui).await;

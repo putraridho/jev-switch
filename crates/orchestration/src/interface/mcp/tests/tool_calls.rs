@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use jev_backend::Effort;
+use kael_backend::Effort;
 
 use super::{call, rig, send};
 use crate::domain::delegation::DelegateRequest;
@@ -87,7 +87,7 @@ async fn delegate_takes_effort_but_never_the_worker_s_provider_or_model() {
     );
     for (key, value) in [("provider", json!("codex")), ("model", json!("gpt-6.1-sol"))] {
         let err = parse_delegate(&json!({ "brief": "x", key: value })).unwrap_err();
-        assert!(err.contains(&format!("`{key}` is not accepted")) && err.contains("Jev picks"), "{err}");
+        assert!(err.contains(&format!("`{key}` is not accepted")) && err.contains("Kael picks"), "{err}");
     }
     let parsed = parse_delegate(&json!({ "brief": "x", "provider": null, "model": null, "effort": "low" })).unwrap();
     assert_eq!(parsed.effort, Some(Effort::Low), "a null left by an old client is the same as leaving it out");

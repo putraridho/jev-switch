@@ -1,5 +1,5 @@
 use super::*;
-use jev_backend::{ElicitationRequest, ElicitationKind, ElicitationField, ElicitationAnswer, ElicitationValue, FieldKind};
+use kael_backend::{ElicitationRequest, ElicitationKind, ElicitationField, ElicitationAnswer, ElicitationValue, FieldKind};
 
 fn question(a: &mut App, fields: bool) -> (oneshot::Receiver<ElicitationAnswer>, Instant) {
     let (reply, rx) = oneshot::channel();
@@ -73,8 +73,8 @@ fn multiple_choices_review_edit_and_submit_structured_values() {
     let e = a.elicitation.as_mut().unwrap();
     let ElicitationKind::Form(fields) = &mut e.request.kind else { panic!() };
     fields[0].kind = FieldKind::MultiChoice { choices: vec![
-        jev_backend::ElicitationChoice { value: "a,b".into(), label: "First".into() },
-        jev_backend::ElicitationChoice { value: "c".into(), label: "Second".into() },
+        kael_backend::ElicitationChoice { value: "a,b".into(), label: "First".into() },
+        kael_backend::ElicitationChoice { value: "c".into(), label: "Second".into() },
     ], min: Some(1), max: Some(2) };
     e.editor.set("1 1");
     a.on_key(key(KeyCode::Enter), now);

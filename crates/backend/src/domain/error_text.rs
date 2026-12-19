@@ -1,7 +1,7 @@
 //! Reading a CLI's error text: which failures callers act on, and the reset time of a limit.
 
 use super::error_kind::ErrorKind;
-use jev_shared::domain::limit_notice::is_limit_phrase;
+use kael_shared::domain::limit_notice::is_limit_phrase;
 
 /// True when `needle` (a number) appears in `hay` not glued to other digits or
 /// letters, so "429" matches "HTTP 429" but not "a4291b".

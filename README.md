@@ -43,8 +43,9 @@ Type a request and press Enter. Press `/` for the command list and `Shift-Tab` t
 permission modes. `jev-code doctor` checks your setup and says what to run for each gap; `/update`
 installs a newer version when one is out. To route inside Claude Code instead, run `jev-claude`.
 
-No key is needed. A Jev key (`JEV_API_KEY` in `~/.jev-router.env`) is optional: it adds per-turn
-judgment of task type and difficulty, at the cost of one extra call per turn (see below).
+No key is needed. A Jev key is optional: the first start asks for one once, and `jev-code key`
+adds, checks or changes it any time (`jev-code key status` and `jev-code key remove` too). It adds
+per-turn judgment of task type and difficulty, at the cost of one extra call per turn (see below).
 
 ## Data flow & privacy
 
@@ -70,6 +71,7 @@ Other network calls jev-router makes on its own:
 
 | Call | When | Turn it off |
 |---|---|---|
+| Key check (`api.typesafe.ai`) | only when you add a key with `jev-code key`: one test request with a fixed question, no prompt or file | skip `jev-code key` and put the key in the file yourself |
 | Update check (GitHub release lookup, or `git fetch` for a source checkout) | at most once a day, at startup | `JEV_UPDATE_CHECK=off` |
 | DeepSeek balance (`api.deepseek.com`) | only if `DEEPSEEK_API_KEY` is set | remove the key |
 | Skill registry (`skills.sh`, GitHub) | only when you browse `/skill` | `JEV_SKILLS_REGISTRY=off` |

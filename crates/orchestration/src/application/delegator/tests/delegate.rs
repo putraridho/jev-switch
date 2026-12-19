@@ -81,7 +81,7 @@ async fn providers_that_cannot_run_cost_no_retry_and_are_never_picked_again() {
     r.scripts.lock().unwrap().insert(DeepSeek, NO_CREDIT);
     r.scripts.lock().unwrap().insert(Grok, NO_KEY);
     lock(&r.d.runtime).allow.credits = true;
-    lock(&r.d.runtime).note_plan(Claude, jev_backend::PlanUsage::single("5h", 0.6, None));
+    lock(&r.d.runtime).note_plan(Claude, kael_backend::PlanUsage::single("5h", 0.6, None));
     let res = r.d.delegate(brief("rename a variable")).await;
     assert!(res.ok, "{:?} after {:?}", res.error, res.retries);
     assert_eq!(res.provider, Some(Claude));
@@ -353,7 +353,7 @@ async fn slow_git_work_of_parallel_workers_overlaps() {
 
 #[tokio::test]
 async fn a_worker_never_runs_on_a_model_the_person_ruled_out() {
-    let claude_models = || jev_catalog::domain::model_table::models().iter().filter(|m| m.provider == Claude).map(|m| (m.provider, m.id.to_string()));
+    let claude_models = || kael_catalog::domain::model_table::models().iter().filter(|m| m.provider == Claude).map(|m| (m.provider, m.id.to_string()));
     let r = rig(&[Claude, Codex], TaskType::Feature);
     r.d.replan(String::new(), claude_models().collect());
     let res = r.d.delegate(brief("add a retry to the client")).await;
@@ -369,20 +369,20 @@ async fn a_worker_never_runs_on_a_model_the_person_ruled_out() {
 }
 
 #[tokio::test]
-async fn list_models_names_what_jev_can_pick_and_effort_still_reaches_the_worker() {
+async fn list_models_names_what_kael_can_pick_and_effort_still_reaches_the_worker() {
     let r = rig(&[Claude, Codex], TaskType::Feature);
     let catalog = r.d.list_models();
     assert!(catalog.contains("codex ") && !catalog.contains("gemini "), "{catalog}");
-    assert!(catalog.contains("Jev picks each worker's model"), "{catalog}");
+    assert!(catalog.contains("Kael picks each worker's model"), "{catalog}");
 
-    let res = r.d.delegate(DelegateRequest { effort: Some(jev_backend::Effort::High), read_only: true, ..brief("review the client") }).await;
+    let res = r.d.delegate(DelegateRequest { effort: Some(kael_backend::Effort::High), read_only: true, ..brief("review the client") }).await;
     assert!(res.ok, "{:?}", res.error);
     assert_ne!(res.model.as_deref(), Some("claude-opus-5-5"), "a worker is never a top-tier model");
 }
 
 /// What the record at `path` says conversations other than `except` changed.
 fn claimed(path: &Path, except: &str) -> Vec<PathBuf> {
-    jev_shared::application::claimed_changes::claimed_since(&jev_shared::infrastructure::system_host::SystemHost, path, 0, except)
+    kael_shared::application::claimed_changes::claimed_since(&kael_shared::infrastructure::system_host::SystemHost, path, 0, except)
 }
 
 #[tokio::test]

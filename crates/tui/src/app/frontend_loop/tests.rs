@@ -1,6 +1,6 @@
 use super::*;
 use crossterm::event::KeyEvent;
-use jev_approval::domain::mode::Mode;
+use kael_approval::domain::mode::Mode;
 
 #[test]
 fn up_does_not_withdraw_a_message_already_taken_by_the_model() {

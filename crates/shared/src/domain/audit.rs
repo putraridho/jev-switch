@@ -1,5 +1,5 @@
 //! The audit log and the usage history built from it: one typed JSON line per thing
-//! `jev-code` did that is worth answering for later (a turn, an export, a profile change),
+//! `kael` did that is worth answering for later (a turn, an export, a profile change),
 //! appended to `audit.jsonl` in the state folder (the file side is `turn::infrastructure::audit`).
 //!
 //! The log keeps only a short, redacted preview of each prompt (see [`crate::domain::redact`]), never
@@ -32,10 +32,10 @@ pub enum Outcome {
 /// Which front end ran a turn, as written in the log: the trial compares them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Surface {
-    /// The terminal agent, `jev-code`. Every line written before this field existed came from it.
+    /// The terminal agent, `kael`. Every line written before this field existed came from it.
     #[default]
     Tui,
-    /// `jev-acp`, inside an editor.
+    /// `kael-acp`, inside an editor.
     Acp,
 }
 

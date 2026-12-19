@@ -183,8 +183,8 @@ async fn nothing_usable_says_so_and_starts_nothing() {
     assert!(r.ui.routes.is_empty());
 }
 
-fn avoid_deepseek_when(task: &str) -> jev_routing::domain::user_rules::Rules {
-    jev_routing::domain::user_rules::Rules::parse(&format!("avoid deepseek when task is {task}")).0
+fn avoid_deepseek_when(task: &str) -> kael_routing::domain::user_rules::Rules {
+    kael_routing::domain::user_rules::Rules::parse(&format!("avoid deepseek when task is {task}")).0
 }
 
 #[tokio::test]
@@ -198,7 +198,7 @@ async fn a_team_pin_still_answers_to_the_persons_task_rules() {
         assert_eq!(report.provider, Some(Claude), "{task}");
         assert!(r.started().iter().all(|s| s.provider != DeepSeek), "{task}");
         let route = r.ui.routes.last().cloned().unwrap_or_default();
-        assert!(route.contains(".jev/team.json pin to deepseek skipped: your routing rules exclude deepseek"), "{task}: {route}");
+        assert!(route.contains(".kael/team.json pin to deepseek skipped: your routing rules exclude deepseek"), "{task}: {route}");
     }
 }
 
@@ -209,7 +209,7 @@ async fn a_team_pin_that_cannot_serve_the_task_routes_automatically_and_says_so(
     let report = r.turn("harden the auth flow", want(TaskType::Security)).await;
     assert_eq!(report.status, TurnStatus::Answered, "{}", report.message);
     assert_eq!(report.provider, Some(Claude));
-    assert!(r.ui.routes[0].contains(".jev/team.json pin skipped: pinned provider deepseek"), "{:?}", r.ui.routes);
+    assert!(r.ui.routes[0].contains(".kael/team.json pin skipped: pinned provider deepseek"), "{:?}", r.ui.routes);
 }
 
 #[tokio::test]
@@ -266,7 +266,7 @@ async fn a_person_pin_ignores_task_rules_but_a_team_pin_without_conflict_applies
     r.engine.set_team_pin(Pin::Provider(DeepSeek));
     let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
     assert_eq!(report.provider, Some(DeepSeek));
-    assert!(r.ui.routes[0].contains("pinned by .jev/team.json"), "{:?}", r.ui.routes);
+    assert!(r.ui.routes[0].contains("pinned by .kael/team.json"), "{:?}", r.ui.routes);
 
     let mut r = rig(&[Claude, DeepSeek]);
     r.engine.guards.rules = avoid_deepseek_when("feature");
@@ -392,7 +392,7 @@ async fn security_constraints_survive_a_missing_judgment_and_a_barred_current_pr
     for current in [DeepSeek, Grok] {
         let mut fixture = rig(&[Claude, current]);
         let spec = catalog::models().iter().find(|model| model.provider == current).unwrap();
-        jev_routing::domain::decide::record_turn(&mut fixture.engine.routing, spec);
+        kael_routing::domain::decide::record_turn(&mut fixture.engine.routing, spec);
         let report = fixture.engine.run_judged("fix password storage", Judged::Providers(None), &mut fixture.ui).await;
         assert_eq!(report.status, TurnStatus::Answered);
         assert_eq!(report.provider, Some(Claude));
@@ -436,7 +436,7 @@ fn signals_copy_every_field_of_the_want() {
 
 #[tokio::test]
 async fn a_held_provider_is_left_out_and_a_pin_to_it_is_told_which_rung_failed() {
-    use jev_backend::{ErrorKind, TurnError};
+    use kael_backend::{ErrorKind, TurnError};
     let hold = |r: &mut Rig| {
         r.engine.runtime.react(Gemini, "gemini-3-pro", &TurnError::new(ErrorKind::Unsupported, "retired"), &mut std::collections::HashSet::new(), NOW);
         r.engine.runtime.blocked.clear(); // only the saved hold is under test, not the session block
@@ -592,7 +592,7 @@ async fn a_turn_with_images_never_goes_to_a_model_that_cannot_see_them() {
 
 #[tokio::test]
 async fn cascade_skips_only_settled_follow_ups() {
-    use jev_judgment::application::ports::{BoxFut, JevTransport};
+    use kael_judgment::application::ports::{BoxFut, JevTransport};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct CountingTransport(Arc<AtomicUsize>);
@@ -623,7 +623,7 @@ async fn cascade_skips_only_settled_follow_ups() {
 
 #[tokio::test]
 async fn auto_effort_follows_the_work_and_a_plain_follow_up_keeps_its_level() {
-    use jev_backend::Effort;
+    use kael_backend::Effort;
     let mut r = rig(&[Claude]);
     assert_eq!(r.engine.effort(), crate::domain::effort::EffortSetting::Auto, "the setting a session starts with");
     assert_eq!(r.engine.last_effort(), None);

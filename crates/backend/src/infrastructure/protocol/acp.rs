@@ -20,7 +20,7 @@ use crate::infrastructure::gemini::gemini_cli::errors::inline_quota_notice;
 use crate::infrastructure::gemini::gemini_cli::stream_events::finish_or_empty;
 use crate::infrastructure::image_file::inline_images;
 use crate::{Event, Measurement, McpAttachment, TurnRequest, Usage};
-use jev_approval::domain::mode::Mode;
+use kael_approval::domain::mode::Mode;
 
 /// Which CLI is on the other end. Only what genuinely differs branches on it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -144,7 +144,7 @@ pub fn initialize_request() -> String {
         1,
         "initialize",
         json!({"protocolVersion":1, "clientCapabilities":{"elicitation":{"form":{},"url":{}}},
-        "clientInfo":{"name":"jev-code", "version":env!("CARGO_PKG_VERSION")}}),
+        "clientInfo":{"name":"kael", "version":env!("CARGO_PKG_VERSION")}}),
     )
 }
 
@@ -408,7 +408,7 @@ impl Acp {
             (Vec::new(), crate::prompt_with_images(req))
         };
         if self.mcp_refused.is_some() {
-            text.push_str(&format!("\n\n(jev-code: {MCP_REFUSED_NOTE})"));
+            text.push_str(&format!("\n\n(kael: {MCP_REFUSED_NOTE})"));
         }
         let mut blocks: Vec<Value> = images.into_iter().map(|i| json!({"type":"image","mimeType":i.media_type.mime(),"data":i.data})).collect();
         blocks.push(json!({"type":"text","text":text}));
@@ -429,7 +429,7 @@ impl Acp {
         let mut out: Vec<Event> = self.thought_so_far().into_iter().collect();
         out.extend(self.results_in_order(true));
         out.extend(self.piece_so_far());
-        out.extend(jev_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint));
+        out.extend(kael_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint));
         if let Some(usage) = prompt_usage::reported(&result["usage"], self.usage.context_tokens,
                 self.usage.window_tokens) {
             self.usage = usage;

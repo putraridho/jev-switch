@@ -15,7 +15,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use jev_backend::ProviderId;
+use kael_backend::ProviderId;
 
 pub mod claude;
 pub mod codex;

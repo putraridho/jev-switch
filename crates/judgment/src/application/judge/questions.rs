@@ -150,11 +150,11 @@ pub(super) fn task_type_question() -> Value {
             "explain": {
                 "what": "read-only questions about how existing code works or where something is",
                 "not_for": "anything that changes files, or needs facts from outside the repository",
-                "examples": ["how does the cache invalidation work", "where is the config loaded", "does jev-code has plan mode?", "does this repo support X", "is there a /foo command in jev-code"]
+                "examples": ["how does the cache invalidation work", "where is the config loaded", "does Kael has plan mode?", "does this repo support X", "is there a /foo command in Kael"]
             },
             "current_info": {
                 "what": "needs recent facts the model may not know: library versions, new APIs, release notes, web search",
-                "not_for": "questions about the current repository, codebase, or jev-code and its commands or features, which are explain; or questions answerable from long-standing knowledge",
+                "not_for": "questions about the current repository, codebase, or Kael and its commands or features, which are explain; or questions answerable from long-standing knowledge",
                 "examples": ["what is the latest version of axum", "does the new React compiler change this", "is this API deprecated now"]
             },
             "simple_edit": {

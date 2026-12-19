@@ -3,7 +3,7 @@
 //! ToolRequestUserInput{Params,Question,Response,Answer}.ts (2026-12-16).
 
 use serde_json::{json, Value};
-use jev_approval::domain::question::{Answer, Question, QuestionOption, QuestionRequest};
+use kael_approval::domain::question::{Answer, Question, QuestionOption, QuestionRequest};
 
 pub(super) fn request(id: String, params: &Value) -> Option<QuestionRequest> {
     let list = params["questions"].as_array()?;
@@ -32,7 +32,7 @@ pub(super) fn request(id: String, params: &Value) -> Option<QuestionRequest> {
 /// Empty answers are Codex's skipped/unavailable response. Never turn a cancellation
 /// into text that might be mistaken for the person's choice.
 pub(super) fn result(req: &QuestionRequest, answers: &[Answer]) -> Value {
-    let jev_approval::domain::question::Reply::Answered(answers) = jev_approval::domain::question::reply(req, answers)
+    let kael_approval::domain::question::Reply::Answered(answers) = kael_approval::domain::question::reply(req, answers)
         else { return json!({"answers": {}}) };
     let result: serde_json::Map<String, Value> = answers.into_iter().map(|a| {
         let values: Vec<String> = a.values.into_iter().chain(a.text).collect();

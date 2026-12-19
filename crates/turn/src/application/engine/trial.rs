@@ -4,12 +4,12 @@
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use jev_routing::domain::decide::{Pin, PinOrigin};
-use jev_shared::domain::trial::{Arm, Judge, Override, TrialFacts};
+use kael_routing::domain::decide::{Pin, PinOrigin};
+use kael_shared::domain::trial::{Arm, Judge, Override, TrialFacts};
 
 use crate::application::judged::Judged;
 use crate::application::turn_report::TurnReport;
-use crate::domain::trial::{TrialState, CHECK_FILE};
+use crate::domain::trial::{TrialState, CHECK_NAME};
 use super::Engine;
 
 /// Where a draw's randomness comes from; tests pass their own.
@@ -87,7 +87,7 @@ impl Engine {
 
     /// After a turn: whether it switched provider, and the facts kept for its audit line.
     pub(super) fn end_trial_turn(&mut self, mut facts: TrialFacts, report: &TurnReport) {
-        let answered = report.provider.filter(|_| report.status == jev_session::domain::turn_status::TurnStatus::Answered);
+        let answered = report.provider.filter(|_| report.status == kael_session::domain::turn_status::TurnStatus::Answered);
         facts.switched_provider = self.trial.switched_to(answered);
         self.trial.last = facts;
     }
@@ -112,7 +112,8 @@ impl Engine {
         let Some(pin) = self.trial.take_draw(draw, session) else { return };
         self.pin = pin;
         self.pin_origin = PinOrigin::User;
-        self.trial.check = self.host.read_text(&self.dir.join(CHECK_FILE)).ok().as_deref().and_then(TrialState::check_from);
+        let check = kael_shared::domain::kael_names::project_file_with(&self.dir, CHECK_NAME, &|p| self.host.exists(p));
+        self.trial.check = self.host.read_text(&check).ok().as_deref().and_then(TrialState::check_from);
     }
 
     /// The trial's own check for this repository, which a trial runs in place of `/verify`'s.

@@ -3,8 +3,8 @@
 //! Fable/Astra/Carbon, security work never to DeepSeek/Grok, code-writing work never below
 //! Everyday). The planner never names the worker's provider or model: no client picks its own.
 
-use jev_backend::ProviderId;
-use jev_catalog::domain::model_table::{allowed_for, chain_with, models, pick, Allowances, ModelSpec, Overrides, TaskType, Tier, Usable};
+use kael_backend::ProviderId;
+use kael_catalog::domain::model_table::{allowed_for, chain_with, models, pick, Allowances, ModelSpec, Overrides, TaskType, Tier, Usable};
 
 use super::brief_signals::{worker_floor, worker_task, BriefSignals};
 
@@ -112,7 +112,7 @@ pub struct AvailableModel {
     pub live_workers: usize,
 }
 
-/// Every catalog model Jev may pick as a worker that is currently usable (ready, not spent,
+/// Every catalog model Kael may pick as a worker that is currently usable (ready, not spent,
 /// not excluded, billing allowed). Top-tier and very-hard-only models are never listed.
 pub fn available_models(view: &WorkerView) -> Vec<AvailableModel> {
     let plan_left = |s: &ModelSpec| (view.plan_utilization)(s.provider).is_none_or(|used| used < PLAN_SPENT_AT);
@@ -133,7 +133,7 @@ pub fn render_available_models(list: &[AvailableModel]) -> String {
         return "No usable models are available right now (check provider logins, cooldowns, or plan limits).".into();
     }
     let mut lines = vec![
-        "Models Jev can pick a worker from right now. Jev picks each worker's model; `delegate` takes no provider or model:".to_string(),
+        "Models Kael can pick a worker from right now. Kael picks each worker's model; `delegate` takes no provider or model:".to_string(),
     ];
     for m in list {
         let tier = format!("{:?}", m.spec.tier).to_lowercase();
@@ -152,7 +152,7 @@ pub fn render_available_models(list: &[AvailableModel]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_backend::ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
+    use kael_backend::ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
     use std::collections::HashMap;
 
     const PROVIDERS: [ProviderId; 5] = [Claude, DeepSeek, Codex, Gemini, Grok];
@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn list_models_shows_only_what_jev_may_pick_as_a_worker() {
+    fn list_models_shows_only_what_kael_may_pick_as_a_worker() {
         let mut world = World::new(&[Claude, Codex, DeepSeek]);
         world.util.insert(Claude, 1.0);
         let util = |p: ProviderId| world.util.get(&p).copied();
@@ -328,7 +328,7 @@ mod tests {
         assert!(list.iter().any(|m| m.spec.provider == Codex));
         let rendered = render_available_models(&list);
         assert!(rendered.contains("codex ") && !rendered.contains("claude "));
-        assert!(rendered.contains("Jev picks each worker's model"));
+        assert!(rendered.contains("Kael picks each worker's model"));
         assert!(!rendered.contains("explicit-only"));
     }
 }

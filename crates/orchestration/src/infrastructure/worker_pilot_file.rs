@@ -1,10 +1,10 @@
-//! The [`Pilot`] kept in files under `<state dir>/workers/pilot`, so jev-code and the delegate
+//! The [`Pilot`] kept in files under `<state dir>/workers/pilot`, so Kael and the delegate
 //! server (separate processes, on any platform) need nothing but the state directory:
 //!
-//! - `<id>.in`: what the person sent the worker, one [`PilotMessage`] a line. jev-code
+//! - `<id>.in`: what the person sent the worker, one [`PilotMessage`] a line. Kael
 //!   appends; the server reads on from where it stopped.
 //! - `<id>.ask`: the question the worker has for the person, while there is one.
-//! - `<id>.watch`: touched by jev-code every second while the person has the worker open.
+//! - `<id>.watch`: touched by Kael every second while the person has the worker open.
 
 use std::collections::HashMap;
 use std::fs;
@@ -19,7 +19,7 @@ use crate::application::ports::Pilot;
 use crate::domain::worker_pilot::{PilotMessage, PilotQuestion};
 use crate::infrastructure::worker_file::plain_id;
 
-/// A worker counts as watched while jev-code touched its watch file this recently.
+/// A worker counts as watched while Kael touched its watch file this recently.
 pub const WATCH_FRESH: Duration = Duration::from_secs(5);
 /// The most of an inbox read at one look. A line longer than this (nothing a person types
 /// comes near it) is skipped, so what was sent after it still arrives.
@@ -158,7 +158,7 @@ fn fresh(path: &Path) -> bool {
     SystemTime::now().duration_since(at).map_or(true, |age| age <= WATCH_FRESH)
 }
 
-/// jev-code's side: send worker `id` (under `state_dir`) a message.
+/// Kael's side: send worker `id` (under `state_dir`) a message.
 ///
 /// # Errors
 /// When the inbox cannot be written, and [`std::io::ErrorKind::NotConnected`] when the worker's
@@ -179,14 +179,14 @@ pub fn send(state_dir: &Path, id: &str, message: &PilotMessage) -> std::io::Resu
     Ok(())
 }
 
-/// jev-code's side: the question worker `id` has for the person, if any.
+/// Kael's side: the question worker `id` has for the person, if any.
 #[must_use]
 pub fn question(state_dir: &Path, id: &str) -> Option<PilotQuestion> {
     let path = file(&pilot_dir(state_dir), id, "ask")?;
     decode_question(&fs::read_to_string(path).ok()?)
 }
 
-/// jev-code's side: the person has worker `id` open (call about every second).
+/// Kael's side: the person has worker `id` open (call about every second).
 pub fn watching(state_dir: &Path, id: &str) {
     let dir = pilot_dir(state_dir);
     let Some(path) = file(&dir, id, "watch") else { return };

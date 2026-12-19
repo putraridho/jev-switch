@@ -97,11 +97,11 @@ fn read_workers(app: &mut App, state_dir: Option<&std::path::Path>, project: &st
     app.collected = collected;
     let running = app.worker_view.as_ref().is_some_and(|v| app.workers.iter().any(|w| w.id == v.id && w.running));
     if let (Some(view), Some(state)) = (app.worker_view.as_mut(), state_dir) {
-        view.steps = jev_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
+        view.steps = kael_orchestration::infrastructure::worker_file::worker_steps(state, &view.id);
         view.question = None;
         if running {
-            jev_orchestration::infrastructure::worker_pilot_file::watching(state, &view.id);
-            view.question = jev_orchestration::infrastructure::worker_pilot_file::question(state, &view.id).filter(|q| Some(q.number) != view.answered);
+            kael_orchestration::infrastructure::worker_pilot_file::watching(state, &view.id);
+            view.question = kael_orchestration::infrastructure::worker_pilot_file::question(state, &view.id).filter(|q| Some(q.number) != view.answered);
         }
     }
     read_agent_view(app, state_dir);
@@ -119,7 +119,7 @@ fn key_after_updates(app: &mut App, rx: &mut mpsc::UnboundedReceiver<FrontMsg>, 
 /// The folder's last saved session, for the welcome: its title and how long ago it was used.
 fn last_session(repl: &Repl) -> Option<(String, String)> {
     let last = repl.engine.resumable().ok()?.into_iter().next()?;
-    let ago = crate::views::status_facts::startup::human_ago(jev_shared::infrastructure::jsonl_log::now_ms().saturating_sub(last.info.last_used_ms));
+    let ago = crate::views::status_facts::startup::human_ago(kael_shared::infrastructure::jsonl_log::now_ms().saturating_sub(last.info.last_used_ms));
     Some((last.title, ago))
 }
 
@@ -130,7 +130,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let _modes = match keys_on() {
         Ok(()) => KeyModes,
         Err(e) => {
-            repl.console.err(&format!("jev-code: cannot read keys from this terminal: {e}"));
+            repl.console.err(&format!("kael: cannot read keys from this terminal: {e}"));
             return 1;
         }
     };
@@ -141,7 +141,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let tracked = lineedit::completion::tracked_files(&project);
     let mut app = App::new(project.clone(), History::load(opts.history.as_deref()), repl.engine.mode(), route_label(&repl), tracked);
     app.fullscreen = FULLSCREEN.load(std::sync::atomic::Ordering::SeqCst);
-    app.opened_ms = jev_shared::infrastructure::jsonl_log::now_ms();
+    app.opened_ms = kael_shared::infrastructure::jsonl_log::now_ms();
     app.motion = crate::render::motion::Motion::for_style(style);
     refresh(&mut app, &repl);
     app.last_session = last_session(&repl);
@@ -172,7 +172,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
             app.conversation = repl.engine.conversation_key();
             if let Some(key) = app.conversation.clone().filter(|k| !app.has_taken_up(k)) {
                 let left = repl.engine.session_path().and_then(status::modified_ms);
-                app.take_up(&key, jev_shared::infrastructure::jsonl_log::now_ms(), left);
+                app.take_up(&key, kael_shared::infrastructure::jsonl_log::now_ms(), left);
             }
             if workers_read.is_none_or(|at| at.elapsed() >= WORKERS_IDLE_EVERY) {
                 workers_read = Some(Instant::now());

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use jev_backend::Effort;
+use kael_backend::Effort;
 
 use super::json_rpc::Server;
 use crate::domain::delegation::DelegateRequest;
@@ -25,12 +25,12 @@ fn optional_str(args: &Value, key: &str) -> Result<Option<String>, String> {
     }
 }
 
-/// Jev picks every worker's provider and model, whichever client is planning. A planner that
+/// Kael picks every worker's provider and model, whichever client is planning. A planner that
 /// still sends either is told so rather than silently ignored.
 fn refuse_worker_choice(args: &Value) -> Result<(), String> {
     for key in ["provider", "model"] {
         if args.get(key).is_some_and(|v| !v.is_null()) {
-            return Err(format!("`{key}` is not accepted: Jev picks every worker's provider and model. Leave it out."));
+            return Err(format!("`{key}` is not accepted: Kael picks every worker's provider and model. Leave it out."));
         }
     }
     Ok(())

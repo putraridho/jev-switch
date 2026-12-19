@@ -121,7 +121,7 @@ pub async fn fetch(bin: &str) -> Option<PlanUsage> {
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
     let request = concat!(
-        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"jev-code","version":"0.1.0"}}}"#, "\n",
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"kael","version":"0.1.0"}}}"#, "\n",
         r#"{"jsonrpc":"2.0","method":"initialized"}"#, "\n",
         r#"{"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}"#, "\n",
     );
@@ -202,7 +202,7 @@ mod tests {
     const SAMPLE: &str = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":15.0,"window_minutes":300,"resets_at":1795124089},"secondary":{"used_percent":21.0,"window_minutes":10080,"resets_at":1795508228}}}}"#;
 
     fn temp_dir() -> PathBuf {
-        jev_testkit::scratch_dir::unique_scratch_dir("codex-plan", "t")
+        kael_testkit::scratch_dir::unique_scratch_dir("codex-plan", "t")
     }
 
     #[test]

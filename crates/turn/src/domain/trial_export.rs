@@ -1,5 +1,5 @@
 //! What a routing trial hands back: its audit lines cut down to numbers and a few fixed words
-//! (`jev-code trial export`), and the comparison of the two sides (`jev-code trial report`).
+//! (`kael trial export`), and the comparison of the two sides (`kael trial report`).
 //!
 //! Nothing free-form leaves: no prompt, no answer, no reason, no folder, no model name. A
 //! folder becomes the order it first appears in, a session its order, a time the day of the
@@ -7,10 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use jev_shared::domain::acceptance::Acceptance;
-use jev_shared::domain::audit::{Entry, Event, Outcome, Surface, Verdict};
-use jev_shared::domain::trial::{Arm, Judge, Override};
-use jev_shared::ProviderId;
+use kael_shared::domain::acceptance::Acceptance;
+use kael_shared::domain::audit::{Entry, Event, Outcome, Surface, Verdict};
+use kael_shared::domain::trial::{Arm, Judge, Override};
+use kael_shared::ProviderId;
 
 const DAY_MS: u64 = 86_400_000;
 
@@ -28,7 +28,7 @@ pub struct ExportRow {
     pub judge: Option<Judge>,
     pub overridden: Option<Override>,
     pub switched_provider: bool,
-    /// The provider that answered or failed last; `None` when no model ran or it is not one jev-code knows.
+    /// The provider that answered or failed last; `None` when no model ran or it is not one Kael knows.
     pub provider: Option<ProviderId>,
     pub outcome: Outcome,
     /// The folder has its own trial check.
@@ -190,7 +190,7 @@ fn tally_line(label: &str, t: &Tally) -> String {
     )
 }
 
-/// `jev-code trial report`: each side's numbers, each side on each front end, the treatment's
+/// `kael trial report`: each side's numbers, each side on each front end, the treatment's
 /// overrides before and after day 3, and the folders with no check of their own.
 pub fn report_text(rows: &[ExportRow]) -> String {
     if rows.is_empty() {
@@ -226,7 +226,7 @@ pub fn report_text(rows: &[ExportRow]) -> String {
         lines.push(format!("  Every folder ({}) has its own check.", measured.len()));
     } else {
         lines.push(format!(
-            "  Unmeasured (turns without a .jev/trial-check, so their pass rate is left out): {} of {} folders: {}",
+            "  Unmeasured (turns without a .kael/trial-check, so their pass rate is left out): {} of {} folders: {}",
             unmeasured.len(),
             measured.len(),
             unmeasured.join(", ")
@@ -238,9 +238,9 @@ pub fn report_text(rows: &[ExportRow]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_shared::domain::acceptance::Quality;
-    use jev_shared::domain::trial::TrialFacts;
-    use jev_shared::Measurement;
+    use kael_shared::domain::acceptance::Quality;
+    use kael_shared::domain::trial::TrialFacts;
+    use kael_shared::Measurement;
 
     fn turn(ts_ms: u64, project: &str, trial: TrialFacts, model: &str, outcome: Outcome, verdict: Option<Verdict>) -> Entry {
         Entry {

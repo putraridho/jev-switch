@@ -708,313 +708,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "jev-acp"
-version = "1.58.1"
-dependencies = [
- "jev-embed",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-approval"
-version = "1.58.1"
-dependencies = [
- "jev-shared",
- "jev-testkit",
- "libc",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-backend"
-version = "1.58.1"
-dependencies = [
- "indexmap",
- "jev-approval",
- "jev-shared",
- "jev-testkit",
- "libc",
- "reqwest",
- "serde",
- "serde_json",
- "shlex",
- "tokio",
- "toml",
-]
-
-[[package]]
-name = "jev-calibration"
-version = "1.58.1"
-dependencies = [
- "jev-testkit",
- "tokio",
-]
-
-[[package]]
-name = "jev-catalog"
-version = "1.58.1"
-dependencies = [
- "jev-shared",
- "jev-testkit",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-changes"
-version = "1.58.1"
-dependencies = [
- "jev-shared",
- "jev-testkit",
- "tokio",
-]
-
-[[package]]
-name = "jev-chat"
-version = "1.58.1"
-dependencies = [
- "anyhow",
- "jev-catalog",
- "jev-shared",
- "jev-testkit",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-checks"
-version = "1.58.1"
-dependencies = [
- "regex",
-]
-
-[[package]]
-name = "jev-doctor"
-version = "1.58.1"
-dependencies = [
- "jev-judgment",
- "jev-providers",
- "jev-shared",
- "jev-testkit",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-embed"
-version = "1.58.1"
-dependencies = [
- "jev-approval",
- "jev-backend",
- "jev-providers",
- "jev-routing",
- "jev-session",
- "jev-shared",
- "jev-turn",
-]
-
-[[package]]
-name = "jev-gateway"
-version = "1.58.1"
-dependencies = [
- "anyhow",
- "axum",
- "futures-util",
- "jev-catalog",
- "jev-judgment",
- "jev-orchestration",
- "jev-routing",
- "jev-shared",
- "jev-testkit",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-judgment"
-version = "1.58.1"
-dependencies = [
- "anyhow",
- "jev-catalog",
- "jev-shared",
- "jev-testkit",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-orchestration"
-version = "1.58.1"
-dependencies = [
- "anyhow",
- "jev-backend",
- "jev-catalog",
- "jev-checks",
- "jev-judgment",
- "jev-providers",
- "jev-shared",
- "jev-testkit",
- "libc",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-providers"
-version = "1.58.1"
-dependencies = [
- "jev-backend",
- "jev-catalog",
- "jev-shared",
- "jev-testkit",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-router"
-version = "1.58.1"
-dependencies = [
- "anyhow",
- "axum",
- "crossterm",
- "futures-util",
- "jev-acp",
- "jev-approval",
- "jev-backend",
- "jev-calibration",
- "jev-catalog",
- "jev-changes",
- "jev-chat",
- "jev-checks",
- "jev-doctor",
- "jev-gateway",
- "jev-judgment",
- "jev-orchestration",
- "jev-providers",
- "jev-routing",
- "jev-session",
- "jev-shared",
- "jev-testkit",
- "jev-tui",
- "jev-turn",
- "libc",
- "mimalloc",
- "reqwest",
- "rustyline",
- "serde",
- "serde_json",
- "tokio",
- "unicode-width",
-]
-
-[[package]]
-name = "jev-routing"
-version = "1.58.1"
-dependencies = [
- "jev-catalog",
- "jev-judgment",
- "jev-shared",
- "jev-testkit",
- "tokio",
-]
-
-[[package]]
-name = "jev-session"
-version = "1.58.1"
-dependencies = [
- "jev-backend",
- "jev-shared",
- "jev-testkit",
- "rusqlite",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-shared"
-version = "1.58.1"
-dependencies = [
- "jev-testkit",
- "libc",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-testkit"
-version = "1.58.1"
-dependencies = [
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "jev-tui"
-version = "1.58.1"
-dependencies = [
- "crossterm",
- "futures-util",
- "jev-approval",
- "jev-backend",
- "jev-catalog",
- "jev-changes",
- "jev-checks",
- "jev-doctor",
- "jev-judgment",
- "jev-orchestration",
- "jev-providers",
- "jev-routing",
- "jev-session",
- "jev-shared",
- "jev-testkit",
- "jev-turn",
- "libc",
- "rustyline",
- "serde",
- "serde_json",
- "tokio",
- "unicode-segmentation",
- "unicode-width",
-]
-
-[[package]]
-name = "jev-turn"
-version = "1.58.1"
-dependencies = [
- "anyhow",
- "jev-approval",
- "jev-backend",
- "jev-catalog",
- "jev-changes",
- "jev-judgment",
- "jev-orchestration",
- "jev-providers",
- "jev-routing",
- "jev-session",
- "jev-shared",
- "jev-testkit",
- "libc",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "jni"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1082,6 +775,313 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kael"
+version = "1.58.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "crossterm",
+ "futures-util",
+ "kael-acp",
+ "kael-approval",
+ "kael-backend",
+ "kael-calibration",
+ "kael-catalog",
+ "kael-changes",
+ "kael-chat",
+ "kael-checks",
+ "kael-doctor",
+ "kael-gateway",
+ "kael-judgment",
+ "kael-orchestration",
+ "kael-providers",
+ "kael-routing",
+ "kael-session",
+ "kael-shared",
+ "kael-testkit",
+ "kael-tui",
+ "kael-turn",
+ "libc",
+ "mimalloc",
+ "reqwest",
+ "rustyline",
+ "serde",
+ "serde_json",
+ "tokio",
+ "unicode-width",
+]
+
+[[package]]
+name = "kael-acp"
+version = "1.58.1"
+dependencies = [
+ "kael-embed",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-approval"
+version = "1.58.1"
+dependencies = [
+ "kael-shared",
+ "kael-testkit",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-backend"
+version = "1.58.1"
+dependencies = [
+ "indexmap",
+ "kael-approval",
+ "kael-shared",
+ "kael-testkit",
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "shlex",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "kael-calibration"
+version = "1.58.1"
+dependencies = [
+ "kael-testkit",
+ "tokio",
+]
+
+[[package]]
+name = "kael-catalog"
+version = "1.58.1"
+dependencies = [
+ "kael-shared",
+ "kael-testkit",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-changes"
+version = "1.58.1"
+dependencies = [
+ "kael-shared",
+ "kael-testkit",
+ "tokio",
+]
+
+[[package]]
+name = "kael-chat"
+version = "1.58.1"
+dependencies = [
+ "anyhow",
+ "kael-catalog",
+ "kael-shared",
+ "kael-testkit",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-checks"
+version = "1.58.1"
+dependencies = [
+ "regex",
+]
+
+[[package]]
+name = "kael-doctor"
+version = "1.58.1"
+dependencies = [
+ "kael-judgment",
+ "kael-providers",
+ "kael-shared",
+ "kael-testkit",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-embed"
+version = "1.58.1"
+dependencies = [
+ "kael-approval",
+ "kael-backend",
+ "kael-providers",
+ "kael-routing",
+ "kael-session",
+ "kael-shared",
+ "kael-turn",
+]
+
+[[package]]
+name = "kael-gateway"
+version = "1.58.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "futures-util",
+ "kael-catalog",
+ "kael-judgment",
+ "kael-orchestration",
+ "kael-routing",
+ "kael-shared",
+ "kael-testkit",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-judgment"
+version = "1.58.1"
+dependencies = [
+ "anyhow",
+ "kael-catalog",
+ "kael-shared",
+ "kael-testkit",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-orchestration"
+version = "1.58.1"
+dependencies = [
+ "anyhow",
+ "kael-backend",
+ "kael-catalog",
+ "kael-checks",
+ "kael-judgment",
+ "kael-providers",
+ "kael-shared",
+ "kael-testkit",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-providers"
+version = "1.58.1"
+dependencies = [
+ "kael-backend",
+ "kael-catalog",
+ "kael-shared",
+ "kael-testkit",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-routing"
+version = "1.58.1"
+dependencies = [
+ "kael-catalog",
+ "kael-judgment",
+ "kael-shared",
+ "kael-testkit",
+ "tokio",
+]
+
+[[package]]
+name = "kael-session"
+version = "1.58.1"
+dependencies = [
+ "kael-backend",
+ "kael-shared",
+ "kael-testkit",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-shared"
+version = "1.58.1"
+dependencies = [
+ "kael-testkit",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-testkit"
+version = "1.58.1"
+dependencies = [
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "kael-tui"
+version = "1.58.1"
+dependencies = [
+ "crossterm",
+ "futures-util",
+ "kael-approval",
+ "kael-backend",
+ "kael-catalog",
+ "kael-changes",
+ "kael-checks",
+ "kael-doctor",
+ "kael-judgment",
+ "kael-orchestration",
+ "kael-providers",
+ "kael-routing",
+ "kael-session",
+ "kael-shared",
+ "kael-testkit",
+ "kael-turn",
+ "libc",
+ "rustyline",
+ "serde",
+ "serde_json",
+ "tokio",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
+name = "kael-turn"
+version = "1.58.1"
+dependencies = [
+ "anyhow",
+ "kael-approval",
+ "kael-backend",
+ "kael-catalog",
+ "kael-changes",
+ "kael-judgment",
+ "kael-orchestration",
+ "kael-providers",
+ "kael-routing",
+ "kael-session",
+ "kael-shared",
+ "kael-testkit",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

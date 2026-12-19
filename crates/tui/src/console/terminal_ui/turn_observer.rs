@@ -138,7 +138,7 @@ impl Ui for Console {
         self.lock().discard_preview();
     }
 
-    fn elicit(&mut self, req: &backend::ElicitationRequest) -> jev_turn::application::ports::ElicitationReply {
+    fn elicit(&mut self, req: &backend::ElicitationRequest) -> kael_turn::application::ports::ElicitationReply {
         self.ask_elicitation(req)
     }
 
@@ -147,11 +147,11 @@ impl Ui for Console {
         if let Some(front) = self.front() { front.send(FrontMsg::ElicitationGone); }
     }
 
-    fn ask_questions(&mut self, req: &jev_approval::domain::question::QuestionRequest) -> jev_turn::application::ports::QuestionReply {
+    fn ask_questions(&mut self, req: &kael_approval::domain::question::QuestionRequest) -> kael_turn::application::ports::QuestionReply {
         self.put_questions(req)
     }
 
-    fn questions_withdrawn(&mut self, _req: &jev_approval::domain::question::QuestionRequest) {
+    fn questions_withdrawn(&mut self, _req: &kael_approval::domain::question::QuestionRequest) {
         self.lock().asking = None;
         if let Some(front) = self.front() { front.send(FrontMsg::QuestionsGone); }
     }
@@ -182,7 +182,7 @@ impl Ui for Console {
     }
 
     /// Takes the questions off the screen and says what Flashboard answered.
-    fn questions_answered_elsewhere(&mut self, _req: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) {
+    fn questions_answered_elsewhere(&mut self, _req: &kael_approval::domain::question::QuestionRequest, answers: &[kael_approval::domain::question::Answer]) {
         self.lock().asking = None;
         if let Some(front) = self.front() { front.send(FrontMsg::QuestionsGone); }
         let mut g = self.lock();

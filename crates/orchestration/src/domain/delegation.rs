@@ -3,11 +3,11 @@
 
 use std::time::Duration;
 
-use jev_backend::{Effort, ProviderId};
+use kael_backend::{Effort, ProviderId};
 
 use super::file_patch::FileStat;
 
-/// What the planner asks for. Jev always picks the worker's provider and model: the planner
+/// What the planner asks for. Kael always picks the worker's provider and model: the planner
 /// names neither, so no client is treated as first-class.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DelegateRequest {

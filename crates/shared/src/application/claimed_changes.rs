@@ -1,4 +1,4 @@
-//! Which conversation changed which files, shared by every jev-code process on the machine.
+//! Which conversation changed which files, shared by every Kael process on the machine.
 //!
 //! Two conversations open in the same folder (two terminals, or one terminal and the
 //! workers a daemon lands for another) change the same working tree. A turn tells its own
@@ -130,6 +130,9 @@ mod tests {
         }
         fn read_text(&self, path: &Path) -> std::io::Result<String> {
             self.disk.lock().unwrap().get(path).cloned().ok_or_else(|| std::io::ErrorKind::NotFound.into())
+        }
+        fn exists(&self, path: &Path) -> bool {
+            self.disk.lock().unwrap().keys().any(|p| p.starts_with(path))
         }
         fn write_private(&self, path: &Path, text: &str) -> std::io::Result<()> {
             self.disk.lock().unwrap().insert(path.to_path_buf(), text.to_string());

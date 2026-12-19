@@ -1,4 +1,4 @@
-//! Settings jev-code once read and no longer does, with what replaces each, so a file or
+//! Settings Kael once read and no longer does, with what replaces each, so a file or
 //! shell that still sets one is told rather than quietly ignored.
 
 /// Each retired name and what to use instead.

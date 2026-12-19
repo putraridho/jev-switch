@@ -6,8 +6,8 @@ use crate::views::agent_orch::flow::flow_diagram;
 use crate::views::agent_workers::conflicts::{conflict_warning, file_conflicts};
 use crate::views::agent_workers::panel::agents_panel;
 use crate::views::agent_workers::{WorkerInfo, WorkerState};
-use jev_orchestration::domain::worker_part::WorkerState as Live;
-use jev_orchestration::infrastructure::worker_file::{OpenWorker, StoredWorker};
+use kael_orchestration::domain::worker_part::WorkerState as Live;
+use kael_orchestration::infrastructure::worker_file::{OpenWorker, StoredWorker};
 use crate::render::look::{menu_top, Look};
 use crate::render::picker::{Choice, Picker};
 use crate::render::sheet::Tone;
@@ -128,7 +128,7 @@ mod tests {
             merged: 0,
             tools: 2,
             activity: Some("Bash cargo test".into()),
-            part: jev_orchestration::domain::worker_part::Part { title: part.into(), attempt: 1, took_over: None },
+            part: kael_orchestration::domain::worker_part::Part { title: part.into(), attempt: 1, took_over: None },
             state,
             last_step_ms: None,
         }

@@ -1,23 +1,30 @@
 # Configuration reference
 
 Every setting jev-code and its tools read, grouped by what it changes. You need none of them to
-start: [`.jev-router.env.example`](../.jev-router.env.example) has the keys, and `jev-code doctor`
+start: [`.kael.env.example`](../.kael.env.example) has the keys, and `jev-code doctor`
 says what is ready and what is missing. Everyday choices are not settings: change them inside
 jev-code with `/provider`, `/orchestrate`, `/verify` and `/mode` (or Shift-Tab), and each is kept
 for the next session.
 
 ## Where settings live
 
-- **`~/.jev-router.env`**: one `KEY=VALUE` per line. Lines starting with `#` are ignored, quotes
+- **`~/.kael.env`**: one `KEY=VALUE` per line. Lines starting with `#` are ignored, quotes
   are optional, and a leading `export ` is allowed. Keep it private with `chmod 600`, because it
-  holds keys. `JEV_ROUTER_ENV`, exported in your shell, names a different file.
+  holds keys. `KAEL_ENV` (or the older `JEV_ROUTER_ENV`), exported in your shell, names a
+  different file. An older `~/.jev-router.env` is still read, after `~/.kael.env`.
 - **Your shell**: a variable set in the environment wins over the file. A few settings are read
   from the shell only; they are listed under [Shell only](#shell-only).
-- **Layered files**: `~/.config/jev-code/config.env` (your defaults),
-  `~/.config/jev-code/profiles/<name>.env` (chosen with `--profile <name>` or `JEV_PROFILE`) and a
-  project's `.jev/config.env` (only `JEV_BELL`, `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`).
-  These win over `~/.jev-router.env`, and the shell wins over them. Keys never go in them.
+- **Layered files**: `~/.config/kael/config.env` (your defaults),
+  `~/.config/kael/profiles/<name>.env` (chosen with `--profile <name>` or `JEV_PROFILE`) and a
+  project's `.kael/config.env` (only `JEV_BELL`, `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`).
+  These win over `~/.kael.env`, and the shell wins over them. Keys never go in them.
   `/config` shows the effective settings and the file each one came from.
+- **Older folders**: on Linux and macOS, the first start moves `~/.config/jev-code` to
+  `~/.config/kael` and `~/.local/state/jev-router` to `~/.local/state/kael`, leaving a link at
+  each old name so older versions still find them. On Windows they stay where they are. A
+  project's `.jev` folder keeps working: Kael still reads it, a file in `.kael` wins over the
+  same file in `.jev`, and a project with only `.jev` gets its new files there too. Rename it
+  to `.kael` once everyone on the project uses Kael.
 
 Login-based providers (Claude, Codex, Grok, Gemini) need nothing here: log in with that tool's
 own command.
@@ -34,6 +41,35 @@ own command.
 | `XAI_API_KEY` | unset | Grok with an API key. Optional when you use `grok login`. API-key authentication is not proof that a turn uses your subscription quota. |
 | `GEMINI_API_KEY`, `GOOGLE_API_KEY` | unset | Gemini with an API key, instead of `gemini` or `agy` login. |
 | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_GENAI_USE_GCA` | unset | Set one to `1` for Vertex AI or Google Cloud auth with Gemini. |
+
+### Adding the Jev key
+
+`jev-code key` (or `kael key`) is the easy way to set `JEV_API_KEY`. Get a key at
+console.typesafe.ai, under API Keys, then run it and paste the key:
+
+- The key shows as dots with a count, never as text, and Enter checks it with Jev before saving
+  (one small test request; no prompt or file is sent). A key Jev turns down is not saved and you
+  can paste again. A paste of several lines is refused rather than joined into one key. If Jev
+  can't be reached, the key is saved anyway and marked as not checked; `jev-code doctor` checks
+  it later. Esc while Jev checks stops the check and saves nothing.
+- It is saved as `JEV_API_KEY` in `~/.kael.env` (or the file `KAEL_ENV` names). Other lines in the
+  file stay as they are, an older `TYPESAFE_API_KEY` line is replaced, and the file is written in
+  one step and kept readable by you only (on Windows, by your user only).
+- Enter with nothing typed keeps the current key; Esc cancels and changes nothing (exit 130).
+- `jev-code key status` shows whether a key is set, its last four characters (none for a key
+  shorter than 12) and where it comes from. It exits 1 when no key is set, so scripts can check.
+- `jev-code key remove` asks, then takes the line out of the file. `--yes` skips the question,
+  which is needed when no terminal can answer.
+- Piped in (`echo "$KEY" | jev-code key`), it checks and saves without questions; a refused key
+  or an empty pipe exits 2 and nothing is saved. A key on the command line itself is refused, so
+  it never lands in your shell history.
+- A key your shell sets (`JEV_API_KEY` or `TYPESAFE_API_KEY`) is read before the file. The screens
+  say so when that is the case.
+
+The first interactive start with no key and no key file shows a welcome screen that asks for the
+key once. Enter skips, and the skip is remembered. Scripts, `-p` runs and the editor bridge are
+never asked. The screens follow `NO_COLOR` and `--no-color`, and fall back to plain lines on a
+`TERM=dumb` terminal.
 
 ## Routing
 
@@ -66,7 +102,7 @@ own command.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `JEV_VERIFY_REUSE` | `off` | Experimental: reuses a check reported by the model. Tool results are not correlated with calls, so concurrent or background tools can cause an incorrect pass. |
-| `JEV_DIGEST` | `on` | Keeps long outputs whole: a long `!command` output is saved to `<project>/.jev/outputs/`, and a shortened catch-up for another provider writes the missed turns to `<project>/.jev/handoff/`; the message names the file and carries a digest. `off` keeps only what fits. |
+| `JEV_DIGEST` | `on` | Keeps long outputs whole: a long `!command` output is saved to `<project>/.kael/outputs/`, and a shortened catch-up for another provider writes the missed turns to `<project>/.kael/handoff/`; the message names the file and carries a digest. `off` keeps only what fits. |
 | `JEV_AUTOCOMPACT` | `90` | Compacts before a message when reported context occupancy reaches this percent. `50` to `99`, or `off`. Unknown occupancy never triggers auto-compaction. |
 | `JEV_BELL` | `on` | Rings the terminal bell after turns taking at least 15 seconds. `off` disables it. |
 | `CODE_IDLE_TIMEOUT_SECS` | `900` | Stops a turn when the tool prints nothing for this long. |
@@ -85,7 +121,7 @@ alike: which front end ran it, the side, whether Jev or the local rules judged i
 provider changed from the turn before, and whether you overrode the side (with `/model`, or by
 naming or ruling out a provider in the message).
 
-A folder is measured when it holds `.jev/trial-check`: its first line that is not blank or a
+A folder is measured when it holds `.kael/trial-check`: its first line that is not blank or a
 `#` comment is the command that checks a turn's changes (for example `cargo test -q`). In a trial
 it runs after each turn that changed files, in place of `/verify`, even when verify is off. A
 folder without it is counted as unmeasured, so its pass rate is not mistaken for one.
@@ -128,7 +164,7 @@ sets it for one session.
 
 ## Logs
 
-All are JSON lines in `~/.local/state/jev-router` unless you name another file.
+All are JSON lines in `~/.local/state/kael` unless you name another file.
 
 | Setting | Default file | What it holds |
 | --- | --- | --- |
@@ -150,7 +186,7 @@ shell; a line in the file alone has no effect.
 | Setting | What it does |
 | --- | --- |
 | `JEV_ROUTER_ENV` | Uses another settings file instead of `~/.jev-router.env`. Must be exported before startup. |
-| `JEV_PROFILE` | The profile in `~/.config/jev-code/profiles/<name>.env`, like `--profile`. |
+| `JEV_PROFILE` | The profile in `~/.config/kael/profiles/<name>.env`, like `--profile`. |
 | `JEV_THEME` | `light` or `dark` palette (default: the terminal's background); `mono` for no colour. |
 | `NO_COLOR` | Set to turn colours off. |
 | `JEV_REDUCED_MOTION`, `REDUCE_MOTION` | `1` keeps the screen still (no animated meter, blink or eased scroll). |
@@ -161,7 +197,7 @@ shell; a line in the file alone has no effect.
 | `JEV_SHOW_NARRATION` | `1` prints what the model says between tool calls into the scrollback. |
 | `JEV_CODE_GUTTER` | `1` adds the speaker column beside an answer printed outside the interactive screen (pipes, `-p`). Off so plain output stays flush left. |
 | `JEV_TOOL_ROWS` | `all` prints every tool call as it comes, with its result and an edit's diff, instead of one row per run. |
-| `JEV_KEYBINDINGS` | Your keybindings file, for example `$HOME/.config/jev-router/keybindings`. |
+| `JEV_KEYBINDINGS` | Your keybindings file. The default is `~/.config/kael/keybindings`; an older `~/.config/jev-router/keybindings` is still read when that one is missing. |
 | `JEV_LOG_MAX_MB` | Log rotation size in MB. Default `50`; `0` disables rotation. |
 | `CODEX_HOME` | Codex's home folder, so both the CLI and its telemetry reader see it. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | Where config, data and state folders go. |
@@ -178,7 +214,7 @@ unless `JEV_ORCH_DEFAULT` is on.
 | `JEV_GATEWAY_ALLOW_REMOTE` | `0` | Only `1` permits a non-loopback bind. Keep it off unless exposure is intentional. |
 | `JEV_GATEWAY_MAX_INFLIGHT` | `32` | Most requests in flight at once. |
 | `JEV_GATEWAY_UPSTREAM` | `https://api.anthropic.com` | Where the gateway forwards requests. |
-| `JEV_DELEGATE` | `on` | `off` starts `jev-claude` without the delegate tool (the MCP server `jev`). |
+| `JEV_DELEGATE` | `on` | `off` starts `jev-claude` without the delegate tool (the MCP server `kael`). |
 | `JEV_ORCH` | `on` | Orchestrate mode in the gateway. `off` disables it. |
 | `JEV_ORCH_DEFAULT` | `off` | `on` starts a `jev-claude` session with orchestrate mode on. |
 | `ORCH_TRIGGER_P` | `0.70` | The gateway orchestrates a prompt Jev scores multi-part at this cutoff or above. |

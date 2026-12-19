@@ -51,7 +51,7 @@ response and terminates it. No session or model prompt is sent. Run it explicitl
 
 ```sh
 JEV_INIT_BENCH_PROGRAM=/absolute/path/to/native-cli JEV_INIT_BENCH_AGENT=codex \
-  cargo test -p jev-backend provider_initialization --lib -- --ignored --nocapture
+  cargo test -p kael-backend provider_initialization --lib -- --ignored --nocapture
 ```
 
 Agent names are `codex`, `agy`, `grok` and `dsh`. Use the actual installed executable:

@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::*;
-use jev_approval::domain::mode::Mode;
+use kael_approval::domain::mode::Mode;
 use crate::{Event, TurnRequest};
 
 mod deepseek;
