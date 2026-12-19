@@ -79,7 +79,7 @@ claude.ai / Max login passes through unchanged; plain `claude` is unaffected. Th
 answers only local callers: a request with an `Origin` header (any web page) or a `Host` that
 is not `localhost`/`127.0.0.1`/`[::1]` gets 403, a request without credentials is passed on
 without being routed, at most `KAEL_GATEWAY_MAX_INFLIGHT` (32) requests run at once, and a
-non-loopback `JEV_GATEWAY_ADDR` is refused unless `KAEL_GATEWAY_ALLOW_REMOTE=1`.
+non-loopback `KAEL_GATEWAY_ADDR` is refused unless `KAEL_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `kael-delegate-mcp` is installed, `kael-claude` also attaches it to Claude
 Code as the MCP server `kael` (`mcp__kael__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
@@ -88,7 +88,7 @@ Grok and DeepSeek); edits run in their own git worktree and are auto-merged when
 (otherwise Claude reads the diff and merges it), exactly as in `kael`
 (see "Orchestration across providers"; Jev picks the worker, the tool has no model parameter).
 Claude Code asks before each use like any MCP tool. The server's config is written to
-`<state dir>/mcp-delegate-claude-<folder hash>.json` (0600) at each start. `JEV_DELEGATE=off`
+`<state dir>/mcp-delegate-claude-<folder hash>.json` (0600) at each start. `KAEL_DELEGATE=off`
 starts `kael-claude` without it.
 
 - The gateway forwards every request to Anthropic byte-for-byte and streams the
@@ -775,7 +775,7 @@ manages extension folders with a SHA-256 for every file (`kael-extension.json`; 
 #### Settings and profiles
 
 `~/.config/kael/config.env`, `profiles/<name>.env` (chosen with
-`--profile <name>` or `KAEL_PROFILE`) and `.kael/config.env` (a few harmless names only: `JEV_BELL`,
+`--profile <name>` or `KAEL_PROFILE`) and `.kael/config.env` (a few harmless names only: `KAEL_BELL`,
 `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`) hold
 `KEY=VALUE` settings; the environment wins, keys and tokens are refused there. `/settings` opens
 a searchable settings picker on the full screen; choose a setting to open its control. Inline it
@@ -1495,7 +1495,7 @@ docker compose run --rm dev scripts/check.sh
 
 - Builds are Linux builds: they say nothing about macOS-only behaviour.
 - The `claude` and `codex` provider CLIs and their host logins are not in the
-  container; your `~/.jev-router.env` is mounted read-only into `/home/dev/.jev-router.env`
+  container; your `~/.kael.env` is mounted read-only into `/home/dev/.kael.env`
   so API keys configured there are available.
 - `target/` lives in a Docker volume; `docker compose down -v` removes it.
 

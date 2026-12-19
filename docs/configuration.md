@@ -13,17 +13,15 @@ for the next session.
   holds keys. `KAEL_ENV` (or the older `JEV_ROUTER_ENV`), exported in your shell, names a
   different file. An older `~/.jev-router.env` is still read, after `~/.kael.env`.
 - **Older names**: every setting here was called `JEV_` before the rename, and the `JEV_` name
-  still works. In your shell and in `~/.kael.env`, the `KAEL_` name wins when both are set. The
-  layered files (`config.env` and profiles, below) still take only the `JEV_` names: write
-  `JEV_THEME` there, not `KAEL_THEME`. Some names stay as they are: `JEV_API_KEY` is TypeSafe's
-  Jev key, not a Kael setting; `JEV_MODEL`, `JEV_TYPESAFE_URL` and `JEV_TIMEOUT_MS` are about
-  TypeSafe's Jev service; and `kael-claude` and its Claude Code mod read `JEV_GATEWAY_ADDR`,
-  `JEV_DELEGATE` and `JEV_ORCH_DEFAULT` by those names only.
+  still works, in your shell, in `~/.kael.env` and in the layered files below. In your shell and
+  in `~/.kael.env`, the `KAEL_` name wins when both are set. Some names stay as they are:
+  `JEV_API_KEY` is TypeSafe's Jev key, not a Kael setting, and `JEV_MODEL`, `JEV_TYPESAFE_URL`
+  and `JEV_TIMEOUT_MS` are about TypeSafe's Jev service.
 - **Your shell**: a variable set in the environment wins over the file. A few settings are read
   from the shell only; they are listed under [Shell only](#shell-only).
 - **Layered files**: `~/.config/kael/config.env` (your defaults),
   `~/.config/kael/profiles/<name>.env` (chosen with `--profile <name>` or `KAEL_PROFILE`) and a
-  project's `.kael/config.env` (only `JEV_BELL`, `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`).
+  project's `.kael/config.env` (only `KAEL_BELL`, `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`).
   These win over `~/.kael.env`, and the shell wins over them. Keys never go in them.
   `/config` shows the effective settings and the file each one came from.
 - **Older folders**: on Linux and macOS, the first start moves `~/.config/jev-code` to
@@ -213,17 +211,17 @@ shell; a line in the file alone has no effect.
 
 Export these before starting the gateway; a running gateway keeps its startup settings.
 `KAEL_ORCH` is separate from Kael's `/orchestrate`, and the Claude mod starts with it off
-unless `JEV_ORCH_DEFAULT` is on.
+unless `KAEL_ORCH_DEFAULT` is on.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `JEV_GATEWAY_ADDR` | `127.0.0.1:18780` | The address the gateway listens on. |
+| `KAEL_GATEWAY_ADDR` | `127.0.0.1:18780` | The address the gateway listens on. |
 | `KAEL_GATEWAY_ALLOW_REMOTE` | `0` | Only `1` permits a non-loopback bind. Keep it off unless exposure is intentional. |
 | `KAEL_GATEWAY_MAX_INFLIGHT` | `32` | Most requests in flight at once. |
 | `KAEL_GATEWAY_UPSTREAM` | `https://api.anthropic.com` | Where the gateway forwards requests. |
-| `JEV_DELEGATE` | `on` | `off` starts `kael-claude` without the delegate tool (the MCP server `kael`). |
+| `KAEL_DELEGATE` | `on` | `off` starts `kael-claude` without the delegate tool (the MCP server `kael`). |
 | `KAEL_ORCH` | `on` | Orchestrate mode in the gateway. `off` disables it. |
-| `JEV_ORCH_DEFAULT` | `off` | `on` starts a `kael-claude` session with orchestrate mode on. |
+| `KAEL_ORCH_DEFAULT` | `off` | `on` starts a `kael-claude` session with orchestrate mode on. |
 | `ORCH_TRIGGER_P` | `0.70` | The gateway orchestrates a prompt Jev scores multi-part at this cutoff or above. |
 | `ORCH_PLANNER` | `claude-opus-5-5` | The gateway's planner model. |
 | `ORCH_REQUIRE_OPUS` | `on` | Orchestrates only a prompt normal routing would have sent to Opus. `0` or `off` disables it. |
