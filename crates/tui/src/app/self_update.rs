@@ -267,9 +267,9 @@ impl Source {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Checkout { dir: PathBuf, pull: bool },
-    Release(crate::app::release_update::Release),
+    Release(Box<crate::app::release_update::Release>),
     /// Install the release's macOS `.pkg` over a copy an earlier `.pkg` installed.
-    Package(crate::app::release_update::Release),
+    Package(Box<crate::app::release_update::Release>),
 }
 
 impl Action {
@@ -337,14 +337,14 @@ fn prepare_release(latest: Result<crate::app::release_update::Release, String>, 
     }
     if package == Some("pkg") && release.package.is_some() {
         lines.push(format!("(this copy of Kael came from the .pkg, so the new .pkg is installed; macOS asks for your password; {RELEASE_NOTE})"));
-        return Prepared::Offer { lines, question: "Download the new .pkg and install it now? [y/N] ", action: Action::Package(release) };
+        return Prepared::Offer { lines, question: "Download the new .pkg and install it now? [y/N] ", action: Action::Package(Box::new(release)) };
     }
     if let Some(kind) = package {
         lines.push(format!("this copy of Kael was installed from the .{kind} package, so install the new .{kind} from the page above (or run the install script again, which picks it)"));
         return Prepared::Refused(lines);
     }
     lines.push(format!("({RELEASE_NOTE})"));
-    Prepared::Offer { lines, question: "Download it and replace Kael now? [y/N] ", action: Action::Release(release) }
+    Prepared::Offer { lines, question: "Download it and replace Kael now? [y/N] ", action: Action::Release(Box::new(release)) }
 }
 
 #[cfg(test)]
