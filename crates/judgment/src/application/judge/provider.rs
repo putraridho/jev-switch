@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use kael_catalog::domain::model_table::TaskType;
 use crate::domain::orchestration::Orchestration;
+use crate::domain::routing_image::RoutingImage;
 use crate::domain::security::security_level;
 use crate::domain::want::ProviderWant;
 use crate::application::wire::{decode_choice, decode_noul};
@@ -28,9 +29,22 @@ impl Router {
         previous: Option<(&str, &str)>,
         orchestrate: bool,
     ) -> Option<ProviderWant> {
+        self.provider_want_seeing(request, recent_context, previous, orchestrate, &[]).await
+    }
+
+    /// [`Router::provider_want`] with pictures Jev reads too; which turns send them is
+    /// `domain::routing_image`'s call.
+    pub async fn provider_want_seeing(
+        &self,
+        request: &str,
+        recent_context: &str,
+        previous: Option<(&str, &str)>,
+        orchestrate: bool,
+        images: &[RoutingImage],
+    ) -> Option<ProviderWant> {
         let state = provider_state(request, recent_context, previous);
         let questions = provider_questions(previous.is_some(), orchestrate);
-        let answers = tokio::time::timeout(self.jev_timeout, self.ts.ask_many(state, questions)).await.ok()?.ok()?;
+        let answers = tokio::time::timeout(self.jev_timeout, self.ts.ask_many_seeing(state, questions, images)).await.ok()?.ok()?;
         decode_provider_want(&answers, request, previous.is_some(), orchestrate).ok()
     }
 }

@@ -4,7 +4,8 @@
 //! { "hooks": [
 //!   { "event": "pre_tool",  "tool": "Bash|Write", "run": "./scripts/guard.sh", "timeout_secs": 10 },
 //!   { "event": "post_tool", "run": "echo done >> /tmp/tools.log" },
-//!   { "event": "turn_end",  "run": "notify-send finished" } ] }
+//!   { "event": "turn_end",  "run": "notify-send finished" },
+//!   { "event": "needs_you", "run": "notify-send 'Kael needs you'" } ] }
 //! ```
 //!
 //! read from `<project>/.kael/hooks.json` and `<config>/hooks.json`. The event is sent to the
@@ -46,6 +47,9 @@ pub enum Event {
     PostTool,
     TurnStart,
     TurnEnd,
+    /// Something new waits on the person in a session: an approval, a question or a
+    /// form for the planner, or a worker's question. `tool` is the tool it is about, if any.
+    NeedsYou,
 }
 
 impl Event {
@@ -55,6 +59,7 @@ impl Event {
             Event::PostTool => "post_tool",
             Event::TurnStart => "turn_start",
             Event::TurnEnd => "turn_end",
+            Event::NeedsYou => "needs_you",
         }
     }
 }
