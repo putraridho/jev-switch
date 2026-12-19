@@ -15,6 +15,8 @@ pub struct CompleteCtx {
     pub skills: Vec<SkillChoice>,
     /// Configured MCP server names, for `/mcp login <server>`.
     pub mcp_servers: Vec<String>,
+    /// The person's panels, for `/panel <name>`.
+    pub panels: Vec<String>,
 }
 
 /// One skill as the menu shows it.
@@ -69,6 +71,7 @@ fn arg_choices(command: &str, ctx: &CompleteCtx) -> Vec<String> {
             .chain(["sonnet", "opus", "haiku", "asks"])
             .collect(),
         "/skill" => ["list", "show", "add", "new"].into_iter().chain(ctx.skills.iter().map(|s| s.name.as_str())).collect(),
+        "/panel" => ["default"].into_iter().chain(ctx.panels.iter().map(String::as_str)).collect(),
         "/diff" => ctx.changed_files.iter().map(String::as_str).filter(|f| !f.contains(char::is_whitespace)).collect(),
         _ => Vec::new(),
     };
@@ -149,6 +152,7 @@ mod tests {
             changed_files: vec!["src/a.rs".into(), "src/b.rs".into(), "README.md".into(), "has space.txt".into()],
             skills: vec![SkillChoice { name: "db".into(), ..Default::default() }],
             mcp_servers: vec!["lunagraph".into(), "lunagraph-remote".into(), "posthog".into()],
+            panels: vec!["team".into(), "plans-only".into()],
         }
     }
 

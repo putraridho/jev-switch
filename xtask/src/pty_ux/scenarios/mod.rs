@@ -6,6 +6,7 @@ mod commands;
 mod info_commands;
 mod input_output;
 mod key_setup;
+mod panels;
 mod prelude;
 mod project_commands;
 mod screen;
@@ -23,6 +24,7 @@ pub(super) fn all() -> Vec<Scenario> {
         approvals::SCENARIOS,
         commands::SCENARIOS,
         screen::SCENARIOS,
+        panels::SCENARIOS,
         turn_input::SCENARIOS,
         session_commands::SCENARIOS,
         project_commands::SCENARIOS,
