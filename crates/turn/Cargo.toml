@@ -33,6 +33,7 @@ libc = { workspace = true }
 [dev-dependencies]
 anyhow = { workspace = true }
 kael-testkit = { path = "../testkit" }
+image = { workspace = true }
 tokio = { workspace = true, features = ["net"] }
 kael-approval = { path = "../approval", features = ["testing"] }
 kael-backend = { path = "../backend", features = ["testing"] }
