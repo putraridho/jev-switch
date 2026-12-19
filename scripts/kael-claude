@@ -4,7 +4,7 @@
 # Starts the gateway if it isn't running. Plain `claude` is unaffected. Installs from before
 # the rename have only the older jev-* names, so each program is looked up under both.
 set -euo pipefail
-ADDR="${JEV_GATEWAY_ADDR:-127.0.0.1:18780}"
+ADDR="${KAEL_GATEWAY_ADDR:-${JEV_GATEWAY_ADDR:-127.0.0.1:18780}}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 STATE="$STATE_HOME/kael"
 [ ! -e "$STATE" ] && [ -d "$STATE_HOME/jev-router" ] && STATE="$STATE_HOME/jev-router"
@@ -20,7 +20,7 @@ clear_screen() {
 up() { curl -fsS --max-time 1 "http://$ADDR/healthz" >/dev/null 2>&1; }
 if ! up; then
   GATEWAY="$(command -v kael-gateway || command -v jev-gateway || echo kael-gateway)"
-  JEV_GATEWAY_ADDR="$ADDR" nohup "$GATEWAY" >>"$STATE/gateway.out" 2>&1 &
+  KAEL_GATEWAY_ADDR="$ADDR" JEV_GATEWAY_ADDR="$ADDR" nohup "$GATEWAY" >>"$STATE/gateway.out" 2>&1 &
   for _ in $(seq 1 30); do up && break; sleep 0.1; done
   up || { echo "kael-claude: kael-gateway didn't start; see $STATE/gateway.out" >&2; exit 1; }
 fi
@@ -31,13 +31,13 @@ export ANTHROPIC_CUSTOM_MODEL_OPTION_NAME="Kael"
 export ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION="Routes each turn: Sonnet, or Opus for hard and security work"
 # The delegate tool (MCP server `kael`): Claude Code can hand self-contained pieces to workers on
 # your other subscriptions (Codex, Antigravity ...), each in its own git worktree, and merge the
-# diffs it reviewed. Needs kael-delegate-mcp (installed beside kael); JEV_DELEGATE=off skips it.
+# diffs it reviewed. Needs kael-delegate-mcp (installed beside kael); KAEL_DELEGATE=off (or JEV_DELEGATE=off) skips it.
 # The config is per project folder and rewritten each start (the content is the same for every
 # session in the folder). `--mcp-config` takes several values, so it is written with `=`: a
 # prompt typed after `--mcp-config <file>` would be read as another config file.
 mcp=()
 DELEGATE="$(command -v kael-delegate-mcp || command -v jev-delegate-mcp || true)"
-if [ "${JEV_DELEGATE:-on}" != off ] && [ -n "$DELEGATE" ]; then
+if [ "${KAEL_DELEGATE:-${JEV_DELEGATE:-on}}" != off ] && [ -n "$DELEGATE" ]; then
   # Any checksum tool will do; without one the delegate is skipped, not the launch.
   key="$(printf %s "$PWD" | { shasum || sha1sum || cksum; } 2>/dev/null | cut -c1-12 | tr -c 'A-Za-z0-9\n' _ || true)"
 fi

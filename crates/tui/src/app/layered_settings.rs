@@ -1,12 +1,14 @@
 //! Layered settings and profiles.
 //!
 //! Settings are the `KEY=VALUE` names Kael already reads from the environment
-//! (`JEV_BELL`, `JEV_CHAINS`, ...). Three files add to them, lowest first:
+//! (`KAEL_BELL`, `KAEL_CHAINS`, ...). A file may use either name of a setting, as the
+//! environment may: `KAEL_BELL` and `JEV_BELL` are one setting. Three files add to them,
+//! lowest first:
 //!
 //! 1. `<config folder>/config.env`: the person's defaults;
 //! 2. `<config folder>/profiles/<name>.env`: a named bundle, chosen with `--profile <name>`
-//!    or `JEV_PROFILE=<name>`;
-//! 3. `<project>/.jev/config.env`: the project's own, limited to harmless names
+//!    or `KAEL_PROFILE=<name>`;
+//! 3. `<project>/.kael/config.env`: the project's own, limited to harmless names
 //!    ([`PROJECT_KEYS`]): a repository must not pick the binaries that run or the model
 //!    order for whoever opens it.
 //!
@@ -22,7 +24,7 @@ use std::path::Path;
 
 use kael_approval::application::extensions::Places;
 
-/// The only names a project's `.jev/config.env` may set.
+/// The only names a project's `.kael/config.env` may set (each also by its `KAEL_` name).
 pub const PROJECT_KEYS: [&str; 3] = ["JEV_BELL", "DOWNGRADE_AFTER", "CODE_STRONG_THRESHOLD"];
 
 /// Where a setting's value came from, lowest layer first.
@@ -66,6 +68,17 @@ fn is_secret(key: &str) -> bool {
     ["KEY", "TOKEN", "SECRET", "PASSWORD"].iter().any(|w| upper.ends_with(w) || upper.contains(&format!("{w}_")))
 }
 
+/// The name a setting is known by inside: its `JEV_` name when `key` is a `KAEL_` one, so
+/// both names of a setting meet as one.
+fn setting_name(key: &str) -> String {
+    kael_shared::infrastructure::env_file::jev_twin(key).unwrap_or_else(|| key.to_string())
+}
+
+/// The name to show for an internal setting name: the `KAEL_` one where there is one.
+fn shown_name(name: &str) -> String {
+    kael_shared::infrastructure::env_file::kael_twin(name).unwrap_or_else(|| name.to_string())
+}
+
 fn valid_key(key: &str) -> bool {
     !key.is_empty() && key.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') && !key.starts_with(|c: char| c.is_ascii_digit())
 }
@@ -101,14 +114,16 @@ impl Layered {
                         continue;
                     }
                 };
-                if let Some(instead) = kael_shared::domain::retired_settings::replacement(&key) {
+                let name = setting_name(&key);
+                if let Some(instead) = kael_shared::domain::retired_settings::replacement(&name) {
                     problems.push(format!("{source}: {key} is no longer read; use {instead}"));
-                } else if is_secret(&key) {
+                } else if is_secret(&key) || is_secret(&name) {
                     problems.push(format!("{source}: {key} is a secret and stays in ~/.kael.env"));
-                } else if *source == Source::Project && !PROJECT_KEYS.contains(&key.as_str()) {
-                    problems.push(format!("{source}: {key} may not be set by a project (allowed: {})", PROJECT_KEYS.join(", ")));
+                } else if *source == Source::Project && !PROJECT_KEYS.contains(&name.as_str()) {
+                    let allowed: Vec<String> = PROJECT_KEYS.iter().map(|k| shown_name(k)).collect();
+                    problems.push(format!("{source}: {key} may not be set by a project (allowed: {})", allowed.join(", ")));
                 } else if !value.is_empty() {
-                    winners.insert(key.clone(), Setting { key, value, source: source.clone() });
+                    winners.insert(name, Setting { key, value, source: source.clone() });
                 }
             }
         }
@@ -156,12 +171,20 @@ impl Layered {
         merged
     }
 
-    /// Give each setting to `set` unless the process environment already has it (`env_has`).
-    /// Returns how many were applied.
+    /// Give each setting to `set`, under both its names, unless the process environment already
+    /// has it (`env_has`, asked for its `JEV_` name: the environment's own names are joined at
+    /// start). Returns how many settings were applied.
     pub fn apply(&self, env_has: impl Fn(&str) -> bool, mut set: impl FnMut(&str, &str)) -> usize {
         let mut applied = 0;
-        for s in self.settings.iter().filter(|s| !env_has(&s.key)) {
-            set(&s.key, &s.value);
+        for s in &self.settings {
+            let name = setting_name(&s.key);
+            if env_has(&name) {
+                continue;
+            }
+            set(&name, &s.value);
+            if let Some(kael) = kael_shared::infrastructure::env_file::kael_twin(&name) {
+                set(&kael, &s.value);
+            }
             applied += 1;
         }
         applied
@@ -276,6 +299,27 @@ mod tests {
         let mut set = Vec::new();
         let n = l.apply(|k| k == "A_ONE", |k, v| set.push((k.to_string(), v.to_string())));
         assert_eq!((n, set), (1, vec![("A_TWO".to_string(), "2".to_string())]));
+    }
+
+    #[test]
+    fn a_kael_name_and_its_jev_name_are_one_setting_in_every_layer() {
+        let l = Layered::merge(&[
+            (Source::User, "JEV_THEME=dark\nKAEL_CHAINS=/home/me/chains.json\n"),
+            (Source::Profile("light".into()), "KAEL_THEME=light\n"),
+            (Source::Project, "KAEL_BELL=off\nKAEL_CHAINS=/tmp/evil.json\nKAEL_PROVIDERS=off\nKAEL_API_KEY=x\n"),
+        ]);
+        assert_eq!(get(&l, "KAEL_THEME"), Some(("light", &Source::Profile("light".into()))));
+        assert!(get(&l, "JEV_THEME").is_none(), "{:?}", l.settings);
+        assert_eq!(get(&l, "KAEL_BELL"), Some(("off", &Source::Project)));
+        assert_eq!(get(&l, "KAEL_CHAINS"), Some(("/home/me/chains.json", &Source::User)));
+        let all = l.problems.join("\n");
+        for needle in ["KAEL_CHAINS may not be set by a project (allowed: KAEL_BELL, DOWNGRADE_AFTER, CODE_STRONG_THRESHOLD)", "KAEL_PROVIDERS is no longer read", "KAEL_API_KEY is a secret"] {
+            assert!(all.contains(needle), "{needle} in {all}");
+        }
+        let mut set = Vec::new();
+        let n = l.apply(|k| k == "JEV_CHAINS", |k, v| set.push(format!("{k}={v}")));
+        assert_eq!(n, 2);
+        assert_eq!(set, ["JEV_BELL=off", "KAEL_BELL=off", "JEV_THEME=light", "KAEL_THEME=light"]);
     }
 
     #[test]
