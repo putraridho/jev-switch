@@ -82,6 +82,19 @@ fn the_newest_codex_reading_counts_and_an_old_one_is_asked_again() {
 }
 
 #[test]
+fn a_codex_session_file_dated_in_the_future_is_shown_but_does_not_stop_asking() {
+    use crate::application::provider_registry::plan::codex_reading_choice;
+    let min = 60_000;
+    let at = |u: f64, ms: u64| Some((PlanUsage::single("five_hour", u, None), ms));
+    let (newest, ask) = codex_reading_choice(None, at(0.3, 200 * min), 101 * min);
+    assert_eq!((newest.map(|(p, _)| p.utilization), ask), (Some(0.3), true), "shown, but its age cannot be trusted");
+    let (newest, _) = codex_reading_choice(at(0.2, 99 * min), at(0.3, 200 * min), 101 * min);
+    assert_eq!(newest.map(|(p, _)| p.utilization), Some(0.2), "a fetch with a real time wins");
+    let (newest, ask) = codex_reading_choice(at(0.2, 99 * min), at(0.3, 101 * min + 30_000), 101 * min);
+    assert_eq!((newest.map(|(p, at)| (p.utilization, at)), ask), (Some((0.3, 101 * min)), false), "half a minute ahead is a clock that rounds: read as now");
+}
+
+#[test]
 fn a_fetched_codex_reading_older_than_the_noted_one_does_not_hide_it() {
     let mut rt = runtime();
     *rt.codex_plan.reading.lock().unwrap() = Some(PlanUsage::single("five_hour", 0.05, None));
