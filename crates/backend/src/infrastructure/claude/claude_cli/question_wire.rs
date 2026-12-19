@@ -9,8 +9,8 @@
 
 use serde_json::{json, Value};
 
-use jev_approval::domain::question::{self, Answer, Question, QuestionOption, QuestionRequest, Reply};
-use jev_approval::infrastructure::tool_input_wire::{tool_input_from_json, tool_input_to_json};
+use kael_approval::domain::question::{self, Answer, Question, QuestionOption, QuestionRequest, Reply};
+use kael_approval::infrastructure::tool_input_wire::{tool_input_from_json, tool_input_to_json};
 
 /// The tool's name in a `can_use_tool` request.
 const TOOL: &str = "AskUserQuestion";

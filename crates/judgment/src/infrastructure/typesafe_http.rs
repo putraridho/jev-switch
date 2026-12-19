@@ -59,9 +59,9 @@ impl JevTransport for TypeSafe {
 impl TypeSafe {
     pub fn from_env() -> Result<Self> {
         let key = key_lookup()
-            .context("Jev key not found: set TYPESAFE_API_KEY or JEV_API_KEY, or put JEV_API_KEY=... in ~/.jev-router.env")?;
-        let url = endpoint(jev_shared::infrastructure::env_file::lookup("JEV_TYPESAFE_URL").as_deref());
-        let model = model(jev_shared::infrastructure::env_file::lookup("JEV_MODEL").as_deref());
+            .context("Jev key not found: run `kael key` to add one, or set JEV_API_KEY")?;
+        let url = endpoint(kael_shared::infrastructure::env_file::lookup("JEV_TYPESAFE_URL").as_deref());
+        let model = model(kael_shared::infrastructure::env_file::lookup("JEV_MODEL").as_deref());
         Ok(Self { key, url, http: std::sync::OnceLock::new(), mask: false, model })
     }
 
@@ -76,7 +76,7 @@ impl TypeSafe {
     }
 
     /// Mask secrets (token shapes, `KEY=value` settings, bearer tokens, private keys) in every
-    /// text sent to Jev, for callers that send raw prompts (the jev-claude gateway).
+    /// text sent to Jev, for callers that send raw prompts (the kael-claude gateway).
     pub fn masking(mut self) -> Self {
         self.mask = true;
         self
@@ -115,19 +115,60 @@ impl TypeSafe {
 
 }
 
+/// What Jev said when asked one tiny question with a key, before the key is saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyCheck {
+    /// Jev answered: the key works.
+    Works,
+    /// Jev turned the key away (401 or 403): it is wrong, revoked or expired.
+    Refused,
+    /// Jev could not be asked or did not answer; the reason is said in plain words.
+    Unreachable(String),
+}
+
+/// How long checking a key waits for Jev.
+const KEY_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Check `key` with Jev at the endpoint and model this machine uses (`JEV_TYPESAFE_URL`,
+/// `JEV_MODEL`), without saving it anywhere.
+pub async fn check_key(key: &str) -> KeyCheck {
+    let lookup = kael_shared::infrastructure::env_file::lookup;
+    check_key_at(key, &endpoint(lookup("JEV_TYPESAFE_URL").as_deref()), &model(lookup("JEV_MODEL").as_deref())).await
+}
+
+/// [`check_key`] against `url` and `model`.
+pub async fn check_key_at(key: &str, url: &str, model: &str) -> KeyCheck {
+    let question = crate::application::wire::choice_question("Pick option a.", json!({ "a": "the only real option", "b": "never pick this" }));
+    let req = json!({ "state": "key check", "model": model, "questions": { "q": question } });
+    let http = reqwest::Client::builder().timeout(KEY_CHECK_TIMEOUT).build().unwrap_or_default();
+    let resp = match http.post(url).header("authorization", format!("Bearer {key}")).json(&req).send().await {
+        Ok(resp) => resp,
+        Err(e) if e.is_timeout() => return KeyCheck::Unreachable("Jev did not answer within 10 seconds".into()),
+        Err(e) if e.is_connect() => return KeyCheck::Unreachable("could not connect to Jev".into()),
+        Err(_) => return KeyCheck::Unreachable("the request to Jev failed".into()),
+    };
+    match resp.status().as_u16() {
+        200..=299 => KeyCheck::Works,
+        401 | 403 => KeyCheck::Refused,
+        429 => KeyCheck::Unreachable("Jev is busy right now".into()),
+        500..=599 => KeyCheck::Unreachable("Jev had a problem on its side".into()),
+        status => KeyCheck::Unreachable(format!("Jev answered with status {status}")),
+    }
+}
+
 /// The names a Jev key may be filed under, in order of preference.
 const KEY_NAMES: [&str; 2] = ["TYPESAFE_API_KEY", "JEV_API_KEY"];
 
 /// The environment wins over the key file (so a shell override works); the file is
 /// what lets installed binaries work from any directory without sourcing anything.
 fn key_lookup() -> Option<String> {
-    KEY_NAMES.iter().find_map(|n| jev_shared::infrastructure::env_file::from_env(n)).or_else(|| jev_shared::infrastructure::env_file::from_file_any(&KEY_NAMES))
+    KEY_NAMES.iter().find_map(|n| kael_shared::infrastructure::env_file::from_env(n)).or_else(|| kael_shared::infrastructure::env_file::from_file_any(&KEY_NAMES))
 }
 
 /// Replace every secret in every string of `value` with the shared mask.
 fn mask_strings(value: &mut Value) {
     match value {
-        Value::String(s) => *s = jev_shared::domain::redact::redact(s),
+        Value::String(s) => *s = kael_shared::domain::redact::redact(s),
         Value::Array(items) => items.iter_mut().for_each(mask_strings),
         Value::Object(fields) => fields.values_mut().for_each(mask_strings),
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
@@ -153,7 +194,7 @@ mod tests {
         mask_strings(&mut state);
         let text = state.to_string();
         assert!(!text.contains("sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789") && !text.contains("hunter2hunter2hunter2"), "{text}");
-        assert!(text.contains(jev_shared::domain::redact::MASK) && text.contains("\"n\":1"), "{text}");
+        assert!(text.contains(kael_shared::domain::redact::MASK) && text.contains("\"n\":1"), "{text}");
     }
 
     #[test]
@@ -198,6 +239,37 @@ mod tests {
         };
         let (body, ()) = tokio::join!(server, call);
         body
+    }
+
+    /// A loopback server that answers every request with `status`, and its endpoint.
+    async fn answering(status: u16) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/systemone", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 8192];
+                let _ = sock.read(&mut buf).await;
+                let body = r#"{"answers":{"q":{"choice":"a","confidence":0.9}}}"#;
+                let resp = format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_key_check_tells_a_working_key_from_a_refused_one_and_from_jev_being_out_of_reach() {
+        assert_eq!(check_key_at("k", &answering(200).await, DEFAULT_MODEL).await, KeyCheck::Works);
+        assert_eq!(check_key_at("k", &answering(401).await, DEFAULT_MODEL).await, KeyCheck::Refused);
+        assert_eq!(check_key_at("k", &answering(403).await, DEFAULT_MODEL).await, KeyCheck::Refused);
+        assert_eq!(check_key_at("k", &answering(500).await, DEFAULT_MODEL).await, KeyCheck::Unreachable("Jev had a problem on its side".into()));
+        assert_eq!(check_key_at("k", &answering(429).await, DEFAULT_MODEL).await, KeyCheck::Unreachable("Jev is busy right now".into()));
+        assert_eq!(check_key_at("k", &answering(404).await, DEFAULT_MODEL).await, KeyCheck::Unreachable("Jev answered with status 404".into()));
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/systemone", closed.local_addr().unwrap());
+        drop(closed);
+        assert_eq!(check_key_at("k", &url, DEFAULT_MODEL).await, KeyCheck::Unreachable("could not connect to Jev".into()));
     }
 
     #[tokio::test]

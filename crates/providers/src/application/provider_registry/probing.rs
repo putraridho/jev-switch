@@ -3,13 +3,13 @@
 
 use std::sync::Arc;
 
-use jev_backend::ProviderId;
+use kael_backend::ProviderId;
 use crate::application::ports::ProviderHost;
 use crate::domain::availability;
 use crate::domain::availability::{Availability, State};
 use crate::domain::probe_source::ProbeSource;
 use crate::domain::usability::allowances_for;
-use jev_shared::ALL_PROVIDERS;
+use kael_shared::ALL_PROVIDERS;
 
 use super::{BlockReason, LateMerge, LateProbes, ProbeCache, Runtime};
 
@@ -20,7 +20,7 @@ impl Runtime {
         let cooldown_path = cooldown_path(&*host);
         let cooldowns = cooldown_path.as_deref().map(|path| host.load_cooldowns(path)).unwrap_or_default();
         let allow = allowances_for(&avail);
-        let mut runtime = Self::build(avail, cooldowns, allow, jev_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
+        let mut runtime = Self::build(avail, cooldowns, allow, kael_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
         runtime.seed_usage();
         runtime.read_credit().await;
         runtime
@@ -58,7 +58,7 @@ impl Runtime {
         let cooldown_path = cooldown_path(&*host);
         let cooldowns = cooldown_path.as_deref().map(|path| host.load_cooldowns(path)).unwrap_or_default();
         let allow = allowances_for(&cached);
-        let mut runtime = Self::build(cached.clone(), cooldowns, allow, jev_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
+        let mut runtime = Self::build(cached.clone(), cooldowns, allow, kael_catalog::application::chain_overrides::from_setting(host.env("JEV_CHAINS")), cooldown_path, host);
         runtime.seed_usage();
         runtime.read_credit().await;
         runtime.refresh_in_background(cached, cache);

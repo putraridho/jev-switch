@@ -24,8 +24,8 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use jev_backend::{PlanUsage, ProviderId};
-use jev_catalog::domain::model_table::{Allowances, Overrides};
+use kael_backend::{PlanUsage, ProviderId};
+use kael_catalog::domain::model_table::{Allowances, Overrides};
 use crate::application::ports::ProviderHost;
 use crate::domain::window_book::WindowBook;
 use crate::domain::availability::Availability;
@@ -51,7 +51,7 @@ pub struct Runtime {
     /// Where cooldowns are saved; `None` when there is no state directory.
     pub cooldown_path: Option<PathBuf>,
     /// The last copy of the cooldown file read, so limits other processes saved
-    /// (`jev-code`, `delegate_mcp`) are seen without a restart. Behind a mutex because
+    /// (`kael`, `delegate_mcp`) are seen without a restart. Behind a mutex because
     /// [`Runtime::usable`] only has `&self`.
     disk: Mutex<DiskWatch>,
     /// Models a provider refused at run time (e.g. not entitled), so they are not retried.

@@ -1,5 +1,5 @@
 //! The delegate daemon: one process per state directory that hosts the delegators, so a
-//! worker outlives the planner, the jev-code and the terminal that started it.
+//! worker outlives the planner, the Kael session and the terminal that started it.
 //!
 //! `delegate_mcp` started by a planner no longer runs workers itself: it connects here
 //! ([`super::proxy`]) and pipes the planner's JSON-RPC lines through. The daemon keeps one
@@ -31,12 +31,12 @@ use super::compose::{serve_lines, Ending};
 use super::json_rpc::Server;
 use crate::application::delegator::TaskCounts;
 use crate::application::ports::DelegateApi;
-use jev_shared::ProviderId;
+use kael_shared::ProviderId;
 
 /// The start of the name of the file under the state directory that says where the daemon
 /// for one environment listens ([`address_file`]).
 pub const ADDRESS_PREFIX: &str = "delegate-daemon-";
-/// A daemon serves only planners of its own build: a newer jev-code starts its own, and the
+/// A daemon serves only planners of its own build: a newer Kael starts its own, and the
 /// old one exits once its workers are collected.
 pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long the daemon stays with nothing running and nobody connected before it exits.
@@ -205,7 +205,7 @@ impl Host {
         if hello.token != self.token {
             Err("wrong token".into())
         } else if hello.version != VERSION {
-            Err(format!("this daemon is jev-code {VERSION}, not {}", hello.version))
+            Err(format!("this daemon is Kael {VERSION}, not {}", hello.version))
         } else if hello.env != self.env {
             Err("this daemon's workers run with other settings or keys".into())
         } else {
@@ -324,7 +324,7 @@ pub(super) async fn run(state: &Path, env: &str, make: Make, idle: IdleRule) -> 
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.context("could not listen on a loopback port")?;
     let me = Address { pid: std::process::id(), port: listener.local_addr()?.port(), token: new_token(), version: VERSION.to_string(), env: env.to_string() };
     let list = |me: &Address| -> Result<()> {
-        jev_shared::infrastructure::private_file::write_atomic(&state.join(address_file(env)), &serde_json::to_string(me)?).context("could not write the daemon's address")
+        kael_shared::infrastructure::private_file::write_atomic(&state.join(address_file(env)), &serde_json::to_string(me)?).context("could not write the daemon's address")
     };
     list(&me)?;
     let host = Arc::new(Host::new(me.token.clone(), env.to_string(), make));

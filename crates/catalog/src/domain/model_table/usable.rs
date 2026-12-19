@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::models::models;
 use super::ModelSpec;
-use jev_shared::ProviderId;
+use kael_shared::ProviderId;
 
 /// The (provider, model id) pairs the user can use. Built by the caller from
 /// logins, keys and entitlements; this module does not discover them.

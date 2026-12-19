@@ -1,4 +1,4 @@
-//! `jev-code -p --output-format json`: the result of one turn as a single JSON object on
+//! `kael -p --output-format json`: the result of one turn as a single JSON object on
 //! stdout, for scripts, CI and other programs to read. Progress still goes to stderr.
 //!
 //! The object is a typed struct ([`JsonResult`]); nothing here builds untyped JSON.
@@ -7,9 +7,9 @@ use std::str::FromStr;
 
 use serde::Serialize;
 
-use jev_changes::domain::file_change::FileChange;
-use jev_turn::application::turn_report::TurnReport;
-use jev_session::domain::turn_status::TurnStatus;
+use kael_changes::domain::file_change::FileChange;
+use kael_turn::application::turn_report::TurnReport;
+use kael_session::domain::turn_status::TurnStatus;
 use crate::views::status_facts as views;
 
 /// How `-p` prints its result.
@@ -63,9 +63,9 @@ struct UsageOut {
     measurement: Option<&'static str>,
 }
 
-impl From<jev_shared::Usage> for UsageOut {
-    fn from(usage: jev_shared::Usage) -> Self {
-        let reported = usage.measurement == jev_shared::Measurement::Reported;
+impl From<kael_shared::Usage> for UsageOut {
+    fn from(usage: kael_shared::Usage) -> Self {
+        let reported = usage.measurement == kael_shared::Measurement::Reported;
         Self {
             input_tokens: reported.then_some(usage.input_tokens),
             cached_input_tokens: reported.then_some(usage.cached_input_tokens),
@@ -131,7 +131,7 @@ impl JsonResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_backend::{ProviderId, Usage};
+    use kael_backend::{ProviderId, Usage};
 
     fn report(status: TurnStatus, text: &str) -> TurnReport {
         TurnReport {
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn unreported_consumption_is_null_instead_of_zero() {
         let mut report = report(TurnStatus::Answered, "done");
-        report.usage = Some(jev_shared::Usage { measurement: jev_shared::Measurement::Unavailable, context_tokens: Some(50000), ..jev_shared::Usage::default() });
+        report.usage = Some(kael_shared::Usage { measurement: kael_shared::Measurement::Unavailable, context_tokens: Some(50000), ..kael_shared::Usage::default() });
         let line = JsonResult::of(&report, 5).line();
         assert!(line.contains("\"input_tokens\":null") && line.contains("\"output_tokens\":null"), "{line}");
         assert!(line.contains("\"measurement\":\"unavailable\""), "{line}");

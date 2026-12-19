@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
-use jev_backend::{ErrorKind, ProviderId, TurnError};
-use jev_catalog::domain::model_table::every_model_of;
+use kael_backend::{ErrorKind, ProviderId, TurnError};
+use kael_catalog::domain::model_table::every_model_of;
 use crate::domain::funding::Funding;
 use crate::domain::login_hints::{login_target, unsupported_hint, unusable_here_hint};
 
@@ -23,8 +23,8 @@ impl Runtime {
     }
 
     /// Apply what a failed attempt teaches the router and say what happens next. Shared by a
-    /// turn's failover ([`jev_turn::application::engine::Engine`]) and by orchestration workers
-    /// ([`jev_orchestration::application::delegator::Delegator`]) so a limit, a login or an
+    /// turn's failover ([`kael_turn::application::engine::Engine`]) and by orchestration workers
+    /// ([`kael_orchestration::application::delegator::Delegator`]) so a limit, a login or an
     /// entitlement is handled one way everywhere.
     ///
     /// Every failure adds at least the failed model to `excluded`, so a caller that keeps trying

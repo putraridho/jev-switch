@@ -13,7 +13,7 @@
 //! what the model is told. Any other failure is a warning and the call goes on.
 //!
 //! A `pre_tool` hook can only refuse a call the CLI asks the host about (an edit or command
-//! that its own settings allow without asking never reaches jev-code). Hooks in a project
+//! that its own settings allow without asking never reaches Kael). Hooks in a project
 //! run code that came with the repository, so they stay off until the person trusts the
 //! project's current hooks file (`/hooks trust`). Trust is bound to the file's contents:
 //! any change to it turns the project's hooks off again until it is trusted anew. The same
@@ -25,7 +25,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::application::extensions::Places;
-use jev_shared::domain::sha256;
+use kael_shared::application::kael_paths;
+use kael_shared::domain::sha256;
 
 use runner::{clip, run_command, Ran};
 use trust::{claude_settings_preview, claude_settings_trusted, has_hash, is_trusted, trusted_file};
@@ -152,7 +153,7 @@ impl Hooks {
             hooks.defs.extend(defs);
         }
         hooks.project_start = hooks.defs.len();
-        let path = places.project.join(".jev/hooks.json");
+        let path = kael_paths::project_file(&places.project, "hooks.json");
         if let Ok(bytes) = std::fs::read(&path) {
             let project_defs = parse_defs(&path, &bytes, &mut hooks.problems);
             let hash = sha256::hex(&bytes);
@@ -202,7 +203,7 @@ impl Hooks {
         let mut outcome = Outcome::default();
         for (index, def) in self.defs.iter().enumerate().filter(|(_, d)| d.matches(event, tool)) {
             if index >= self.project_start && !self.project_hash.as_ref().is_some_and(|hash| {
-                std::fs::read(self.dir.join(".jev/hooks.json")).is_ok_and(|bytes| sha256::hex(&bytes) == *hash)
+                std::fs::read(kael_paths::project_file(&self.dir, "hooks.json")).is_ok_and(|bytes| sha256::hex(&bytes) == *hash)
             }) {
                 outcome.warnings.push("project hooks changed since you trusted them; review with /hooks and run /hooks trust again".into());
                 break;

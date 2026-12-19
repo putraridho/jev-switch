@@ -5,11 +5,11 @@ use std::io::{BufRead, BufReader};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use jev_backend::infrastructure::outcome_wire::turn_row;
+use kael_backend::infrastructure::outcome_wire::turn_row;
 use crate::application::ports::{AttemptRow, TurnLog};
 use crate::domain::naming_model::NAMING_REASON;
 use crate::domain::provider_day::LoggedAttempt;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 
 /// The fields of a row that are read back; the rest of the line is ignored.
 #[derive(Deserialize)]
@@ -82,9 +82,9 @@ fn append_attempt(path: &str, a: &AttemptRow<'_>) {
 
 /// The front end and the trial's facts, beside the attempt's own fields: each only when it says
 /// something (the terminal agent, no trial and no override write nothing new).
-fn insert_trial(o: &mut serde_json::Map<String, Value>, surface: jev_shared::domain::audit::Surface, t: &jev_shared::domain::trial::TrialFacts) {
-    use jev_shared::domain::audit::Surface;
-    use jev_shared::domain::trial::{Arm, Judge, Override};
+fn insert_trial(o: &mut serde_json::Map<String, Value>, surface: kael_shared::domain::audit::Surface, t: &kael_shared::domain::trial::TrialFacts) {
+    use kael_shared::domain::audit::Surface;
+    use kael_shared::domain::trial::{Arm, Judge, Override};
     if surface == Surface::Acp {
         o.insert("surface".into(), json!("acp"));
     }

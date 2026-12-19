@@ -44,7 +44,7 @@ fn request(id: u64, method: &str, params: Value) -> String {
 /// learn that the CLI still speaks the protocol, without starting a thread.
 pub fn initialize_request() -> String {
     let version = env!("CARGO_PKG_VERSION");
-    request(INITIALIZE, "initialize", json!({"clientInfo": {"name": "jev-code", "title": "jev-code", "version": version}}))
+    request(INITIALIZE, "initialize", json!({"clientInfo": {"name": "kael", "title": "Kael", "version": version}}))
 }
 
 impl CodexBackend {

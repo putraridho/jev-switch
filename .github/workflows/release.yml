@@ -201,7 +201,7 @@ jobs:
           $p = Start-Process msiexec -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$unpacked`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "msiexec /a failed ($($p.ExitCode))" }
           Get-ChildItem -Recurse -File $unpacked | ForEach-Object { '{0,10}  {1}' -f $_.Length, $_.FullName.Substring($unpacked.Length) }
-          foreach ($f in 'jev-code.exe', 'jev-gateway.exe', 'jev-claude.cmd', 'package', 'plugin.json') {
+          foreach ($f in 'kael.exe', 'kael-gateway.exe', 'kael-claude.cmd', 'jev-code.exe', 'package', 'plugin.json') {
             if (-not (Get-ChildItem -Recurse -File $unpacked -Filter $f)) { throw "the MSI does not hold $f" }
           }
       - name: List what was built

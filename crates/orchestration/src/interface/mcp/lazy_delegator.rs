@@ -9,8 +9,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use tokio::sync::OnceCell;
 
-use jev_judgment::application::judge::Router;
-use jev_judgment::infrastructure::typesafe_http::TypeSafe;
+use kael_judgment::application::judge::Router;
+use kael_judgment::infrastructure::typesafe_http::TypeSafe;
 use crate::application::delegator::Delegator;
 use crate::application::ports::{router_judge, BoxFut, DelegateApi, WorkerPolicy};
 use crate::domain::delegation::DelegateRequest;
@@ -18,8 +18,8 @@ use crate::infrastructure::adapters;
 use crate::infrastructure::git_worktrees::GitWorktrees;
 use crate::infrastructure::worker_file::Store;
 use crate::infrastructure::worker_pilot_file::FilePilot;
-use jev_providers::application::provider_registry::Runtime;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_providers::application::provider_registry::Runtime;
+use kael_shared::infrastructure::jsonl_log as log;
 
 /// The privacy policy and permission mode workers run under, built from the state directory
 /// and the project: the binary supplies it (it lives outside this context).
@@ -29,7 +29,7 @@ pub type PolicyFor = Box<dyn Fn(&Path, &Path) -> Arc<dyn WorkerPolicy> + Send + 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Plan {
     pub(super) planner: String,
-    pub(super) avoid: HashSet<(jev_shared::ProviderId, String)>,
+    pub(super) avoid: HashSet<(kael_shared::ProviderId, String)>,
     /// A later planner took over: look at the saved records again before its first call,
     /// so finished work of a daemon that has exited since (an older build's) is adopted.
     pub(super) look_again: bool,
@@ -49,16 +49,16 @@ pub(super) struct Lazy {
 
 impl Lazy {
     async fn build(&self) -> Result<Arc<Delegator>> {
-        let router = Arc::new(Router::new(TypeSafe::from_env().unwrap_or_else(|_| TypeSafe::unconfigured()), 1.0).with_jev_timeout_from(&jev_shared::infrastructure::system_host::SystemHost));
+        let router = Arc::new(Router::new(TypeSafe::from_env().unwrap_or_else(|_| TypeSafe::unconfigured()), 1.0).with_jev_timeout_from(&kael_shared::infrastructure::system_host::SystemHost));
         let state = log::state_dir().context("no state directory (is HOME set?)")?;
         let worktrees = GitWorktrees::new(&self.dir, state.join("worktrees"))?;
-        let mut runtime = Runtime::start(std::sync::Arc::new(jev_providers::infrastructure::probe_facts::SystemProbes)).await;
+        let mut runtime = Runtime::start(std::sync::Arc::new(kael_providers::infrastructure::probe_facts::SystemProbes)).await;
         runtime.attach_project(&self.dir);
         let delegator = Delegator::new(runtime, router_judge(router), Box::new(worktrees), adapters::real((self.policy_for)(&state, &self.dir)))
             .with_log(log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl"))
-            .with_claims(Some(state.join(jev_shared::application::claimed_changes::FILE)))
+            .with_claims(Some(state.join(kael_shared::application::claimed_changes::FILE)))
             .with_session(self.conversation.clone())
-            .with_auto_merge(auto_merge_on(jev_shared::infrastructure::env_file::lookup("JEV_AUTO_MERGE").as_deref()))
+            .with_auto_merge(auto_merge_on(kael_shared::infrastructure::env_file::lookup("JEV_AUTO_MERGE").as_deref()))
             .with_records(Arc::new(Store { dir: state.join("workers") }))
             .with_pilot(Arc::new(FilePilot::new(&state)));
         delegator.recover().await;

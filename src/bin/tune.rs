@@ -18,8 +18,8 @@ use std::fs;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use jev_router::judgment::application::judge::Router;
-use jev_router::judgment::infrastructure::typesafe_http::TypeSafe;
+use kael::judgment::application::judge::Router;
+use kael::judgment::infrastructure::typesafe_http::TypeSafe;
 
 /// One labeled example. `cheap_was_fine` is the ground truth that matters:
 /// did the CHEAP model actually produce a good-enough answer for this request?
@@ -49,7 +49,7 @@ async fn main() -> Result<()> {
     let cases: Vec<Case> = serde_json::from_str(&raw).context("parse cases json")?;
     anyhow::ensure!(!cases.is_empty(), "no cases in {}", path);
 
-    let router = Router::new(TypeSafe::from_env()?, 0.0).with_jev_timeout_from(&jev_router::shared::infrastructure::system_host::SystemHost);
+    let router = Router::new(TypeSafe::from_env()?, 0.0).with_jev_timeout_from(&kael::shared::infrastructure::system_host::SystemHost);
 
     eprintln!("classifying {} cases via Jev…", cases.len());
     let mut scored = Vec::with_capacity(cases.len());

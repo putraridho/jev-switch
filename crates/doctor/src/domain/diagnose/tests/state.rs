@@ -37,11 +37,11 @@ fn cooldowns_become_one_info_check_with_the_durations() {
 fn a_retired_setting_still_set_is_named_with_what_replaces_it() {
     assert!(!has_check(&diagnose(&inputs(vec![])), "retired"));
     let mut i = inputs(vec![]);
-    i.retired = jev_shared::domain::retired_settings::still_set(|name| matches!(name, "JEV_PROVIDERS" | "JEV_ALLOW_CREDITS"));
+    i.retired = kael_shared::domain::retired_settings::still_set(|name| matches!(name, "JEV_PROVIDERS" | "JEV_ALLOW_CREDITS"));
     let r = diagnose(&i);
     let c = find(&r, "retired");
     assert_eq!(c.severity, Severity::Warn);
     assert_eq!(c.title, "No longer read: JEV_PROVIDERS, JEV_ALLOW_CREDITS");
     assert!(c.detail.contains("JEV_PROVIDERS: /provider on|off") && c.detail.contains("Max or Ultra"), "{}", c.detail);
-    assert_eq!(c.fix, vec!["Remove them from ~/.jev-router.env or your shell".to_string()]);
+    assert_eq!(c.fix, vec!["Remove them from ~/.kael.env or your shell".to_string()]);
 }

@@ -1,4 +1,4 @@
-//! A worker the person can pilot from jev-code: the approver that puts a tool call the rules
+//! A worker the person can pilot from Kael: the approver that puts a tool call the rules
 //! would refuse to the person watching, and what a message, a stop or a restart does to its run.
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jev_backend::{Approver, Decision, PermissionRequest};
+use kael_backend::{Approver, Decision, PermissionRequest};
 use tokio::sync::oneshot;
 
 use crate::application::delegator::Delegator;

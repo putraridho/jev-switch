@@ -1,4 +1,4 @@
-//! `jev-code agents`: every worker still open on this machine, whatever project or
+//! `kael agents`: every worker still open on this machine, whatever project or
 //! conversation started it, so a person can find the work that went on after its terminal
 //! closed.
 
@@ -65,7 +65,7 @@ pub fn agents_list_text(rows: &[AgentRow], home: Option<&Path>, style: Style, wi
         }
     }
     out.push(String::new());
-    out.push(lk.faint("to watch or steer one, resume its conversation: jev-code -c in its project, then open it from the side panel"));
+    out.push(lk.faint("to watch or steer one, resume its conversation: kael -c in its project, then open it from the side panel"));
     out.iter().map(|l| truncate_to_width(l, width)).collect::<Vec<_>>().join("\n")
 }
 
@@ -88,7 +88,7 @@ mod tests {
         assert!(text.contains("◆ w1-1") && text.contains("waiting for review") && text.lines().any(|l| l.trim_end().ends_with('~')), "{text}");
         assert!(text.contains("■ w2-0") && text.contains("stopped") && text.contains("/srv/other"), "{text}");
         assert!(text.contains("tests · Bash cargo test"));
-        assert!(text.contains("jev-code -c"));
+        assert!(text.contains("kael -c"));
     }
 
     #[test]

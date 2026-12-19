@@ -14,7 +14,7 @@ use std::sync::Arc;
 pub enum Mode {
     /// Ask before every edit and command (`default`).
     Ask,
-    /// Edits are accepted, commands are asked (`acceptEdits`): what jev-code always did.
+    /// Edits are accepted, commands are asked (`acceptEdits`): what Kael always did.
     #[default]
     Edit,
     /// Read and plan only; the model proposes a plan and changes nothing (`plan`).
@@ -46,7 +46,7 @@ impl Mode {
     }
 
     /// The Claude Code `--permission-mode` for this mode. `Auto` runs as `acceptEdits`: the
-    /// extra answers come from jev-code, not from a looser Claude Code mode.
+    /// extra answers come from Kael, not from a looser Claude Code mode.
     pub fn claude_flag(self) -> &'static str {
         match self {
             Mode::Ask => "default",
@@ -93,7 +93,7 @@ impl fmt::Display for UnknownMode {
 impl FromStr for Mode {
     type Err = UnknownMode;
 
-    /// Accepts jev-code's names and Claude Code's (`default`, `acceptEdits`).
+    /// Accepts Kael's names and Claude Code's (`default`, `acceptEdits`).
     fn from_str(s: &str) -> Result<Self, UnknownMode> {
         match s.trim().to_ascii_lowercase().as_str() {
             "ask" | "default" => Ok(Mode::Ask),

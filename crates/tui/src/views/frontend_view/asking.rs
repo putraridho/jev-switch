@@ -8,7 +8,7 @@ use super::{approval::choice, theme::Theme, CARD_INPUT_ROWS};
 use crate::app::screen_state::Asking;
 use crate::render::look::{decide_rule, keys, Look};
 use crate::render::{truncate_to_width, wrap_to_width};
-use jev_approval::domain::visible_text::visible;
+use kael_approval::domain::visible_text::visible;
 
 /// What the "Other" row says.
 const OTHER: &str = "Other…";

@@ -5,10 +5,10 @@ use std::path::Path;
 
 use crate::app::screen_state::App;
 use crate::views::agent_view::{latest_step, Row};
-use jev_orchestration::infrastructure::{worker_file, worker_pilot_file};
-use jev_session::application::session_library as sessionlib;
-use jev_session::infrastructure::session_file::DbSessions;
-use jev_shared::infrastructure::jsonl_log::now_ms;
+use kael_orchestration::infrastructure::{worker_file, worker_pilot_file};
+use kael_session::application::session_library as sessionlib;
+use kael_session::infrastructure::session_file::DbSessions;
+use kael_shared::infrastructure::jsonl_log::now_ms;
 
 /// The most saved sessions the list holds: the newest, as `/sessions` lists them.
 const SAVED_ROWS: usize = 60;

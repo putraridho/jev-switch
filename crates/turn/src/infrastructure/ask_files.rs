@@ -11,8 +11,8 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use jev_approval::domain::question::Answer as QuestionAnswer;
-use jev_shared::infrastructure::private_file::{real_dir, write_atomic};
+use kael_approval::domain::question::Answer as QuestionAnswer;
+use kael_shared::infrastructure::private_file::{real_dir, write_atomic};
 
 use crate::application::ports::AskBoard;
 use crate::domain::open_ask::{AnsweredBy, AskId, AskKind, OpenAsk, RemoteAnswer};
@@ -196,7 +196,7 @@ mod tests {
     }
 
     fn ask() -> OpenAsk {
-        OpenAsk { id: AskId { pid: 4, n: 1 }, kind: AskKind::Approval { tool: "Bash".into(), summary: "rm -rf x".into(), mode: jev_approval::domain::mode::Mode::Auto, blocked_path: Some("/home/u/.local".into()), always: Some("Bash(rm:*)".into()) }, asked_ms: 5 }
+        OpenAsk { id: AskId { pid: 4, n: 1 }, kind: AskKind::Approval { tool: "Bash".into(), summary: "rm -rf x".into(), mode: kael_approval::domain::mode::Mode::Auto, blocked_path: Some("/home/u/.local".into()), always: Some("Bash(rm:*)".into()) }, asked_ms: 5 }
     }
 
     #[test]

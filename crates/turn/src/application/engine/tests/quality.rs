@@ -1,8 +1,8 @@
 //! Checking a turn, judging whether its work was accepted, and what follows from that.
 
 use super::*;
-use jev_orchestration::application::ports::{CheckRun, Checks, QuickChecks};
-use jev_shared::domain::acceptance::{Acceptance, Rejection, Rework};
+use kael_orchestration::application::ports::{CheckRun, Checks, QuickChecks};
+use kael_shared::domain::acceptance::{Acceptance, Rejection, Rework};
 use crate::domain::outcomes::Outcomes;
 use crate::domain::verify_mode::VerifyMode;
 
@@ -232,8 +232,8 @@ async fn failovers_are_counted_as_retries_and_their_spend_is_kept() {
 fn records_favouring(model: &str, against: &str) -> Outcomes {
     let mut o = Outcomes::default();
     for _ in 0..10 {
-        let good = jev_shared::domain::acceptance::Quality { task: "feature".into(), acceptance: Acceptance::Accepted, spent_tokens: 100, ..Default::default() };
-        let bad = jev_shared::domain::acceptance::Quality { acceptance: Acceptance::Rejected(Rejection::VerificationFailed), ..good.clone() };
+        let good = kael_shared::domain::acceptance::Quality { task: "feature".into(), acceptance: Acceptance::Accepted, spent_tokens: 100, ..Default::default() };
+        let bad = kael_shared::domain::acceptance::Quality { acceptance: Acceptance::Rejected(Rejection::VerificationFailed), ..good.clone() };
         o.add_turn("/p", model, true, &good);
         o.add_turn("/p", against, true, &bad);
     }

@@ -39,4 +39,4 @@ jobs:
       - name: Handshake
         env:
           JEV_LIVE_CLIS: claude,codex
-        run: cargo test -p jev-providers --lib the_newest_provider_clis -- --ignored --nocapture
+        run: cargo test -p kael-providers --lib the_newest_provider_clis -- --ignored --nocapture

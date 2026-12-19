@@ -1,6 +1,6 @@
 use super::*;
 use std::path::Path;
-use jev_session::domain::saved_session::SessionInfo;
+use kael_session::domain::saved_session::SessionInfo;
 use crate::render as uifmt;
 use crate::render::{ProviderStatus, Style};
 use super::super::providers::avail_rows;
@@ -20,7 +20,7 @@ fn the_banner_is_one_line_naming_the_ready_providers_in_words() {
     let ready: Vec<String> = rows.iter().filter(|r| r.status == ProviderStatus::Ready && r.cooldown.is_none()).map(|r| r.provider.clone()).collect();
     let b = banner(Path::new("/home/me/proj"), Some("/home/me"), true, &rows, Style::off(), 100);
     let v = env!("CARGO_PKG_VERSION");
-    assert!(b.starts_with(&format!("jev-code {v} · ")) && b.ends_with(" · ~/proj"), "{b}");
+    assert!(b.starts_with(&format!("Kael {v} · ")) && b.ends_with(" · ~/proj"), "{b}");
     assert_eq!(b.lines().count(), 1);
     if ready.is_empty() {
         assert!(b.contains("no provider ready · /doctor"), "{b}");
@@ -76,7 +76,7 @@ fn the_previous_session_line_offers_resume() {
 }
 
 fn temp_dir(name: &str) -> PathBuf {
-    jev_testkit::scratch_dir::scratch_dir("views", name)
+    kael_testkit::scratch_dir::scratch_dir("views", name)
 }
 
 #[test]

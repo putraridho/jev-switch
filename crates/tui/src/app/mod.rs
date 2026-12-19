@@ -4,6 +4,7 @@ pub mod frontend;
 pub mod frontend_loop;
 pub mod headless_output;
 pub mod host;
+pub mod key_setup;
 pub mod layered_settings;
 pub mod preferences;
 pub mod screen_state;

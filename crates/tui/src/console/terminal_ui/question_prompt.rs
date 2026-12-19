@@ -1,8 +1,8 @@
 //! Deliver the model's questions (`AskUserQuestion`) to the full-screen UI.
 
 use super::*;
-use jev_approval::domain::question::{Answer, QuestionRequest};
-use jev_turn::application::ports::QuestionReply;
+use kael_approval::domain::question::{Answer, QuestionRequest};
+use kael_turn::application::ports::QuestionReply;
 
 impl Console {
     /// Whether the model's questions can be shown: only the full-screen UI has a card for them.

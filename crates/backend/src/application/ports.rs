@@ -7,15 +7,15 @@ use std::pin::Pin;
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
-use jev_approval::domain::permission_request::{Decision, PermissionRequest};
-use jev_approval::domain::question::{Answer, QuestionRequest};
+use kael_approval::domain::permission_request::{Decision, PermissionRequest};
+use kael_approval::domain::question::{Answer, QuestionRequest};
 use crate::domain::effort::Effort;
 use crate::domain::elicitation::{ElicitationRequest, ElicitationAnswer};
 use crate::domain::error_kind::ErrorKind;
 use crate::domain::event::Event;
 use crate::domain::mcp_attachment::McpAttachment;
 use crate::domain::turn_request::TurnRequest;
-use jev_shared::ProviderId;
+use kael_shared::ProviderId;
 
 /// Why a request is denied when nobody can be asked.
 pub const NO_ONE_TO_ASK: &str = "no one to ask: this session has no terminal to approve tool calls";

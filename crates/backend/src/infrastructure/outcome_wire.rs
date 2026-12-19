@@ -1,11 +1,11 @@
-//! One JSON row per coding turn, appended with [`jev_shared::infrastructure::jsonl_log::append`], so cost,
+//! One JSON row per coding turn, appended with [`kael_shared::infrastructure::jsonl_log::append`], so cost,
 //! failures and quota hits per provider can be analysed later with jq or DuckDB.
 
 use serde_json::{json, Value};
 
 use crate::{ErrorKind, PlanUsage, ProviderId, TurnError, TurnOutcome, Usage};
-use jev_shared::infrastructure::jsonl_log::now_ms;
-use jev_shared::infrastructure::token_usage_wire::UsageWire;
+use kael_shared::infrastructure::jsonl_log::now_ms;
+use kael_shared::infrastructure::token_usage_wire::UsageWire;
 
 pub fn error_kind_name(kind: &ErrorKind) -> &'static str {
     match kind {

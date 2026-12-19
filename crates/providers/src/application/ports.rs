@@ -11,7 +11,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use jev_backend::{PlanUsage, ProviderId};
+use kael_backend::{PlanUsage, ProviderId};
 use crate::domain::availability::Availability;
 use crate::domain::breaker::Breakers;
 use crate::domain::credit::Credit;
@@ -97,7 +97,7 @@ pub trait ProviderHost: ReadinessHost {
 /// a credential's value: a key is asked about with `*_set`, so it cannot be read, logged
 /// or leak into a label.
 pub trait AccountFacts: Debug + Send + Sync {
-    /// A setting is set and non-empty in the environment or `~/.jev-router.env`.
+    /// A setting is set and non-empty in the environment or `~/.kael.env`.
     fn setting_set(&self, name: &str) -> bool;
     /// A variable is set and non-empty in this process's own environment (what a child
     /// CLI inherits; the key file is not).

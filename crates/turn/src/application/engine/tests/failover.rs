@@ -197,8 +197,8 @@ async fn auth_failure_blocks_the_provider_for_the_session_and_names_the_tool_to_
     let report = r.turn("add a retry to the client", want(TaskType::Feature)).await;
     assert_eq!(report.status, TurnStatus::Answered);
     assert!(r.engine.runtime.cooldowns.active(a, NOW).is_none());
-    assert_eq!(r.engine.runtime.blocked.get(&a), Some(&jev_providers::application::provider_registry::BlockReason::Auth));
-    assert!(r.ui.notes.iter().any(|n| n.contains("log in to") && n.contains(jev_providers::domain::login_hints::login_target(a))), "{:?}", r.ui.notes);
+    assert_eq!(r.engine.runtime.blocked.get(&a), Some(&kael_providers::application::provider_registry::BlockReason::Auth));
+    assert!(r.ui.notes.iter().any(|n| n.contains("log in to") && n.contains(kael_providers::domain::login_hints::login_target(a))), "{:?}", r.ui.notes);
 }
 
 #[tokio::test]
@@ -214,7 +214,7 @@ async fn a_directory_refusal_fails_over_blocks_the_provider_and_new_session_lift
     assert_eq!(report.provider, Some(b));
     assert_eq!(report.attempts, 2);
     assert_eq!(r.started().iter().map(|x| x.provider).collect::<Vec<_>>(), vec![a, b], "rerun on the other provider");
-    assert_eq!(r.engine.runtime.blocked.get(&a), Some(&jev_providers::application::provider_registry::BlockReason::UnusableHere));
+    assert_eq!(r.engine.runtime.blocked.get(&a), Some(&kael_providers::application::provider_registry::BlockReason::UnusableHere));
     assert!(r.engine.runtime.cooldowns.active(a, NOW).is_none(), "not a usage limit");
     assert!(r.ui.notes.iter().any(|n| n.contains("trying the next model") && n.contains(&a.to_string())), "{:?}", r.ui.notes);
 
@@ -483,7 +483,7 @@ async fn every_main_attempt_reserves_in_the_shared_ledger_and_settles_it_whether
     let session = book.sessions.values().next().unwrap();
     assert!(session.held.is_empty(), "nothing is left reserved");
     assert_eq!(session.spent.len(), 2, "the failed attempt and the answer");
-    assert_eq!(session.spent.iter().filter(|s| s.usage.measurement == jev_shared::Measurement::Unavailable).count(), 1, "the failure reported nothing: unknown, not zero");
+    assert_eq!(session.spent.iter().filter(|s| s.usage.measurement == kael_shared::Measurement::Unavailable).count(), 1, "the failure reported nothing: unknown, not zero");
 }
 
 #[tokio::test]

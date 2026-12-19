@@ -281,7 +281,7 @@ pub fn open_workers_with(state_dir: &Path, repo: &Path, conversation: &str, live
 }
 
 /// Every open worker on record, of any project and conversation, oldest first: what
-/// `jev-code agents` lists from any terminal. Read only.
+/// `kael agents` lists from any terminal. Read only.
 pub fn every_open_worker(state_dir: &Path) -> Vec<OpenWorker> {
     every_open_worker_with(state_dir, &super::process_liveness::ProcLiveness)
 }

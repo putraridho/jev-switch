@@ -1,7 +1,7 @@
 //! The team as the screen lists it: open workers and failed attempts in one order, and the
 //! mark and word each worker's state is drawn with.
 
-use jev_orchestration::domain::worker_part::WorkerState;
+use kael_orchestration::domain::worker_part::WorkerState;
 
 use crate::app::screen_state::WorkerChip;
 use crate::render::look::Look;
@@ -71,7 +71,7 @@ pub fn shared_files(workers: &[WorkerChip]) -> Vec<crate::views::agent_workers::
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_orchestration::domain::worker_part::{Part, TakeOver};
+    use kael_orchestration::domain::worker_part::{Part, TakeOver};
 
     fn chip(id: &str, state: WorkerState) -> WorkerChip {
         WorkerChip { id: id.into(), provider: "codex".into(), running: state.live(), state, ..Default::default() }

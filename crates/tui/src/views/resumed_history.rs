@@ -2,7 +2,7 @@
 //! ran (what you sent, which model answered, the tools it used, the answer), so `/resume` and
 //! `-c` bring the conversation back and not only a count of it.
 
-use jev_session::domain::turn_record::TurnRecord;
+use kael_session::domain::turn_record::TurnRecord;
 
 use crate::render::look::{gutter, Look, GUTTER};
 use crate::render::{answer_text, wrap_to_width, Style};
@@ -61,7 +61,7 @@ fn wrapped(text: &str, width: usize) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::render::strip_ansi;
-    use jev_shared::ProviderId;
+    use kael_shared::ProviderId;
 
     fn turn(prompt: &str, reply: &str) -> TurnRecord {
         TurnRecord { prompt: prompt.into(), provider: ProviderId::Claude, model: "claude-sonnet-5-5".into(), reply: reply.into(), tools: vec!["Read src/a.rs".into()], ok: true, shown: Default::default() }

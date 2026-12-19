@@ -6,7 +6,7 @@
 //! it takes free text. Esc declines every question.
 
 use super::*;
-use jev_approval::domain::question::{Answer, Question, QuestionRequest};
+use kael_approval::domain::question::{Answer, Question, QuestionRequest};
 
 #[derive(Debug)]
 pub struct Asking {

@@ -164,7 +164,7 @@ async fn review_runs_read_only_and_puts_the_mode_back() {
     run(&mut r, "/mode auto").await;
     send(&mut r, "/review").await;
     assert!(r.err.text().contains("/review runs in plan mode"), "{}", r.err.text());
-    assert_eq!(r.repl.engine.mode(), jev_approval::domain::mode::Mode::Auto);
+    assert_eq!(r.repl.engine.mode(), kael_approval::domain::mode::Mode::Auto);
     assert_eq!(r.repl.log().turns()[0].prompt, "/review");
 }
 
@@ -231,13 +231,13 @@ async fn session_configs_persist_across_commands() {
     assert_eq!(
         saved,
         crate::app::preferences::Saved {
-            mode: Some(jev_approval::domain::mode::Mode::Auto),
+            mode: Some(kael_approval::domain::mode::Mode::Auto),
             orchestrate: Some(false),
             routing: Some(false),
             thinking: Some(true),
-            pin: Some(jev_routing::domain::decide::Pin::Provider(jev_shared::ProviderId::Codex)),
-            effort: Some(jev_turn::domain::effort::EffortSetting::Fixed(jev_backend::Effort::High)),
-            verify: Some(jev_turn::domain::verify_mode::VerifyMode::Command("cargo check".into())),
+            pin: Some(kael_routing::domain::decide::Pin::Provider(kael_shared::ProviderId::Codex)),
+            effort: Some(kael_turn::domain::effort::EffortSetting::Fixed(kael_backend::Effort::High)),
+            verify: Some(kael_turn::domain::verify_mode::VerifyMode::Command("cargo check".into())),
         }
     );
     let _ = std::fs::remove_dir_all(&state);
