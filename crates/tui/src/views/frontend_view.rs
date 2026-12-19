@@ -188,7 +188,8 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     };
     arrive::strips(app, &mut team, now, &lk);
     arrive::strips(app, &mut plans, now, &lk);
-    let fold = arrive::panel_fold(app, side_panel::PANEL, now);
+    let pw = side_panel::panel_width(cols);
+    let fold = arrive::panel_fold(app, pw, now);
     let chat_h = room - team.len() - plans.len();
     let cw = side_panel::chat_width(cols);
     let mut rows = Vec::with_capacity(height);
@@ -207,7 +208,7 @@ pub fn render_full(app: &App, cols: usize, height: usize, now: Instant, style: S
     } else if wide || fold.is_some() {
         let mut chat = draw_chat(cw);
         chat.resize(chat_h, String::new());
-        let panel = side_panel::panel_rows(app, now, chat_h, &lk);
+        let panel = side_panel::panel_rows(app, now, chat_h, pw, &lk);
         let chat_cols = fold.map_or(cw, |shown| side_panel::folding_chat_width(shown, w));
         panes.extend(side_panel::panes(rows.len(), chat_h, chat_cols));
         rows.extend(match fold {

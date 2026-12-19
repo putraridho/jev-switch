@@ -24,7 +24,7 @@ impl App {
 
     /// How many agents wait on the person: the footer's `⚑ N need you`.
     pub fn agents_needing_you(&self) -> usize {
-        self.workers.iter().filter(|w| w.asks).count()
+        self.workers.iter().filter(|w| w.asks.is_some()).count()
     }
 
     /// The latest step of the selected row, when `Space` asked to preview it.

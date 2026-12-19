@@ -150,8 +150,8 @@ impl App {
         Some(Vec::new())
     }
 
-    /// `/worker [id]` on the full screen: watch that worker, or the newest one waiting on a
-    /// question, else the newest running one, else the newest. The text is the whole line typed;
+    /// `/worker [id]` on the full screen: watch that worker, or the first one waiting on the
+    /// person ([`App::needs_you`]), else the newest running one, else the newest. The text is the whole line typed;
     /// `None` when it is not this command.
     pub(super) fn worker_command(&mut self, line: &str) -> Option<Vec<Action>> {
         let mut words = line.split_whitespace();
@@ -168,7 +168,7 @@ impl App {
                     return Some(Vec::new());
                 }
             },
-            None => self.workers.iter().rev().find(|x| x.running && x.asks).or_else(|| self.workers.iter().rev().find(|x| x.running)).or_else(|| self.workers.last()).map(|x| x.id.clone()),
+            None => self.needs_you().first().map(|n| n.worker()).or_else(|| self.workers.iter().rev().find(|x| x.running)).or_else(|| self.workers.last()).map(|x| x.id.clone()),
         };
         match (id, wanted) {
             (Some(id), _) => self.open_worker(&id),

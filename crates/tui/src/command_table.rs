@@ -112,7 +112,7 @@ pub const KEYS: [(&str, &str); 20] = [
     ("/", "open the command menu: ↑↓ choose, Tab complete, Enter run, Esc close"),
     ("Ctrl-P", "open the command menu (on an empty box, as / does)"),
     ("Ctrl-N", "start a new session (as /new does)"),
-    ("Ctrl-T", "full screen: watch the newest worker; again to go back"),
+    ("Ctrl-T", "full screen: watch the worker that needs you, else the newest; again for the next that needs you, or back"),
     ("@", "pick a file or folder to point the agent at"),
     ("Esc", "stop the running turn; what you typed is sent right after (queue kept)"),
     ("Ctrl-C", "stop the running turn and drop the queue; on the box, clear it; twice on an empty box to exit"),

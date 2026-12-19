@@ -9,7 +9,7 @@
 | `/`                            | Command menu: Up/Down choose, Tab complete, Enter run, Esc close                                                                              |
 | Ctrl-P                         | Command menu, as `/` on an empty box                                                                                                          |
 | Ctrl-N                         | New session, as `/new`                                                                                                                        |
-| Ctrl-T                         | Full screen: watch the newest worker; again to go back                                                                                        |
+| Ctrl-T                         | Full screen: watch the worker that needs you, else the newest; again for the next that needs you, or back                                     |
 | In a picker or list            | Up/Down or Ctrl-P/Ctrl-N move, PageUp/PageDown, Home/End, Enter choose, Esc close (Ctrl-P and Ctrl-N move here; `/resume` differs, below)      |
 | `/resume` list (full screen)   | Type to search; Ctrl-P pins or unpins, Ctrl-T tags, Delete archives the selected session                                                      |
 | `@`                            | Pick a file or folder to point the agent at                                                                                                   |
