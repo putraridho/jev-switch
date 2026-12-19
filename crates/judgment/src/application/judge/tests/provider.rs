@@ -68,3 +68,18 @@ async fn a_jev_error_gives_no_provider_want() {
     .await;
     assert!(router_at(&url, 2000).provider_want("anything", "", None, true).await.is_none());
 }
+
+#[tokio::test]
+async fn a_picture_goes_in_the_assets_and_is_named_in_the_state_only_when_given() {
+    use crate::domain::routing_image::{ImageFormat, RoutingImage};
+    let (url, seen) = fake_jev(answer_all).await;
+    let shot = RoutingImage { format: ImageFormat::Png, bytes: b"hello".to_vec() };
+    let router = router_at(&url, 2000);
+    router.provider_want_seeing("fix this", "", None, false, std::slice::from_ref(&shot)).await.expect("answered");
+    router.provider_want("fix this", "", None, false).await.expect("answered");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0]["state"]["attached_image"], "attached-image-1");
+    assert_eq!(seen[0]["assets"], json!({ "attached-image-1": { "type": "image", "format": "png", "data_base64": "aGVsbG8=" } }));
+    assert_eq!(seen[0]["state"]["request"], "fix this");
+    assert!(seen[1].get("assets").is_none() && seen[1]["state"].get("attached_image").is_none(), "{}", seen[1]);
+}

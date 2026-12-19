@@ -3,6 +3,7 @@
 
 use anyhow::{bail, Context, Result};
 use crate::application::ports::{BoxFut, JevTransport};
+use crate::domain::routing_image::{ImageFormat, RoutingImage};
 use serde_json::{json, Value};
 
 /// The real Jev transport: one HTTPS round trip per [`JevTransport::ask_many`].
@@ -17,6 +18,9 @@ pub struct TypeSafe {
 }
 
 const TYPESAFE_URL: &str = "https://api.typesafe.ai/v1/systemone";
+
+/// The header without which TypeSafe refuses a request that carries pictures.
+const IMAGES_HEADER: &str = "TypeSafe-Danger-Zone-Images";
 
 /// The Jev model asked for when `JEV_MODEL` is not set: a pinned version, as TypeSafe advises
 /// for production, so routing does not shift when TypeSafe moves its `jev-latest` alias.
@@ -48,7 +52,11 @@ fn http_client() -> reqwest::Client {
 
 impl JevTransport for TypeSafe {
     fn ask_many(&self, state: Value, questions: Value) -> BoxFut<'_, Result<Value>> {
-        Box::pin(self.ask(state, questions))
+        Box::pin(self.ask(state, questions, &[]))
+    }
+
+    fn ask_many_seeing<'a>(&'a self, state: Value, questions: Value, images: &'a [RoutingImage]) -> BoxFut<'a, Result<Value>> {
+        Box::pin(self.ask(state, questions, images))
     }
 
     fn configured(&self) -> bool {
@@ -87,25 +95,24 @@ impl TypeSafe {
         &self.model
     }
 
-    async fn ask(&self, mut state: Value, questions: Value) -> Result<Value> {
+    /// One judgment. Each of `images` goes in Jev's `assets` and is named by a plain field of
+    /// `state` (`attached_image`, then `attached_image_2`, …), the shape the 2026-12-19 probes
+    /// confirmed Jev reads, with the header that turns pictures on. A masking client sends
+    /// none, since a picture's secrets cannot be masked. When Jev refuses a request that
+    /// carries pictures as malformed (a 4xx other than a key or rate problem), it is asked once
+    /// more without them, so a picture Jev cannot read never costs the turn its routing.
+    async fn ask(&self, mut state: Value, questions: Value, images: &[RoutingImage]) -> Result<Value> {
         if self.mask {
             mask_strings(&mut state);
         }
         if self.key.is_empty() {
             bail!("Jev key not configured");
         }
-        let req = json!({ "state": state, "model": self.model, "questions": questions });
-        let resp = self
-            .http
-            .get_or_init(http_client)
-            .post(&self.url)
-            .header("authorization", format!("Bearer {}", self.key))
-            .json(&req)
-            .send()
-            .await
-            .context("typesafe request failed")?;
-        let status = resp.status();
-        let body = resp.text().await.context("read typesafe body")?;
+        let images = if self.mask { &[][..] } else { images };
+        let (mut status, mut body) = self.post(&state, &questions, images).await?;
+        if !images.is_empty() && picture_refused(status) {
+            (status, body) = self.post(&state, &questions, &[]).await?;
+        }
         if !status.is_success() {
             bail!("typesafe {}: {}", status, body);
         }
@@ -113,6 +120,46 @@ impl TypeSafe {
         Ok(v.get("answers").cloned().unwrap_or(Value::Null))
     }
 
+    /// One HTTP round trip: its status and body.
+    async fn post(&self, state: &Value, questions: &Value, images: &[RoutingImage]) -> Result<(reqwest::StatusCode, String)> {
+        let mut req = json!({ "state": state, "model": self.model, "questions": questions });
+        if !images.is_empty() {
+            let mut assets = serde_json::Map::new();
+            for (n, image) in (1..).zip(images) {
+                let name = format!("attached-image-{n}");
+                if let Some(state) = req["state"].as_object_mut() {
+                    let field = if n == 1 { "attached_image".to_string() } else { format!("attached_image_{n}") };
+                    state.insert(field, json!(name));
+                }
+                let data = kael_shared::domain::base64::encode(&image.bytes);
+                assets.insert(name, json!({ "type": "image", "format": format_name(image.format), "data_base64": data }));
+            }
+            req["assets"] = Value::Object(assets);
+        }
+        let mut post = self.http.get_or_init(http_client).post(&self.url).header("authorization", format!("Bearer {}", self.key));
+        if !images.is_empty() {
+            post = post.header(IMAGES_HEADER, "true");
+        }
+        let resp = post.json(&req).send().await.context("typesafe request failed")?;
+        let status = resp.status();
+        let body = resp.text().await.context("read typesafe body")?;
+        Ok((status, body))
+    }
+}
+
+/// The `format` of a Jev image asset.
+fn format_name(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpeg",
+    }
+}
+
+/// Whether `status` says Jev could not take the request as sent, so asking without its
+/// pictures may work: a 4xx, but not a refused key (401, 403) or a rate limit (429), which
+/// a second request cannot fix.
+fn picture_refused(status: reqwest::StatusCode) -> bool {
+    status.is_client_error() && !matches!(status.as_u16(), 401 | 403 | 429)
 }
 
 /// What Jev said when asked one tiny question with a key, before the key is saved.
@@ -217,6 +264,11 @@ mod tests {
     /// A loopback server that answers one request with `answers` and returns the exact
     /// bytes of the body it received.
     async fn body_sent(call: impl std::future::Future<Output = ()>, listener: tokio::net::TcpListener) -> String {
+        request_sent(call, listener).await.1
+    }
+
+    /// [`body_sent`] that also returns the request's head (request line and headers), lower-cased.
+    async fn request_sent(call: impl std::future::Future<Output = ()>, listener: tokio::net::TcpListener) -> (String, String) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let server = async move {
             let (mut sock, _) = listener.accept().await.unwrap();
@@ -229,7 +281,7 @@ mod tests {
                 let head = String::from_utf8_lossy(&buf[..end]).to_lowercase();
                 let len: usize = head.lines().find_map(|l| l.strip_prefix("content-length:")).unwrap().trim().parse().unwrap();
                 if buf.len() >= end + 4 + len {
-                    break String::from_utf8(buf[end + 4..end + 4 + len].to_vec()).unwrap();
+                    break (head, String::from_utf8(buf[end + 4..end + 4 + len].to_vec()).unwrap());
                 }
             };
             let reply = r#"{"answers":{"q":{"choice":"a","confidence":0.5},"n":{"noul":0.5}}}"#;
@@ -237,8 +289,8 @@ mod tests {
             sock.write_all(resp.as_bytes()).await.unwrap();
             body
         };
-        let (body, ()) = tokio::join!(server, call);
-        body
+        let (sent, ()) = tokio::join!(server, call);
+        sent
     }
 
     /// A loopback server that answers every request with `status`, and its endpoint.
@@ -270,6 +322,63 @@ mod tests {
         let url = format!("http://{}/v1/systemone", closed.local_addr().unwrap());
         drop(closed);
         assert_eq!(check_key_at("k", &url, DEFAULT_MODEL).await, KeyCheck::Unreachable("could not connect to Jev".into()));
+    }
+
+    #[tokio::test]
+    async fn a_picture_turns_on_typesafes_image_header_and_a_masking_client_sends_none() {
+        let shot = || vec![RoutingImage { format: ImageFormat::Png, bytes: b"hello".to_vec() }];
+        let ask = |client: TypeSafe, images: Vec<RoutingImage>| async move {
+            client.ask_many_seeing(json!({ "request": "fix this" }), json!({ "q": choice_question("pick", json!({ "a": "A" })) }), &images).await.unwrap();
+        };
+        let at = |listener: &tokio::net::TcpListener| format!("http://{}/v1/systemone", listener.local_addr().unwrap());
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TypeSafe::with_url("k", &at(&listener));
+        let (head, body) = request_sent(ask(client, shot()), listener).await;
+        assert!(head.contains("typesafe-danger-zone-images: true"), "{head}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["assets"]["attached-image-1"]["data_base64"], "aGVsbG8=");
+        assert_eq!(body["state"]["attached_image"], "attached-image-1");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TypeSafe::with_url("k", &at(&listener));
+        let (head, body) = request_sent(ask(client, Vec::new()), listener).await;
+        assert!(!head.contains("danger-zone") && !body.contains("assets"), "{head}\n{body}");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TypeSafe::with_url("k", &at(&listener)).masking();
+        let (head, body) = request_sent(ask(client, shot()), listener).await;
+        assert!(!head.contains("danger-zone") && !body.contains("assets") && !body.contains("aGVsbG8="), "a picture's secrets cannot be masked: {body}");
+    }
+
+    #[tokio::test]
+    async fn a_request_whose_picture_jev_refuses_is_asked_again_without_it() {
+        use kael_testkit::fake_jev::fake_jev;
+        fn refuse_pictures(req: &Value) -> (u16, String) {
+            if req.get("assets").is_some() {
+                (400, r#"{"error":"bad image"}"#.into())
+            } else {
+                (200, r#"{"answers":{"q":{"choice":"a","confidence":0.9}}}"#.into())
+            }
+        }
+        let (url, seen) = fake_jev(refuse_pictures).await;
+        let shot = [RoutingImage { format: ImageFormat::Png, bytes: b"not really a png".to_vec() }];
+        let answers = TypeSafe::with_url("k", &url).ask_many_seeing(json!({ "request": "fix this" }), json!({ "q": choice_question("pick", json!({ "a": "A" })) }), &shot).await.unwrap();
+        assert_eq!(answers["q"]["choice"], "a");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(seen[0].get("assets").is_some() && seen[1].get("assets").is_none() && seen[1]["state"].get("attached_image").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_refused_key_or_a_rate_limit_is_not_asked_again() {
+        use kael_testkit::fake_jev::fake_jev;
+        let (url, seen) = fake_jev(|_| (429, "busy".into())).await;
+        let shot = [RoutingImage { format: ImageFormat::Png, bytes: b"x".to_vec() }];
+        assert!(TypeSafe::with_url("k", &url).ask_many_seeing(json!({}), json!({}), &shot).await.is_err());
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert!(!picture_refused(reqwest::StatusCode::UNAUTHORIZED) && !picture_refused(reqwest::StatusCode::FORBIDDEN));
+        assert!(picture_refused(reqwest::StatusCode::PAYLOAD_TOO_LARGE) && !picture_refused(reqwest::StatusCode::INTERNAL_SERVER_ERROR));
     }
 
     #[tokio::test]

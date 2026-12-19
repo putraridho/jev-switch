@@ -743,7 +743,9 @@ bad command line). A one-shot starts a fresh conversation and leaves your saved 
 `-c` / `--continue` resumes the most recent saved session of the folder (in a session, or with `-p`).
 `-m`/`--model <target>` starts pinned (as `/model`), `--mode <mode>` starts in a permission mode (as `/mode`).
 `--no-color` or `NO_COLOR=1` turns colours and the live line off. A turn of 15 s or more rings
-the terminal bell when it ends (`KAEL_BELL=off` to silence it). `kael doctor` exits 1 when
+the terminal bell when it ends (`KAEL_BELL=off` to silence it). In a session the window title
+starts with `?` while anything waits on you (an approval, a question, a worker's question),
+and a new wait rings the bell once when you have not pressed a key for 15 s. `kael doctor` exits 1 when
 something is a Problem.
 
 `-p ... --output-format json` prints one JSON object on stdout
@@ -757,7 +759,9 @@ not stop the loop.
 Custom commands, skills and recipes are markdown files in `.kael/commands/`,
 `.kael/skills/` and `.kael/recipes/` (or the same folders in `~/.config/kael`): `$ARGUMENTS`
 and `$1` fill in, a `## step` heading per turn in a recipe. `/extensions`, `/recipe`, `/hooks`
-list them; hooks (`hooks.json`) run shell commands before and after tool calls and at turn end,
+list them; hooks (`hooks.json`) run shell commands before and after tool calls, at turn end, and when
+something new waits on you in a session (`needs_you`, with the tool and one line such as
+`w2: Bash rm -rf target` in its JSON, so `notify-send` can tell you while you are away),
 and a project's own hooks stay off until `/hooks trust`, which shows the exact commands it
 approves. The trust is for the file as it is then: any change to `.kael/hooks.json` (a pull, a
 branch switch, an agent's edit) turns the project's hooks off again until you trust it anew.
@@ -973,6 +977,20 @@ without supporting evidence. Plain continuations and sufficiently confident simp
 skip Jev (`KAEL_CASCADE=off` asks every time). Corrections, questions, images and security cues
 still go through Jev. [Evaluation and retraining](routing-evaluation.md) records the split,
 agreement measurements and remaining quality limits.
+
+A short prompt that points at an attached picture ("fix this", "what's wrong here?", at most
+12 words) sends Jev the first PNG or JPEG that can be made to fit with the routing question,
+since the ask may be written inside the picture. A picture with a side over 1568 pixels, such
+as a Retina screenshot, is scaled down to 1568 on its longer side, turned upright by its EXIF
+orientation and sent as a JPEG, as is one over 1 MiB, so the upload fits the routing wait.
+One under 280 pixels on a side, or so long and thin it would end up that way, is passed
+over. If Jev refuses the picture, it is asked again without it. Pictures are not sent when
+you have privacy rules (`privacy.rules`), since a picture cannot be checked for what those
+rules cover. On Jev 1.16 a picture moved a screenshot whose text asked a hard question to the
+strong model, while pictures with no question in them did not change the route. One picture
+adds about 2,400 input tokens to the judgment, and scaling one down takes about 0.2 seconds.
+A longer prompt is routed on its words alone; the model gets every picture, at full size,
+either way.
 
 #### Context windows and prompt caches are per backend
 
