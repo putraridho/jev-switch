@@ -14,7 +14,9 @@
 # To build from a clone instead, use scripts/install.sh.
 #
 # The programs are kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude;
-# each older jev-* name is a link to its program. The package is still called jev-code.
+# each older jev-* name is a link to its program. The package is still called jev-code. A
+# release from before the rename (1.58 and earlier) has only the jev-* programs and the
+# jev-orchestrate mod: those are installed as that release expects, and `jev-code` runs it.
 #
 # `--uninstall` removes what this script installed: the native package, the portable programs
 # and the kael-orchestrate mod. With --portable it removes only the portable copy. Your settings,
@@ -151,6 +153,8 @@ if [ -n "$native" ]; then
     esac
     prefix=/usr
     [ "$native" = pkg ] && prefix=/usr/local
+    command_name=kael
+    [ -e "$prefix/bin/kael" ] || command_name=jev-code
     echo "installed Kael $tag from the .$native in $prefix/bin (update by running this script again)"
     # An earlier archive install would shadow the package: its programs on PATH, its mod first.
     for old_mod in "${XDG_DATA_HOME:-$HOME/.local/share}/kael/mods/kael-orchestrate" "${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods/jev-orchestrate"; do
@@ -160,7 +164,7 @@ if [ -n "$native" ]; then
       echo "note: an older portable copy is in $HOME/.local/bin and may come first on PATH; remove it with:"
       echo "  curl -fsSL https://raw.githubusercontent.com/$repo/main/scripts/install-release.sh | sh -s -- --uninstall --portable"
     fi
-    echo "next: run kael (it asks once for a Jev key, which is optional; kael key adds or changes it later), or kael doctor to check the setup"
+    echo "next: run $command_name (it asks once for a Jev key, which is optional; $command_name key adds or changes it later), or $command_name doctor to check the setup"
     exit 0
   fi
   echo "note: release $tag has no .$native for $platform; using the portable archive"
@@ -170,26 +174,48 @@ echo "downloading Kael $tag for $platform"
 fetch_verified "$name.tar.gz" || { echo "could not download $base/$name.tar.gz" >&2; exit 1; }
 tar -xzf "$work/$name.tar.gz" -C "$work"
 mkdir -p "$dest"
-for p in $programs; do
-  install -m 755 "$work/$name/$p" "$dest/.$p.new"
-  mv -f "$dest/.$p.new" "$dest/$p"
-done
-set -- $programs
-for old in $old_programs; do
-  ln -sfn "$1" "$dest/.$old.new"
-  mv -f "$dest/.$old.new" "$dest/$old"
-  shift
-done
-mods="${XDG_DATA_HOME:-$HOME/.local/share}/kael/mods"
-mkdir -p "$mods"
-rm -rf "$mods/kael-orchestrate.new" "$mods/kael-orchestrate"
-cp -r "$work/$name/mods/kael-orchestrate" "$mods/kael-orchestrate"
-rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods/jev-orchestrate"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+if [ -f "$work/$name/kael" ]; then
+  for p in $programs; do
+    install -m 755 "$work/$name/$p" "$dest/.$p.new"
+    mv -f "$dest/.$p.new" "$dest/$p"
+  done
+  set -- $programs
+  for old in $old_programs; do
+    ln -sfn "$1" "$dest/.$old.new"
+    mv -f "$dest/.$old.new" "$dest/$old"
+    shift
+  done
+  mods="$data/kael/mods"
+  mkdir -p "$mods"
+  rm -rf "$mods/kael-orchestrate.new" "$mods/kael-orchestrate"
+  cp -r "$work/$name/mods/kael-orchestrate" "$mods/kael-orchestrate"
+  rm -rf "$data/jev-router/mods/jev-orchestrate"
+  command_name=kael
+  echo "installed Kael $tag in $dest (each program also under its older jev-* name), and the kael-orchestrate mod in $mods"
+else
+  # A release from before the rename: its programs under their jev-* names, its mod where its
+  # jev-claude looks. Programs of a newer install that it does not replace are moved aside, so
+  # `kael` does not run something newer than what was just installed.
+  for old in $old_programs; do
+    install -m 755 "$work/$name/$old" "$dest/.$old.new"
+    mv -f "$dest/.$old.new" "$dest/$old"
+  done
+  for p in $programs; do
+    if [ -e "$dest/$p" ] || [ -L "$dest/$p" ]; then mv -f "$dest/$p" "$dest/.$p.old"; fi
+  done
+  mods="$data/jev-router/mods"
+  mkdir -p "$mods"
+  rm -rf "$mods/jev-orchestrate.new" "$mods/jev-orchestrate"
+  cp -r "$work/$name/mods/jev-orchestrate" "$mods/jev-orchestrate"
+  rm -rf "$data/kael/mods/kael-orchestrate"
+  command_name=jev-code
+  echo "installed $tag in $dest (from before the rename: its programs are jev-code, jev-claude and the rest), and the jev-orchestrate mod in $mods"
+fi
 pkill -x kael-gateway 2>/dev/null || true
 pkill -x jev-gateway 2>/dev/null || true
-echo "installed Kael $tag in $dest (each program also under its older jev-* name), and the kael-orchestrate mod in $mods"
 case ":$PATH:" in
   *":$dest:"*) ;;
-  *) echo "note: $dest is not on your PATH; add it to run kael from anywhere" ;;
+  *) echo "note: $dest is not on your PATH; add it to run $command_name from anywhere" ;;
 esac
-echo "next: run kael (it asks once for a Jev key, which is optional; kael key adds or changes it later), or kael doctor to check the setup"
+echo "next: run $command_name (it asks once for a Jev key, which is optional; $command_name key adds or changes it later), or $command_name doctor to check the setup"
