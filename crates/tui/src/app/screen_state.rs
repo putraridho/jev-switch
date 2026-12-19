@@ -430,6 +430,11 @@ pub struct App {
     pub panel_applied: Option<crate::app::panel_mod::PanelPick>,
     pub panel_mod: Option<crate::app::panel_mod::PanelMod>,
     pub panel_missing: Option<String>,
+    /// The percent of the context window at which the conversation compacts itself before a
+    /// message (`JEV_AUTOCOMPACT`), or `None` when that is off.
+    pub compact_at: Option<u8>,
+    /// The next message is sent only after the conversation compacts itself.
+    pub compacts_next: bool,
     /// A report or setting sheet open over the full screen; Esc closes it.
     pub sheet: Option<OpenSheet>,
     /// An interactive view a command opened over the full screen, and when it appeared.
@@ -608,6 +613,8 @@ impl App {
             panel_applied: None,
             panel_mod: None,
             panel_missing: None,
+            compact_at: Some(kael_session::domain::context_intelligence::DEFAULT_AT),
+            compacts_next: false,
             sheet: None,
             view: None,
             turn_started_ms: None,

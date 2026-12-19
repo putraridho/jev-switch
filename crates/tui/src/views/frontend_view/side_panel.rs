@@ -550,7 +550,8 @@ fn plans(app: &App, now: Instant, pw: usize, lk: &Look) -> Vec<String> {
     rows
 }
 
-/// CONTEXT: how full the model's window is, and how many tokens that is.
+/// CONTEXT: how full the model's window is, how many tokens that is, and, as it fills, what
+/// happens next ([`compact_line`]).
 fn context(app: &App, pw: usize, lk: &Look) -> Vec<String> {
     let Some(pct) = app.context else { return Vec::new() };
     let mut rows = vec![section("context", &format!("{pct}%"), pw, lk)];
@@ -558,12 +559,43 @@ fn context(app: &App, pw: usize, lk: &Look) -> Vec<String> {
         Some(n) => rows.push(lk.ink(&format!("{} tokens", crate::render::grouped(n)))),
         None => rows.push(meter(pct, lk)),
     }
-    if pct >= 80 {
-        rows.push(lk.faint("/compact to make room"));
+    if let Some(line) = compact_line(app, pct) {
+        rows.push(lk.faint(&line));
     }
     rows
 }
 
+/// What happens as the context window fills, said by the panel and by the header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Compaction {
+    /// It compacts itself before the next message.
+    Next,
+    /// It will compact itself at this percent.
+    At(u8),
+    /// Nothing will: `/compact` makes room.
+    ByHand,
+}
+
+/// It compacts before the next message, or where it will compact itself (from 80%, or 10
+/// points before a lower `JEV_AUTOCOMPACT`), or, when nothing will, from 80% that `/compact`
+/// makes room. The same `AutoCompact` that decides it set `compact_at` and `compacts_next`.
+pub(super) fn compaction(app: &App, pct: u8) -> Option<Compaction> {
+    match app.compact_at {
+        Some(_) if app.compacts_next => Some(Compaction::Next),
+        Some(at) if pct < at && pct >= at.saturating_sub(10).min(80) => Some(Compaction::At(at)),
+        _ if pct >= 80 => Some(Compaction::ByHand),
+        _ => None,
+    }
+}
+
+/// The panel's words for [`compaction`].
+fn compact_line(app: &App, pct: u8) -> Option<String> {
+    compaction(app, pct).map(|c| match c {
+        Compaction::Next => "compacts before your next message".to_string(),
+        Compaction::At(at) => format!("compacts itself at {at}%"),
+        Compaction::ByHand => "/compact to make room".to_string(),
+    })
+}
 
 /// The team strip above the chat on a narrow terminal, `● opus 1:12   ▶ w1 0:42   ◆ w0`,
 /// over a dashed rule. When a worker waits on the person, a second row says what the first
