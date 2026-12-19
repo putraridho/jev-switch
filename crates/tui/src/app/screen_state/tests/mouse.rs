@@ -225,7 +225,7 @@ fn careless_typing_in_a_workers_view_still_does_what_was_meant() {
 fn ctrl_t_and_slash_worker_open_the_worker_that_waits_on_a_question_first() {
     let mut a = app();
     a.fullscreen = true;
-    let wk = |id: &str, asks: bool| WorkerChip { id: id.into(), provider: "codex".into(), running: true, asks, ..Default::default() };
+    let wk = |id: &str, asks: bool| WorkerChip { id: id.into(), provider: "codex".into(), running: true, asks: asks.then(|| crate::app::screen_state::Asked { tool: "Bash".into(), detail: "rm -rf target".into(), answers_in_ms: None }), ..Default::default() };
     a.workers = vec![wk("w7-1", true), wk("w7-2", false)];
     typed(&mut a, "/worker");
     a.on_key(key(KeyCode::Enter), Instant::now());

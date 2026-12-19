@@ -96,3 +96,21 @@ fn a_worker_is_marked_only_for_what_it_did_while_its_conversation_was_away() {
     let unknown = TakenUp { left_ms: None, ..taken };
     assert_eq!(super::away(false, 1_000, Some(3_000), &unknown), Some(Away::Finished), "no save to go by: before coming back is enough");
 }
+
+#[test]
+fn a_running_workers_question_is_read_with_how_long_until_its_rules_answer() {
+    use kael_orchestration::application::ports::Pilot;
+    use kael_orchestration::domain::worker_pilot::{PilotQuestion, UNWATCHED_GRACE};
+    use kael_orchestration::infrastructure::worker_pilot_file::{watching, FilePilot, WATCH_FRESH};
+    let state = std::env::temp_dir().join(format!("jev-asked-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&state);
+    assert_eq!(super::asked(&state, "w1-1"), None, "no question, nothing read");
+    watching(&state, "w1-1");
+    FilePilot::new(&state).ask("w1-1", &PilotQuestion { number: 1, tool: "Bash".into(), detail: "rm -rf target".into() });
+    let q = super::asked(&state, "w1-1").expect("the question");
+    assert_eq!((q.tool.as_str(), q.detail.as_str()), ("Bash", "rm -rf target"));
+    let left = q.answers_in_ms.expect("watched just now");
+    let most = u64::try_from((WATCH_FRESH + UNWATCHED_GRACE).as_millis()).unwrap();
+    assert!(left <= most && left > most - 5_000, "{left}");
+    let _ = std::fs::remove_dir_all(&state);
+}

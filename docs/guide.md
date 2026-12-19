@@ -79,7 +79,7 @@ claude.ai / Max login passes through unchanged; plain `claude` is unaffected. Th
 answers only local callers: a request with an `Origin` header (any web page) or a `Host` that
 is not `localhost`/`127.0.0.1`/`[::1]` gets 403, a request without credentials is passed on
 without being routed, at most `KAEL_GATEWAY_MAX_INFLIGHT` (32) requests run at once, and a
-non-loopback `JEV_GATEWAY_ADDR` is refused unless `KAEL_GATEWAY_ALLOW_REMOTE=1`.
+non-loopback `KAEL_GATEWAY_ADDR` is refused unless `KAEL_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `kael-delegate-mcp` is installed, `kael-claude` also attaches it to Claude
 Code as the MCP server `kael` (`mcp__kael__list_models`, `delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
@@ -89,7 +89,7 @@ Grok and DeepSeek); edits run in their own git worktree and are auto-merged when
 (see "Orchestration across providers"; Kael picks every worker, and Claude cannot choose its
 provider or model). [The delegate server](delegate-server.md) lists every tool and input.
 Claude Code asks before each use like any MCP tool. The server's config is written to
-`<state dir>/mcp-delegate-claude-<folder hash>.json` (0600) at each start. `JEV_DELEGATE=off`
+`<state dir>/mcp-delegate-claude-<folder hash>.json` (0600) at each start. `KAEL_DELEGATE=off`
 starts `kael-claude` without it.
 
 - The gateway forwards every request to Anthropic byte-for-byte and streams the
@@ -442,12 +442,17 @@ wrote down while it ran, unless its own edit tools named them. Those files are s
 `N files changed outside this turn (another conversation in this folder)`, are not in
 `/diff`, and `/undo` never touches them. The record keeps the last day once it passes 256 KB.
 
-On a terminal 110 columns wide or more, a side panel of 34 columns sits right of the chat behind
-a dashed rule `┊`, in sections: THIS TURN (the model, the task and how sure the router was,
-time, tokens, cache, plan use), TEAM (the planner and each worker with its state and time),
-PLANS (each provider's plan window as a meter) and CONTEXT (how full the window is, with a
-`/compact` hint near the top). Narrower, it folds into one-line strips: the team above the chat,
-the plans below it. Meters are dots, filled in ink and empty as `○`: `●●●●●●○○○○` (with colour
+On a terminal 110 columns wide or more, a side panel sits right of the chat behind a dashed
+rule `┊`: 34 columns, and past 150 a column more for each three, up to 48. When anything waits
+on you it starts with NEEDS YOU: a worker's question, what it would run and how long until its
+rule answers it, workers that ran on or finished while you were away, and files two workers
+both changed (the box's `⚑ N need you` counts the same). Then come THIS TURN (the model, the
+task and how sure the router was, time, tokens, cache, plan use) or, while a planner has
+workers out, TEAM (the planner and each worker with its state and time), PLANS (each provider's
+plan window as a meter) and CONTEXT (how full the window is, with a `/compact` hint from 80%).
+When rows run short the team gives way first; NEEDS YOU never does. Narrower, it folds into
+one-line strips: the team above the chat, with what needs you on a second row, and the plans
+below it. Meters are dots, filled in ink and empty as `○`: `●●●●●●○○○○` (with colour
 off the empty dots still read as `○`). Every state has a mark as well as a colour, so nothing
 is told by colour alone: `→` step, `⇉` handed to a worker, `●` working, `▶` worker running,
 `◆` ready to review or needs you, `✓` done, `✗` failed, `■` limit or stopped, `↻` retrying,
@@ -477,7 +482,8 @@ stopped it. Both work in any case. A line that starts with a path (`/src/main.rs
 a message; another `/` command goes back to the chat and runs there, and a mistyped one is kept
 in the box. A message can be 32 KB at most. A tool call the worker's rules would refuse is put
 to you while you watch (`w3 asks to run`, `y` allows it, `n` refuses it, with caps lock too);
-while it waits, the panel marks the worker `asks you` and Ctrl-T opens it. Once you leave the
+while it waits, the panel's NEEDS YOU card shows the question, what it runs and how long until
+the rule answers it (`? w3 asks · Bash … no in 0:24`), and Ctrl-T opens it. Once you leave the
 view for 30 seconds, the rule answers. Only workers whose CLI asks Kael about tool calls (Antigravity,
 and Grok over ACP) can ask; Claude Code and Codex workers decide inside their own CLI. The privacy policy and the secret scan apply to every message, as to a brief.
 A turn given a team shows the gate's score and the planner under its route row
@@ -769,7 +775,7 @@ manages extension folders with a SHA-256 for every file (`kael-extension.json`; 
 #### Settings and profiles
 
 `~/.config/kael/config.env`, `profiles/<name>.env` (chosen with
-`--profile <name>` or `KAEL_PROFILE`) and `.kael/config.env` (a few harmless names only: `JEV_BELL`,
+`--profile <name>` or `KAEL_PROFILE`) and `.kael/config.env` (a few harmless names only: `KAEL_BELL`,
 `DOWNGRADE_AFTER` and `CODE_STRONG_THRESHOLD`) hold
 `KEY=VALUE` settings; the environment wins, keys and tokens are refused there. `/settings` opens
 a searchable settings picker on the full screen; choose a setting to open its control. Inline it
@@ -1489,7 +1495,7 @@ docker compose run --rm dev scripts/check.sh
 
 - Builds are Linux builds: they say nothing about macOS-only behaviour.
 - The `claude` and `codex` provider CLIs and their host logins are not in the
-  container; your `~/.jev-router.env` is mounted read-only into `/home/dev/.jev-router.env`
+  container; your `~/.kael.env` is mounted read-only into `/home/dev/.kael.env`
   so API keys configured there are available.
 - `target/` lives in a Docker volume; `docker compose down -v` removes it.
 

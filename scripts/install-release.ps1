@@ -13,7 +13,9 @@
 # kael) keeps it current.
 #
 # The programs are kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude.
-# The zip also carries each under its older jev-* name, as a copy, so those keep working.
+# The zip also carries each under its older jev-* name, as a copy, so those keep working. A
+# release from before the rename (1.58 and earlier) has only the jev-* programs and the
+# jev-orchestrate mod: those are installed as that release expects, and `jev-code` runs it.
 #
 # -Uninstall removes the MSI (asking for administrator approval) and the portable programs and
 # kael-orchestrate mod. With -Portable or -Dest it removes only the portable copy there. Your
@@ -115,6 +117,7 @@ try {
             throw "the MSI failed (msiexec exit code $($p.ExitCode)); run again with -Portable to install without administrator rights"
         }
         $dir = if ($platform -eq 'windows-i686' -and ${env:ProgramFiles(x86)}) { ${env:ProgramFiles(x86)} } else { $env:ProgramFiles }
+        $command = if (Test-Path (Join-Path $dir 'jev-code\kael.exe')) { 'kael' } else { 'jev-code' }
         Write-Host "installed Kael $tag in $dir\jev-code and added it to PATH (open a new terminal to use it)"
         # An earlier zip install would shadow the MSI's copy of the mod (kael-claude looks there first).
         $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
@@ -125,7 +128,7 @@ try {
         if ($old) {
             Write-Host "note: an older portable copy is in $(Split-Path $old) and may come first on PATH; remove it with -Uninstall -Portable to use the installed one"
         }
-        Write-Host "next: run kael (it asks once for a Jev key, which is optional; kael key adds or changes it later), or kael doctor to check the setup"
+        Write-Host "next: run $command (it asks once for a Jev key, which is optional; $command key adds or changes it later), or $command doctor to check the setup"
         return
     }
     if (-not $Portable) { Write-Host "note: release $tag has no MSI for $platform; using the portable zip" }
@@ -134,8 +137,19 @@ try {
     $zip = Get-Verified "$name.zip"
     Expand-Archive -Path $zip -DestinationPath $work
     New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+    # A release from before the rename carries only the older names; a newer program it does
+    # not replace is moved aside, so `kael` does not run something newer than this release.
+    $beforeRename = -not (Test-Path (Join-Path $work "$name\kael.exe") -PathType Leaf)
+    $installing = @()
+    if (-not $beforeRename) { $installing = $programFiles }
     $carried = @($oldFiles | Where-Object { Test-Path (Join-Path $work "$name\$_") -PathType Leaf })
-    foreach ($f in $programFiles + $carried) {
+    if ($beforeRename) {
+        foreach ($f in $programFiles) {
+            $target = Join-Path $Dest $f
+            if (Test-Path $target) { Move-Item $target (Join-Path $Dest ".$f.old") -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    foreach ($f in $installing + $carried) {
         $target = Join-Path $Dest $f
         $staged = Join-Path $Dest ".$f.new"
         $aside = Join-Path $Dest ".$f.old"
@@ -150,18 +164,28 @@ try {
         $target = Join-Path $Dest $f
         if (Test-Path $target) { Move-Item $target (Join-Path $Dest ".$f.old") -Force -ErrorAction SilentlyContinue }
     }
-    $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
-    New-Item -ItemType Directory -Force -Path $mods | Out-Null
-    $mod = Join-Path $mods 'kael-orchestrate'
-    if (Test-Path $mod) { Remove-Item $mod -Recurse -Force }
-    Copy-Item (Join-Path $work "$name\mods\kael-orchestrate") $mod -Recurse
-    Remove-Item (Join-Path $oldMods 'jev-orchestrate') -Recurse -Force -ErrorAction SilentlyContinue
-    Stop-Process -Name 'kael-gateway', 'jev-gateway' -ErrorAction SilentlyContinue
-    Write-Host "installed Kael $tag in $Dest, and the kael-orchestrate mod in $mods"
-    if (($env:PATH -split ';') -notcontains $Dest) {
-        Write-Host "note: $Dest is not on your PATH; add it to run kael from anywhere"
+    if ($beforeRename) {
+        New-Item -ItemType Directory -Force -Path $oldMods | Out-Null
+        $mod = Join-Path $oldMods 'jev-orchestrate'
+        if (Test-Path $mod) { Remove-Item $mod -Recurse -Force }
+        Copy-Item (Join-Path $work "$name\mods\jev-orchestrate") $mod -Recurse
+        Remove-Item (Join-Path $mods 'kael-orchestrate') -Recurse -Force -ErrorAction SilentlyContinue
+        $command = 'jev-code'
+        Write-Host "installed $tag in $Dest (from before the rename: its programs are jev-code, jev-claude and the rest), and the jev-orchestrate mod in $oldMods"
+    } else {
+        New-Item -ItemType Directory -Force -Path $mods | Out-Null
+        $mod = Join-Path $mods 'kael-orchestrate'
+        if (Test-Path $mod) { Remove-Item $mod -Recurse -Force }
+        Copy-Item (Join-Path $work "$name\mods\kael-orchestrate") $mod -Recurse
+        Remove-Item (Join-Path $oldMods 'jev-orchestrate') -Recurse -Force -ErrorAction SilentlyContinue
+        $command = 'kael'
+        Write-Host "installed Kael $tag in $Dest, and the kael-orchestrate mod in $mods"
     }
-    Write-Host "next: run kael (it asks once for a Jev key, which is optional; kael key adds or changes it later), or kael doctor to check the setup"
+    Stop-Process -Name 'kael-gateway', 'jev-gateway' -ErrorAction SilentlyContinue
+    if (($env:PATH -split ';') -notcontains $Dest) {
+        Write-Host "note: $Dest is not on your PATH; add it to run $command from anywhere"
+    }
+    Write-Host "next: run $command (it asks once for a Jev key, which is optional; $command key adds or changes it later), or $command doctor to check the setup"
 } finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
