@@ -14,15 +14,15 @@
 //!   [`ORCH_TRIGGER_P`] or above) AND the normal route for the turn would already be a
 //!   Top-tier model ([`orch_gate`], the one rule the Claude-only gateway also uses);
 //! - the planner is only chosen among providers whose CLI can have the delegate tool
-//!   attached ([`jev_backend::Backend::supports_mcp`]); if none can, the turn runs
+//!   attached ([`kael_backend::Backend::supports_mcp`]); if none can, the turn runs
 //!   normally and the `[route]` line says why.
 
 use std::path::{Path, PathBuf};
 
-use jev_backend::{McpAttachment, ProviderId};
-use jev_catalog::domain::model_table::{ModelSpec, Tier};
-use jev_judgment::domain::orchestration::Orchestration;
-use jev_judgment::domain::thresholds::CODE_ORCH_TRIGGER_P;
+use kael_backend::{McpAttachment, ProviderId};
+use kael_catalog::domain::model_table::{ModelSpec, Tier};
+use kael_judgment::domain::orchestration::Orchestration;
+use kael_judgment::domain::thresholds::CODE_ORCH_TRIGGER_P;
 
 /// The MCP server name; the tools reach the planner as `mcp__kael__delegate` etc.
 pub const MCP_NAME: &str = "kael";
@@ -119,7 +119,7 @@ impl GateSettings {
             .and_then(|t| t.trim().parse::<f64>().ok())
             .filter(|p| (0.0..=1.0).contains(p))
             .unwrap_or(CODE_ORCH_TRIGGER_P);
-        let require_top = !jev_shared::domain::switch::switched_off(require_top);
+        let require_top = !kael_shared::domain::switch::switched_off(require_top);
         Self { cutoff, require_top }
     }
 }
@@ -301,7 +301,7 @@ changes you want to read first. Do the integration work yourself. You cannot cho
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_catalog::domain::model_table::{find, models};
+    use kael_catalog::domain::model_table::{find, models};
     use ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
 
     fn spec(p: ProviderId, id: &str) -> &'static ModelSpec {
@@ -503,8 +503,8 @@ mod tests {
     /// The delegate server's MCP config as Claude Code reads it, pinned byte for byte.
     #[test]
     fn golden_mcp_config() {
-        use jev_backend::infrastructure::claude::claude_cli::mcp_config::write_mcp_config;
-        use jev_backend::{McpAttachment, ProviderId};
+        use kael_backend::infrastructure::claude::claude_cli::mcp_config::write_mcp_config;
+        use kael_backend::{McpAttachment, ProviderId};
         use std::path::Path;
         use ProviderId::Claude;
         let dir = std::env::temp_dir().join(format!("jev-golden-mcp-{}", std::process::id()));
@@ -520,7 +520,7 @@ mod tests {
             write_mcp_config(&mcp).unwrap();
             std::fs::read_to_string(&mcp.config_path).unwrap()
         };
-        let real = attachment(Path::new("/opt/jev/bin/delegate_mcp"), Path::new("/work/app"), jev_catalog::domain::model_table::find(Claude, "claude-opus-5-5").unwrap(), &[], None, &dir, 1);
+        let real = attachment(Path::new("/opt/jev/bin/delegate_mcp"), Path::new("/work/app"), kael_catalog::domain::model_table::find(Claude, "claude-opus-5-5").unwrap(), &[], None, &dir, 1);
         write_mcp_config(&real).unwrap();
         let typical = std::fs::read_to_string(&real.config_path).unwrap();
         let actual = format!(

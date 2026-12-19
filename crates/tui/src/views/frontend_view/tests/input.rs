@@ -38,7 +38,7 @@ fn a_suggestion_takes_the_placeholders_place_and_ghost_text_follows_the_typed_te
     assert!(f.rows[1].trim_end() == "› commit this and tag v1.1.0    → to accept", "{}", f.rows[1]);
     assert_eq!(f.cursor, Some((1, 2)), "the cursor sits before the suggestion");
 
-    let mut typing = App::new(Path::new("/nonexistent").into(), History::from_entries(&["fix the parser"]), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
+    let mut typing = App::new(Path::new("/nonexistent").into(), History::from_entries(&["fix the parser"]), kael_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
     typed(&mut typing, "fix t");
     let f = render(&typing, 70, Instant::now(), OFF);
     assert_eq!(f.rows[1], "› fix the parser");
@@ -99,7 +99,7 @@ fn a_notice_takes_the_place_of_the_keys_and_the_mode_is_named_not_only_coloured(
     a.notice = Some(("Press Ctrl-C again to exit".into(), Instant::now()));
     let s = screen(&a, 80);
     assert_eq!(s.lines().last(), Some("EDIT   Press Ctrl-C again to exit"), "{s}");
-    a.mode = jev_approval::domain::mode::Mode::Plan;
+    a.mode = kael_approval::domain::mode::Mode::Plan;
     assert!(screen(&a, 80).lines().last().is_some_and(|l| l.starts_with("PLAN   ")));
 }
 

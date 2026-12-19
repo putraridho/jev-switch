@@ -10,7 +10,7 @@ use super::tool_summary::tool_summary;
 use crate::infrastructure::json_object::Object;
 use crate::infrastructure::usage_measurement::measurement_of;
 use crate::{Event, Finish, PlanUsage, PlanWindow, Usage};
-use jev_shared::domain::limit_notice::is_limit_message;
+use kael_shared::domain::limit_notice::is_limit_message;
 
 fn count(v: &Value, key: &str) -> u64 {
     v[key].as_u64().unwrap_or(0)

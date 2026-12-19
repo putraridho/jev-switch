@@ -2,7 +2,7 @@
 //! (tokens and time by model), `/export` (the conversation as Markdown) and `/copy` (the
 //! last answer). Pure data and formatting; the REPL fills it after every turn.
 
-use jev_backend::Usage;
+use kael_backend::Usage;
 use crate::domain::turn_status::TurnStatus;
 
 /// One turn as the REPL saw it.
@@ -15,7 +15,7 @@ pub struct TurnRecord {
     /// `provider · model` that answered or failed last; empty when no model was started.
     pub model: String,
     /// The same as ids, to look the model up in the catalog.
-    pub route: Option<(jev_backend::ProviderId, String)>,
+    pub route: Option<(kael_backend::ProviderId, String)>,
     pub usage: Option<Usage>,
     pub elapsed_ms: u64,
     /// When the turn ended, in ms since 1970 (the cache window counts from it).
@@ -23,7 +23,7 @@ pub struct TurnRecord {
     /// Tool calls the model made in the attempt that ended the turn.
     pub tool_calls: u32,
     /// What the project's tests said about the turn's changes, when they ran and decided.
-    pub verdict: Option<jev_shared::domain::audit::Verdict>,
+    pub verdict: Option<kael_shared::domain::audit::Verdict>,
 }
 
 /// Tokens and time of one model over the session.
@@ -117,7 +117,7 @@ impl SessionLog {
             for row in [&mut rows[at], &mut all] {
                 row.turns += 1;
                 row.elapsed_ms += t.elapsed_ms;
-                if let Some(u) = &t.usage.filter(|usage| usage.measurement == jev_shared::Measurement::Reported) {
+                if let Some(u) = &t.usage.filter(|usage| usage.measurement == kael_shared::Measurement::Reported) {
                     row.in_tokens += u.input_tokens;
                     row.cached_tokens += u.cached_input_tokens;
                     row.out_tokens += u.output_tokens;
@@ -189,7 +189,7 @@ mod tests {
     fn totals_distinguish_unreported_consumption_from_a_reported_zero() {
         let mut log = SessionLog::default();
         log.push(record("gemini", "known zero", (0, 0, 0)));
-        log.push(TurnRecord { usage: Some(Usage { measurement: jev_shared::Measurement::Unavailable, ..Usage::default() }), ..record("gemini", "unknown", (0, 0, 0)) });
+        log.push(TurnRecord { usage: Some(Usage { measurement: kael_shared::Measurement::Unavailable, ..Usage::default() }), ..record("gemini", "unknown", (0, 0, 0)) });
         log.push(TurnRecord { usage: None, ..record("gemini", "", (0, 0, 0)) });
         let (rows, total) = log.totals();
         assert_eq!(rows[0].turns, 3);
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn a_resumed_transcript_is_the_conversation_but_costs_nothing_in_this_run() {
         use crate::domain::turn_record::{TurnRecord as Saved, INTERRUPTED_NOTE, UNDO_NOTE};
-        use jev_shared::ProviderId;
+        use kael_shared::ProviderId;
         let saved = |prompt: &str, reply: &str, ok: bool| Saved { prompt: prompt.into(), provider: ProviderId::Claude, model: "sonnet".into(), reply: reply.into(), tools: vec!["Edit a.rs".into()], ok, shown: Default::default() };
         let mut log = SessionLog::resumed(&[saved("first", "the answer", true), saved("/undo", UNDO_NOTE, false), saved("second", INTERRUPTED_NOTE, false)]);
         assert_eq!(log.turns().len(), 2, "the undo note is not a turn");

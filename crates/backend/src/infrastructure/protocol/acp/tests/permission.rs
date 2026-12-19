@@ -11,7 +11,7 @@ fn tool_only_start_asks_host_then_finishes_with_real_answer() {
     let events = acp.parse(&permission());
     let [Event::PermissionRequest(req)] = &events[..] else { panic!("{events:?}") };
     assert_eq!(req.tool, "Bash");
-    assert_eq!(jev_approval::infrastructure::tool_input_wire::tool_input_to_json(&req.input), json!({"command":"git status --short"}));
+    assert_eq!(kael_approval::infrastructure::tool_input_wire::tool_input_to_json(&req.input), json!({"command":"git status --short"}));
     let reply: Value = serde_json::from_str(&acp.answer(req, &Decision::AllowAlways).unwrap()).unwrap();
     assert_eq!(reply["id"], "permission-1");
     assert_eq!(reply["result"]["outcome"]["optionId"], "yes");
@@ -72,7 +72,7 @@ fn antigravitys_command_line_is_a_plain_command_shown_without_the_protocols_book
     let events = acp.parse(&ev);
     let [Event::PermissionRequest(req)] = &events[..] else { panic!("{events:?}") };
     assert_eq!(req.tool, "Bash");
-    assert_eq!(jev_approval::infrastructure::tool_input_wire::tool_input_to_json(&req.input), json!({"command":"git status && ls -la"}));
+    assert_eq!(kael_approval::infrastructure::tool_input_wire::tool_input_to_json(&req.input), json!({"command":"git status && ls -la"}));
     assert_eq!(req.summary, "git status && ls -la");
     ev["params"]["toolCall"]["rawInput"]["Cwd"] = json!("/etc");
     let events = acp.parse(&ev);
@@ -89,8 +89,8 @@ fn a_tool_named_like_a_claude_tool_is_not_judged_by_that_tools_rules() {
     let events = acp.parse(&ev);
     let [Event::PermissionRequest(req)] = &events[..] else { panic!("{events:?}") };
     assert_eq!(req.tool, "acp_WebFetch");
-    let places = jev_approval::domain::grantable::Places { project: std::path::PathBuf::from("/tmp"), home: std::env::var_os("HOME").map(std::path::PathBuf::from), temp: std::env::temp_dir(), disk: jev_approval::domain::grantable::Disk(std::sync::Arc::new(jev_approval::infrastructure::path_facts::SystemPathFacts)) };
-    assert!(jev_approval::domain::always_plan::always_plan(&req.tool, &req.input, None, &places).is_err());
+    let places = kael_approval::domain::grantable::Places { project: std::path::PathBuf::from("/tmp"), home: std::env::var_os("HOME").map(std::path::PathBuf::from), temp: std::env::temp_dir(), disk: kael_approval::domain::grantable::Disk(std::sync::Arc::new(kael_approval::infrastructure::path_facts::SystemPathFacts)) };
+    assert!(kael_approval::domain::always_plan::always_plan(&req.tool, &req.input, None, &places).is_err());
 }
 
 #[test]

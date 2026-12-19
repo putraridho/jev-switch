@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::cli_args as cli;
 use crate::cli_args::{Action, Args};
 use crate::console::front::Front;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 use crate::tty::terminal_guard as terminal;
 use crate::tty::terminal_guard::TerminalGuard;
 use crate::render as uifmt;
@@ -85,7 +85,7 @@ pub(super) fn apply_layered_settings(args: &Args, dir: &Path) {
         std::env::set_var("JEV_PROFILE", profile);
     }
     let profile = std::env::var("JEV_PROFILE").ok().filter(|p| !p.is_empty());
-    let places = jev_approval::application::extensions::Places::from_env(dir);
+    let places = kael_approval::application::extensions::Places::from_env(dir);
     crate::app::layered_settings::Layered::load(&places, profile.as_deref()).apply_to_process();
 }
 

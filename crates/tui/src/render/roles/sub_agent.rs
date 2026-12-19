@@ -2,10 +2,10 @@
 //! tools), as its own row: `» Jason spawned · you are a READ-ONLY UI/UX auditor…`, later rows
 //! for the same agent `» Jason running` then `» Jason done · <its own final reply>`. Not jev's
 //! `⇉` delegate mark: these agents are the CLI's own, not jev's tracked, worktree-based workers
-//! (see [`jev_backend::SubAgentStep`]'s own doc comment), so they get their own glyph and no
+//! (see [`kael_backend::SubAgentStep`]'s own doc comment), so they get their own glyph and no
 //! file list, merge or review state.
 
-use jev_backend::{SubAgentKind, SubAgentStep};
+use kael_backend::{SubAgentKind, SubAgentStep};
 
 use super::tool::step_line;
 use crate::render::look::Look;

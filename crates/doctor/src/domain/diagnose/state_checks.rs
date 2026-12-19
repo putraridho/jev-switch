@@ -1,8 +1,8 @@
 //! Session-state checks: extra-credit models, cooldowns, blocked providers.
 
-use jev_providers::domain::availability::State;
-use jev_providers::domain::usability::plan_includes_extra_credits;
-use jev_shared::ProviderId;
+use kael_providers::domain::availability::State;
+use kael_providers::domain::usability::plan_includes_extra_credits;
+use kael_shared::ProviderId;
 
 use super::{check, steps, Check, Inputs, Severity};
 

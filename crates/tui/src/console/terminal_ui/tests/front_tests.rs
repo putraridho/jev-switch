@@ -255,7 +255,7 @@ fn commands_that_went_well_fold_into_one_row_and_a_failed_one_keeps_its_own() {
 
 #[test]
 fn a_turn_that_stays_on_its_model_gets_no_route_row_and_one_that_moves_does() {
-    use jev_turn::domain::route_facts::RouteFacts;
+    use kael_turn::domain::route_facts::RouteFacts;
     let (c, _, _) = console(false, Style::off(), true);
     let (front, mut heard) = Front::channel();
     let mut c = c.with_front(front);

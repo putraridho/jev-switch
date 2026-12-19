@@ -202,7 +202,7 @@ mod tests {
     const SAMPLE: &str = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":15.0,"window_minutes":300,"resets_at":1795124089},"secondary":{"used_percent":21.0,"window_minutes":10080,"resets_at":1795508228}}}}"#;
 
     fn temp_dir() -> PathBuf {
-        jev_testkit::scratch_dir::unique_scratch_dir("codex-plan", "t")
+        kael_testkit::scratch_dir::unique_scratch_dir("codex-plan", "t")
     }
 
     #[test]

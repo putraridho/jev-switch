@@ -1,5 +1,5 @@
 //! `/export`: the session as a document to share. Markdown or a self-contained HTML page,
-//! chosen by the file's extension, and always redacted (see [`jev_shared::domain::redact`]): a transcript
+//! chosen by the file's extension, and always redacted (see [`kael_shared::domain::redact`]): a transcript
 //! that leaves the machine must not carry a pasted key.
 //!
 //! The Markdown itself is [`SessionLog::to_markdown`]; this module adds the redaction and the
@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use jev_shared::domain::redact::redact;
+use kael_shared::domain::redact::redact;
 use crate::domain::session_log::{SessionLog, TurnRecord};
 use crate::domain::turn_status::TurnStatus;
 

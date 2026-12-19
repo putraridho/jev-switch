@@ -10,8 +10,8 @@ use crate::render::look::decide_rule;
 use crate::app::screen_state::Elicitation;
 use crate::render::look::{caps, keys, rule, Look};
 use crate::render::{truncate_to_width, wrap_to_width};
-use jev_approval::domain::visible_text::visible;
-use jev_backend::{ElicitationKind, FieldKind};
+use kael_approval::domain::visible_text::visible;
+use kael_backend::{ElicitationKind, FieldKind};
 
 /// A field's label: faint spaced capitals, with `detail` (may be empty) after it.
 fn label(title: &str, detail: &str, width: usize, lk: &Look) -> String {

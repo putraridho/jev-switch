@@ -8,7 +8,7 @@ use std::process::{Command, ExitStatus};
 
 use super::mcp_discovery::McpScope;
 use super::mcp_project_file::{self, McpSpec};
-use jev_shared::infrastructure::env_file;
+use kael_shared::infrastructure::env_file;
 
 /// The provider CLI that manages `scope`'s servers (`$CLAUDE_BIN` / `$CODEX_BIN` or the
 /// plain name); `None` for a scope without such a command.
@@ -121,7 +121,7 @@ pub fn add(
     spec: &McpSpec,
     run: impl FnOnce(&mut Command) -> std::io::Result<ExitStatus>,
 ) -> Result<Added, String> {
-    let user = jev_approval::application::extensions::Places::from_env(project_dir).user;
+    let user = kael_approval::application::extensions::Places::from_env(project_dir).user;
     add_in(project_dir, server, spec, user.as_deref(), run)
 }
 

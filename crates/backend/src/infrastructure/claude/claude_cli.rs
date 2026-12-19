@@ -10,7 +10,7 @@
 //! (`{"type":"control_cancel_request","request_id":...}`, from the protocol schema) when the
 //! turn is interrupted or something else settled it; no answer is sent for it then.
 //! Headless uses (the gateway, workers, `ask`) and a `kael` run nobody can answer
-//! (`kael -p`, piped input; see [`jev_providers::application::provider_registry::run_backends`]) keep plain `-p`,
+//! (`kael -p`, piped input; see [`kael_providers::application::provider_registry::run_backends`]) keep plain `-p`,
 //! where the CLI itself denies what is not allowed.
 
 
@@ -104,11 +104,11 @@ impl ClaudeBackend {
     /// The same CLI for another provider, pointed at its API through `env`.
     pub fn with_profile(provider: ProviderId, env: Vec<(String, String)>) -> Self {
         Self {
-            bin: jev_shared::infrastructure::env_file::lookup("CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
+            bin: kael_shared::infrastructure::env_file::lookup("CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
             provider,
             env,
-            allowed_tools: jev_shared::infrastructure::env_file::lookup("CODE_ALLOWED_TOOLS"),
-            builtin_tools: builtin_tools::BuiltinTools::from_setting(jev_shared::infrastructure::env_file::lookup(builtin_tools::SETTING).as_deref()),
+            allowed_tools: kael_shared::infrastructure::env_file::lookup("CODE_ALLOWED_TOOLS"),
+            builtin_tools: builtin_tools::BuiltinTools::from_setting(kael_shared::infrastructure::env_file::lookup(builtin_tools::SETTING).as_deref()),
             mcp_config: None,
             mcp_name: None,
             interactive: false,
@@ -191,13 +191,13 @@ impl Backend for ClaudeBackend {
         Some(elicitation_wire::response(req, answer))
     }
 
-    fn question_response(&self, req: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) -> Option<String> {
+    fn question_response(&self, req: &kael_approval::domain::question::QuestionRequest, answers: &[kael_approval::domain::question::Answer]) -> Option<String> {
         Some(question_wire::response(req, answers))
     }
 
     fn permission_response(&self, req: &PermissionRequest, decision: &Decision) -> Option<String> {
         let answer = match decision {
-            Decision::Allow | Decision::AllowAlways => json!({ "behavior": "allow", "updatedInput": jev_approval::infrastructure::tool_input_wire::tool_input_to_json(&req.input) }),
+            Decision::Allow | Decision::AllowAlways => json!({ "behavior": "allow", "updatedInput": kael_approval::infrastructure::tool_input_wire::tool_input_to_json(&req.input) }),
             Decision::Deny { reason } => json!({ "behavior": "deny", "message": reason }),
         };
         let line = json!({ "type": "control_response", "response": { "subtype": "success", "request_id": req.id, "response": answer } });

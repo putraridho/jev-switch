@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use jev_embed::{
+use kael_embed::{
     Answer, Decision, Event, Failover, Mode, NoRouteInfo, Offer, PermissionRequest, PlanUsage, ProviderId, RouteFacts, Settled, SubAgentKind,
     SubAgentStep, TurnReport, TurnStatus, Ui, PIECE_BREAK,
 };

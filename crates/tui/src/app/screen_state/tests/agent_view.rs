@@ -1,6 +1,6 @@
 use super::*;
 use crate::views::agent_view::{Layout, Row};
-use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+use kael_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
 
 fn wk(id: &str, running: bool, asks: bool) -> WorkerChip {
     WorkerChip { id: id.into(), provider: "codex".into(), model: "gpt".into(), running, asks, ..Default::default() }

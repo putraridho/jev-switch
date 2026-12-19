@@ -1,6 +1,6 @@
 //! Owns the mapping from the doctor's report to its screen. Must not run any check.
 
-use jev_doctor::domain::diagnose as doctor;
+use kael_doctor::domain::diagnose as doctor;
 use crate::render as uifmt;
 use crate::render::{DoctorItem, Style};
 

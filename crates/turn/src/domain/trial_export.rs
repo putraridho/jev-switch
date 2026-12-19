@@ -7,10 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use jev_shared::domain::acceptance::Acceptance;
-use jev_shared::domain::audit::{Entry, Event, Outcome, Surface, Verdict};
-use jev_shared::domain::trial::{Arm, Judge, Override};
-use jev_shared::ProviderId;
+use kael_shared::domain::acceptance::Acceptance;
+use kael_shared::domain::audit::{Entry, Event, Outcome, Surface, Verdict};
+use kael_shared::domain::trial::{Arm, Judge, Override};
+use kael_shared::ProviderId;
 
 const DAY_MS: u64 = 86_400_000;
 
@@ -238,9 +238,9 @@ pub fn report_text(rows: &[ExportRow]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_shared::domain::acceptance::Quality;
-    use jev_shared::domain::trial::TrialFacts;
-    use jev_shared::Measurement;
+    use kael_shared::domain::acceptance::Quality;
+    use kael_shared::domain::trial::TrialFacts;
+    use kael_shared::Measurement;
 
     fn turn(ts_ms: u64, project: &str, trial: TrialFacts, model: &str, outcome: Outcome, verdict: Option<Verdict>) -> Entry {
         Entry {

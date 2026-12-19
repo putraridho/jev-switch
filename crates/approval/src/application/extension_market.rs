@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use jev_shared::application::host::Host;
+use kael_shared::application::host::Host;
 
 
 pub const MANIFEST: &str = "kael-extension.json";

@@ -84,7 +84,7 @@ fn install_command(repo: &Path) -> Option<String> {
 /// Run `command` in the worktree through the shell; `Err` is the tail of its output when it
 /// could not be run or failed.
 fn run_install(worktree: &Path, command: &str) -> Result<(), String> {
-    let out = jev_shared::infrastructure::platform::shell_merged(command)
+    let out = kael_shared::infrastructure::platform::shell_merged(command)
         .current_dir(worktree)
         .env("CI", "true")
         .output()
@@ -223,7 +223,7 @@ fn own_git_dir(worktree: &Path) -> Option<PathBuf> {
 mod tests {
     use std::path::Path;
 
-    use jev_testkit::temp_folder::Dir;
+    use kael_testkit::temp_folder::Dir;
 
     use super::{ failed_note, install_command, package_dirs, run_install, setup, stays_inside };
 

@@ -7,10 +7,10 @@
 use std::io::{self, Write};
 
 use anyhow::Result;
-use jev_router::chat::infrastructure::claude_print_cli::{Anthropic, MODEL_CHEAP, MODEL_MID, MODEL_STRONG};
-use jev_router::judgment::application::judge::Router;
-use jev_router::chat::domain::transcript::Transcript;
-use jev_router::judgment::infrastructure::typesafe_http::TypeSafe;
+use kael::chat::infrastructure::claude_print_cli::{Anthropic, MODEL_CHEAP, MODEL_MID, MODEL_STRONG};
+use kael::judgment::application::judge::Router;
+use kael::chat::domain::transcript::Transcript;
+use kael::judgment::infrastructure::typesafe_http::TypeSafe;
 
 const HELP: &str = "kael-chat: Q&A chat with per-turn model routing (Haiku for simple, Sonnet by default, Opus for hard or security questions)
 
@@ -35,8 +35,8 @@ const SYSTEM: &str =
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    jev_router::shared::infrastructure::platform::ensure_home();
-    jev_router::shared::infrastructure::env_file::apply_kael_names();
+    kael::shared::infrastructure::platform::ensure_home();
+    kael::shared::infrastructure::env_file::apply_kael_names();
     if let Some(flag) = std::env::args().nth(1) {
         match flag.as_str() {
             "-h" | "--help" => {
@@ -61,7 +61,7 @@ async fn main() -> Result<()> {
         .unwrap_or(0.85);
 
     let claude = Anthropic::from_env()?;
-    let router = Router::new(TypeSafe::from_env()?, threshold).with_jev_timeout_from(&jev_router::shared::infrastructure::system_host::SystemHost).with_strong_threshold(strong);
+    let router = Router::new(TypeSafe::from_env()?, threshold).with_jev_timeout_from(&kael::shared::infrastructure::system_host::SystemHost).with_strong_threshold(strong);
     let mut tx = Transcript::new(SYSTEM);
     let mut prev_model: Option<&'static str> = None;
 

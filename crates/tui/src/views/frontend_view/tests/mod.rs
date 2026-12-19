@@ -16,7 +16,7 @@ pub(super) const OFF: Style = Style { enabled: false, terminal: false };
 pub(super) const ON: Style = Style { enabled: true, terminal: true };
 
 pub(super) fn app() -> App {
-    App::new(Path::new("/nonexistent").into(), History::default(), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new())
+    App::new(Path::new("/nonexistent").into(), History::default(), kael_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new())
 }
 
 pub(super) fn typed(a: &mut App, text: &str) {

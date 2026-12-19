@@ -4,13 +4,13 @@
 //! a power cut, `kill -9`), and the next `kael` in that folder says so and shows the
 //! prompt, so it is not lost.
 //!
-//! The marker keeps only the redacted first line of the prompt (see [`jev_shared::domain::audit::preview`]).
+//! The marker keeps only the redacted first line of the prompt (see [`kael_shared::domain::audit::preview`]).
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use jev_shared::domain::utc::utc_stamp;
+use kael_shared::domain::utc::utc_stamp;
 
 const PREFIX: &str = "inflight-";
 
@@ -29,9 +29,9 @@ fn marker_path(state_dir: &Path, pid: u32) -> PathBuf {
 
 /// Note that a turn started. Failing to write is not worth a lost turn, so it is ignored.
 pub fn begin(state_dir: &Path, project: &Path, prompt: &str, now_ms: u64) {
-    let marker = Marker { pid: std::process::id(), started_ms: now_ms, project: project.to_string_lossy().into_owned(), prompt: jev_shared::domain::audit::preview(prompt) };
+    let marker = Marker { pid: std::process::id(), started_ms: now_ms, project: project.to_string_lossy().into_owned(), prompt: kael_shared::domain::audit::preview(prompt) };
     if let Ok(text) = serde_json::to_string(&marker) {
-        let _ = jev_shared::infrastructure::private_file::write_atomic(&marker_path(state_dir, marker.pid), &text);
+        let _ = kael_shared::infrastructure::private_file::write_atomic(&marker_path(state_dir, marker.pid), &text);
     }
 }
 
@@ -91,7 +91,7 @@ pub fn marker_alive(marker: &Marker) -> bool {
     {
         let out = std::process::Command::new("ps").args(["-o", "etime=", "-p", &marker.pid.to_string()]).output();
         if let Some(elapsed) = out.ok().and_then(|o| parse_etime(&String::from_utf8_lossy(&o.stdout))) {
-            return !started_after(elapsed, jev_shared::infrastructure::jsonl_log::now_ms(), marker.started_ms);
+            return !started_after(elapsed, kael_shared::infrastructure::jsonl_log::now_ms(), marker.started_ms);
         }
     }
     true
@@ -196,7 +196,7 @@ mod tests {
         assert!(!started_after(995, 1_000_000, 10_000));
         #[cfg(unix)]
         {
-            let now = jev_shared::infrastructure::jsonl_log::now_ms();
+            let now = kael_shared::infrastructure::jsonl_log::now_ms();
             let own = |started_ms| Marker { pid: std::process::id(), started_ms, project: "/p".into(), prompt: String::new() };
             assert!(marker_alive(&own(now)), "a marker this process wrote is alive");
             assert!(!marker_alive(&own(0)), "a marker from long before this process started is not");

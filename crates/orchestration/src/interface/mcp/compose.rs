@@ -22,8 +22,8 @@ use super::proxy;
 use crate::application::delegator::TaskCounts;
 use crate::infrastructure::stale_configs::{config_owner_alive, remove_stale_delegate_configs};
 use crate::infrastructure::worker_file::has_leftovers;
-use jev_shared::infrastructure::jsonl_log as log;
-use jev_shared::ProviderId;
+use kael_shared::infrastructure::jsonl_log as log;
+use kael_shared::ProviderId;
 
 /// What the command line says.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -98,7 +98,7 @@ pub async fn run(policy_for: PolicyFor) -> Result<()> {
     };
     if let Some(state) = &state {
         remove_stale_delegate_configs(state, &config_owner_alive, std::time::SystemTime::now());
-        if daemon_on(jev_shared::infrastructure::env_file::lookup("JEV_DELEGATE_DAEMON").as_deref()) {
+        if daemon_on(kael_shared::infrastructure::env_file::lookup("JEV_DELEGATE_DAEMON").as_deref()) {
             let dir = std::fs::canonicalize(&dir).unwrap_or(dir.clone());
             let avoid = avoid.iter().map(|(p, m)| format!("{p}:{m}")).collect();
             let hello = Hello { env: daemon::env_print(), dir, planner: planner.clone(), avoid, conversation: conversation.clone(), ..Hello::default() };

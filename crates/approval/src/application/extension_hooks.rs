@@ -25,8 +25,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::application::extensions::Places;
-use jev_shared::application::kael_paths;
-use jev_shared::domain::sha256;
+use kael_shared::application::kael_paths;
+use kael_shared::domain::sha256;
 
 use runner::{clip, run_command, Ran};
 use trust::{claude_settings_preview, claude_settings_trusted, has_hash, is_trusted, trusted_file};

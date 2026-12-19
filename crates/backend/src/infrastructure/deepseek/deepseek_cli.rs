@@ -6,7 +6,7 @@
 //! the reasoning effort are `session/set_config_option` requests (see [`Acp::parse_deepseek`]).
 //!
 //! The `claude` CLI pointed at `https://api.deepseek.com/anthropic` remains the fallback on a
-//! machine without `dsh` (see [`jev_backend::infrastructure::select::deepseek_env`]); the
+//! machine without `dsh` (see [`kael_backend::infrastructure::select::deepseek_env`]); the
 //! factory chooses between them with [`choose_deepseek_flavor`].
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -44,7 +44,7 @@ impl DeepSeekBackend {
 
     /// The DeepSeek Harness; the binary is `DSH_BIN` else `dsh`.
     pub fn dsh() -> Self {
-        Self::new(jev_shared::infrastructure::env_file::lookup("DSH_BIN").unwrap_or_else(|| "dsh".into()))
+        Self::new(kael_shared::infrastructure::env_file::lookup("DSH_BIN").unwrap_or_else(|| "dsh".into()))
     }
 
     /// A poisoned lock only means an earlier parse panicked; `start` resets the state.

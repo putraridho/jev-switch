@@ -28,7 +28,7 @@ fn fifty_rules() -> Vec<String> {
 }
 
 const CALLS: [(&str, Option<&str>); 8] = [
-    ("Bash", Some("cargo test -p jev-approval --release")),
+    ("Bash", Some("cargo test -p kael-approval --release")),
     ("Bash", Some("git status --short && git diff --stat | head -20")),
     ("Bash", Some("python3 -c 'print(1)'")),
     ("Bash", Some("rm -rf build")),

@@ -3,11 +3,11 @@
 //! spaced-capital sections, columns are named in faint above the rows, and what to type next
 //! sits below a dashed rule.
 
-use jev_approval::application::extension_hooks::{HookDef, Hooks};
-use jev_approval::application::extension_library::{Entry, Kind, Library};
-use jev_approval::application::extension_market::listing::{Listing, State};
-use jev_approval::domain::visible_text::visible;
-use jev_backend::infrastructure::skills_registry::Skill;
+use kael_approval::application::extension_hooks::{HookDef, Hooks};
+use kael_approval::application::extension_library::{Entry, Kind, Library};
+use kael_approval::application::extension_market::listing::{Listing, State};
+use kael_approval::domain::visible_text::visible;
+use kael_backend::infrastructure::skills_registry::Skill;
 use crate::render::look::{dashed, menu_top, section, Look};
 use crate::render::{display_width, fold_to_width, truncate_to_width, wrap_to_width, Style};
 
@@ -295,8 +295,8 @@ pub fn approved_settings_text(preview: &[(String, String)], style: Style, width:
 mod tests {
     use super::*;
     use crate::render::strip_ansi;
-    use jev_approval::application::extension_library::Origin;
-    use jev_approval::domain::extension_frontmatter::Meta;
+    use kael_approval::application::extension_library::Origin;
+    use kael_approval::domain::extension_frontmatter::Meta;
     use std::path::PathBuf;
 
     const W: usize = 60;
@@ -334,7 +334,7 @@ mod tests {
             kind: Kind::Skill,
             origin: Origin::Project,
             meta: Meta { description: description.into(), hint: hint.into(), mode: None },
-            steps: vec![jev_approval::application::extension_library::Step { title: name.into(), body: "Do it.\n\nThen $ARGUMENTS".into() }],
+            steps: vec![kael_approval::application::extension_library::Step { title: name.into(), body: "Do it.\n\nThen $ARGUMENTS".into() }],
             path: PathBuf::from("/p/.jev/skills/x/SKILL.md"),
         }
     }
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn untrusted_and_approved_commands_show_controls_visibly() {
-        use jev_approval::application::extensions::Places;
+        use kael_approval::application::extensions::Places;
         let dir = std::env::temp_dir().join(format!("jev-hooks-preview-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".jev")).unwrap();
@@ -409,7 +409,7 @@ mod tests {
         let text = hooks_text(&loaded, Style::off(), 100);
         assert!(text.contains("◆ 1 hook(s) in this project are off until you trust it"), "{text}");
         assert!(text.contains("turn_start") && text.contains("echo first␊␛second"), "{text}");
-        let (_, defs) = jev_approval::application::extension_hooks::trust::trust_project_with_preview(places.user.as_deref().unwrap(), &dir).unwrap();
+        let (_, defs) = kael_approval::application::extension_hooks::trust::trust_project_with_preview(places.user.as_deref().unwrap(), &dir).unwrap();
         let approved = approved_hooks_text(&defs, Style::off(), 100);
         assert!(approved.starts_with("PROJECT HOOKS APPROVED ─") && approved.lines().next().unwrap().ends_with(" 1"), "{approved}");
         assert!(approved.contains("turn_start") && approved.contains("echo first␊␛second"), "{approved}");
@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn trust_review_shows_every_character_of_long_commands_at_a_narrow_width() {
-        use jev_approval::application::extensions::Places;
+        use kael_approval::application::extensions::Places;
         let dir = std::env::temp_dir().join(format!("jev-hooks-whole-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".jev")).unwrap();
@@ -439,7 +439,7 @@ mod tests {
             }
             assert!(squash(&text).contains(&squash("not the scripts they call")), "{text}");
         }
-        let (_, defs, preview) = jev_approval::application::extension_hooks::trust::trust_project_full(places.user.as_deref().unwrap(), &dir).unwrap();
+        let (_, defs, preview) = kael_approval::application::extension_hooks::trust::trust_project_full(places.user.as_deref().unwrap(), &dir).unwrap();
         for width in [24, 50] {
             let approved = approved_hooks_text(&defs, Style::off(), width) + "\n" + &approved_settings_text(&preview, Style::off(), width);
             fits(&approved, width);

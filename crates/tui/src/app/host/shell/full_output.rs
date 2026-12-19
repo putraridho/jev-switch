@@ -6,7 +6,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use jev_shared::infrastructure::private_file::{new_private_file, real_dir};
+use kael_shared::infrastructure::private_file::{new_private_file, real_dir};
 
 use super::{SHELL_KEEP_BYTES, SHELL_KEEP_LINES};
 
@@ -64,7 +64,7 @@ pub struct Keeper {
 
 impl Keeper {
     pub fn new(project: &Path) -> Self {
-        let folder = jev_shared::application::kael_paths::project_folder_name(project);
+        let folder = kael_shared::application::kael_paths::project_folder_name(project);
         Self {
             dir: project.join(folder).join("outputs"),
             folder,

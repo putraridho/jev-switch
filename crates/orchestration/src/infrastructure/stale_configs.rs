@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn only_configs_nobody_needs_are_removed() {
-        let dir = jev_testkit::scratch_dir::scratch_dir("orch","stale-configs");
+        let dir = kael_testkit::scratch_dir::scratch_dir("orch","stale-configs");
         let now = SystemTime::now();
         let write = |name: &str, age_hours: u64| {
             let file = std::fs::File::create(dir.join(name)).unwrap();

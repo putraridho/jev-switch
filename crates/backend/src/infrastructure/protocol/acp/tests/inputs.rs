@@ -28,7 +28,7 @@ fn prompt_after(caps: Value, req: &TurnRequest, mcp: bool) -> Value {
 
 #[test]
 fn images_go_as_image_blocks_only_to_an_agent_that_takes_them() {
-    let dir = jev_testkit::temp_folder::Dir::new();
+    let dir = kael_testkit::temp_folder::Dir::new();
     let mut req = request(Mode::Auto, None);
     req.images = vec![png(dir.path())];
     let sent = prompt_after(json!({"promptCapabilities":{"image":true}}), &req, false);
@@ -36,7 +36,7 @@ fn images_go_as_image_blocks_only_to_an_agent_that_takes_them() {
     assert_eq!(blocks.len(), 2, "{blocks:?}");
     assert_eq!(blocks[0]["type"], "image");
     assert_eq!(blocks[0]["mimeType"], "image/png");
-    assert_eq!(blocks[0]["data"], jev_shared::domain::base64::encode(b"\x89PNG\r\n\x1a\nrest"));
+    assert_eq!(blocks[0]["data"], kael_shared::domain::base64::encode(b"\x89PNG\r\n\x1a\nrest"));
     assert_eq!(blocks[1], json!({"type":"text","text":"explain"}), "no path to open when the image is in the prompt");
     let sent = prompt_after(json!({}), &req, false);
     let blocks = sent["params"]["prompt"].as_array().unwrap();
@@ -46,7 +46,7 @@ fn images_go_as_image_blocks_only_to_an_agent_that_takes_them() {
 
 #[test]
 fn an_image_that_cannot_be_sent_is_named_in_the_prompt() {
-    let dir = jev_testkit::temp_folder::Dir::new();
+    let dir = kael_testkit::temp_folder::Dir::new();
     let not_image = dir.path().join("notes.png");
     std::fs::write(&not_image, b"plain text").unwrap();
     let mut req = request(Mode::Auto, None);

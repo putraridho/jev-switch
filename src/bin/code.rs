@@ -4,7 +4,7 @@
 //! really use, catches it up on what the others did, and fails over to the next one on a limit
 //! or an error.
 //!
-//! The logic lives in `jev_router::tui::app::code`; this file only starts it. Every exit goes
+//! The logic lives in `kael::tui::app::code`; this file only starts it. Every exit goes
 //! through `run`'s return value, so the terminal guard always runs.
 //!
 //!   kael [dir]            interactive session
@@ -13,8 +13,8 @@
 
 #[tokio::main]
 async fn main() {
-    jev_router::shared::infrastructure::platform::ensure_home();
-    jev_router::shared::infrastructure::env_file::apply_kael_names();
-    let code = jev_router::tui::app::code::entry::run().await;
+    kael::shared::infrastructure::platform::ensure_home();
+    kael::shared::infrastructure::env_file::apply_kael_names();
+    let code = kael::tui::app::code::entry::run().await;
     std::process::exit(code);
 }

@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::breaker::{Breaker, Breakers};
-use jev_shared::ProviderId;
+use kael_shared::ProviderId;
 
 #[derive(Serialize, Deserialize)]
 struct BreakerWire {
@@ -59,7 +59,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn dir(name: &str) -> PathBuf {
-        jev_testkit::scratch_dir::scratch_dir("health", name)
+        kael_testkit::scratch_dir::scratch_dir("health", name)
     }
 
     fn open_gemini(now: u64) -> Breakers {

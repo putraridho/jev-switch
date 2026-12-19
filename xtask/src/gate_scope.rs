@@ -140,7 +140,7 @@ fn scope(files: &[String], ws: &Workspace) -> Assignments {
     let touched: BTreeSet<String> = files.iter().filter_map(|f| owner(f, &ws.folders)).map(str::to_string).collect();
     let mut engine: BTreeSet<String> = with_dependents(touched, &ws.dependents);
     if !engine.is_empty() {
-        engine.insert("jev-router".to_string());
+        engine.insert("kael".to_string());
     }
     let pty = !engine.is_empty() || files.iter().any(|f| starts_with_any(f, PTY_PREFIXES));
     vec![
@@ -182,16 +182,16 @@ mod tests {
 
     fn fixture() -> Workspace {
         let folders = [
-            ("jev-router", ""),
-            ("jev-shared", "crates/shared/"),
-            ("jev-turn", "crates/turn/"),
-            ("jev-embed", "crates/embed/"),
+            ("kael", ""),
+            ("kael-shared", "crates/shared/"),
+            ("kael-turn", "crates/turn/"),
+            ("kael-embed", "crates/embed/"),
         ];
         let dependents = [
-            ("jev-router", vec![]),
-            ("jev-shared", vec!["jev-turn", "jev-router"]),
-            ("jev-turn", vec!["jev-embed", "jev-router"]),
-            ("jev-embed", vec!["jev-router"]),
+            ("kael", vec![]),
+            ("kael-shared", vec!["kael-turn", "kael"]),
+            ("kael-turn", vec!["kael-embed", "kael"]),
+            ("kael-embed", vec!["kael"]),
         ];
         Workspace {
             folders: folders.iter().map(|(n, f)| (n.to_string(), f.to_string())).collect(),
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn an_engine_crate_brings_its_dependents() {
         let got = run(&["crates/turn/src/lib.rs"]);
-        assert_eq!(get(&got, "engine"), "jev-embed jev-router jev-turn");
+        assert_eq!(get(&got, "engine"), "kael kael-embed kael-turn");
         assert_eq!(get(&got, "pty"), "1");
     }
 

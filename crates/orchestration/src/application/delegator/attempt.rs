@@ -11,8 +11,8 @@ use tokio::sync::mpsc;
 
 use serde_json::Value;
 
-use jev_backend::{self as backend, Approver, Effort, Event, Measurement, ProviderId, Steering, TurnError, TurnOutcome, Usage};
-use jev_catalog::domain::model_table::ModelSpec;
+use kael_backend::{self as backend, Approver, Effort, Event, Measurement, ProviderId, Steering, TurnError, TurnOutcome, Usage};
+use kael_catalog::domain::model_table::ModelSpec;
 use crate::domain::brief_signals::{worker_task, BriefSignals};
 use crate::domain::delegation::{DelegateRequest, DelegateResult, Landing, ReviewReason};
 use crate::domain::file_patch::{split_patch, truncate_with_note, FileDiff, FileStat, MAX_SUMMARY_CHARS};

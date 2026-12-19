@@ -6,7 +6,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 use super::*;
 use crate::views::screen_selection::{self as sel, Selection};
-use jev_orchestration::domain::worker_pilot::{PilotMessage, MAX_MESSAGE_BYTES};
+use kael_orchestration::domain::worker_pilot::{PilotMessage, MAX_MESSAGE_BYTES};
 
 /// Rows one wheel notch scrolls.
 pub const WHEEL_LINES: isize = 4;

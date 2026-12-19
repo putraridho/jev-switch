@@ -1,7 +1,7 @@
 //! Failures in words: the inline failover note, the fatal error block, and the message
 //! for a turn nothing could take. The wording of each failure kind lives in one place.
 
-use jev_backend::{ErrorKind, ProviderId};
+use kael_backend::{ErrorKind, ProviderId};
 
 use crate::render::look::{rule, Look, GUTTER};
 use crate::render::provider_view::{AvailRow, ProviderStatus};
@@ -28,10 +28,10 @@ fn reset_label(resets_at: Option<&str>) -> Option<String> {
     (!r.is_empty() && !r.chars().all(|c| c.is_ascii_digit())).then_some(r)
 }
 
-/// How to log in to `provider`, from the one table in [`jev_doctor::domain::diagnose::provider_checks`].
+/// How to log in to `provider`, from the one table in [`kael_doctor::domain::diagnose::provider_checks`].
 fn login_hint(provider: &str) -> String {
     match provider.parse::<ProviderId>() {
-        Ok(p) => jev_providers::domain::login_hints::login_instruction(p),
+        Ok(p) => kael_providers::domain::login_hints::login_instruction(p),
         Err(_) => format!("log in to {provider}"),
     }
 }
@@ -196,7 +196,7 @@ fn folder_gone_text() -> KindText {
     }
 }
 
-fn blocked_text(provider: &str, by: jev_backend::BlockedBy) -> KindText {
+fn blocked_text(provider: &str, by: kael_backend::BlockedBy) -> KindText {
     KindText {
         inline: format!("{provider} couldn't do it ({})", by.label()),
         hint: None,
@@ -459,9 +459,9 @@ mod tests {
     use super::*;
     use crate::render::{strip_ansi, display_width};
     use crate::render::test_facts::*;
-    use jev_doctor::domain::diagnose::provider_checks::login_steps;
-    use jev_providers::domain::login_hints::{install_hint, login_command, login_instruction};
-    use jev_shared::ALL_PROVIDERS;
+    use kael_doctor::domain::diagnose::provider_checks::login_steps;
+    use kael_providers::domain::login_hints::{install_hint, login_command, login_instruction};
+    use kael_shared::ALL_PROVIDERS;
 
     #[test]
     fn doctor_steps_and_messages_use_the_same_login_command() {
@@ -472,7 +472,7 @@ mod tests {
                 Some(cmd) => {
                     assert!(steps.contains(cmd), "{p}: {steps}");
                     assert!(sentence.contains(&format!("`{cmd}`")), "{p}: {sentence}");
-                    assert_eq!(crate::render::next_steps_for(&jev_backend::ErrorKind::Auth, p.as_str())[0].to_lowercase(), sentence.to_lowercase());
+                    assert_eq!(crate::render::next_steps_for(&kael_backend::ErrorKind::Auth, p.as_str())[0].to_lowercase(), sentence.to_lowercase());
                 }
                 None => {
                     assert!(steps.contains("DEEPSEEK_API_KEY") && sentence.contains("DEEPSEEK_API_KEY"));

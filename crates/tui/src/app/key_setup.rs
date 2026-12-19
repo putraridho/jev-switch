@@ -11,8 +11,8 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use jev_judgment::infrastructure::typesafe_http::{check_key, KeyCheck};
-use jev_shared::infrastructure::env_file;
+use kael_judgment::infrastructure::typesafe_http::{check_key, KeyCheck};
+use kael_shared::infrastructure::env_file;
 
 use self::card::Mark;
 use self::prompt::{Inline, Screen, Surface, Typed};
@@ -162,7 +162,7 @@ fn leave_startup_note(note: StartupNote) {
 }
 
 fn marker() -> Option<PathBuf> {
-    jev_shared::infrastructure::jsonl_log::state_dir().map(|d| d.join(ASKED_MARKER))
+    kael_shared::infrastructure::jsonl_log::state_dir().map(|d| d.join(ASKED_MARKER))
 }
 
 /// The key file as the person would write it: `~` for the home folder.

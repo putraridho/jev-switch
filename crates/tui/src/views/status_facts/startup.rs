@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use jev_doctor::domain::diagnose as doctor;
-use jev_providers::domain::availability::Availability;
-use jev_session::domain::saved_session::SessionInfo;
+use kael_doctor::domain::diagnose as doctor;
+use kael_providers::domain::availability::Availability;
+use kael_session::domain::saved_session::SessionInfo;
 use crate::render as uifmt;
 use crate::render::look::Look;
 use crate::render::{AvailRow, ProviderStatus, Style};

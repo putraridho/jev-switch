@@ -2,7 +2,7 @@
 //! `JEV_ORCH_REQUIRE_TOP`, from the environment or the env file: the one place that names them.
 
 use crate::domain::orchestration_gate::GateSettings;
-use jev_shared::infrastructure::env_file as envfile;
+use kael_shared::infrastructure::env_file as envfile;
 
 /// The gate settings as the environment and `~/.kael.env` give them now.
 pub fn from_env() -> GateSettings {

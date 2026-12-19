@@ -51,7 +51,7 @@ pub fn route_row(f: &RouteFacts, style: Style, width: usize) -> String {
     let who = if f.model.is_empty() { f.provider.clone() } else { format!("{} · {}", f.provider, f.model) };
     let why = brief_reason(&short_reason(&f.reason));
     let why = if why.is_empty() { f.task.clone() } else { why };
-    let (who, why) = (jev_shared::domain::text::one_line(&who), jev_shared::domain::text::one_line(&why));
+    let (who, why) = (kael_shared::domain::text::one_line(&who), kael_shared::domain::text::one_line(&why));
     let mut body = super::tool::step_body(ROUTE, &who, &lk);
     if !why.is_empty() {
         body.push_str(&format!("   {}", lk.faint(&why)));

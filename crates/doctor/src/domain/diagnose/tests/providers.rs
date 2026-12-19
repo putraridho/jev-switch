@@ -1,6 +1,6 @@
 use super::*;
-use jev_providers::domain::login_hints::{login_command, login_verified};
-use jev_shared::ALL_PROVIDERS;
+use kael_providers::domain::login_hints::{login_command, login_verified};
+use kael_shared::ALL_PROVIDERS;
 use provider_checks::provider_id;
 
 #[test]
@@ -122,7 +122,7 @@ fn login_commands_have_one_source_and_the_verified_ones_are_named() {
 
 #[test]
 fn a_ready_provider_shows_how_it_is_funded_and_is_not_called_a_plan_when_it_is_not() {
-    use jev_providers::domain::funding::{Funding, Fundings};
+    use kael_providers::domain::funding::{Funding, Fundings};
     let mut i = inputs(vec![av(Claude, State::Ready), av(Codex, State::Ready)]);
     i.fundings = Fundings::default().with(Claude, Funding::Login).with(Codex, Funding::Custom);
     let r = diagnose(&i);

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::cli_args as cli;
 use crate::cli_args::{Args, PromptSource};
 use crate::console::terminal_ui::Console;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 use crate::repl::session::turn_race::SigInt;
 use crate::repl::session::Repl;
 use crate::views::status_facts as views;
@@ -17,9 +17,9 @@ pub(super) async fn doctor(dir: &Path, console: &Console) -> i32 {
     let (mut runtime, _) = start_runtime(console, ProbeMode::Live).await;
     runtime.attach_project(dir);
     let handshake = runtime.handshake(false).await;
-    let mut inputs = jev_doctor::infrastructure::gather_inputs::gather(&runtime, dir).await;
+    let mut inputs = kael_doctor::infrastructure::gather_inputs::gather(&runtime, dir).await;
     inputs.handshake = handshake;
-    let report = jev_doctor::domain::diagnose::diagnose(&inputs);
+    let report = kael_doctor::domain::diagnose::diagnose(&inputs);
     console.out(&views::doctor::doctor_text(&report, console.out_style(), console.width()));
     i32::from(views::doctor::has_problem(&report))
 }

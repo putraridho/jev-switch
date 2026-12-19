@@ -60,8 +60,8 @@ impl TypeSafe {
     pub fn from_env() -> Result<Self> {
         let key = key_lookup()
             .context("Jev key not found: run `kael key` to add one, or set JEV_API_KEY")?;
-        let url = endpoint(jev_shared::infrastructure::env_file::lookup("JEV_TYPESAFE_URL").as_deref());
-        let model = model(jev_shared::infrastructure::env_file::lookup("JEV_MODEL").as_deref());
+        let url = endpoint(kael_shared::infrastructure::env_file::lookup("JEV_TYPESAFE_URL").as_deref());
+        let model = model(kael_shared::infrastructure::env_file::lookup("JEV_MODEL").as_deref());
         Ok(Self { key, url, http: std::sync::OnceLock::new(), mask: false, model })
     }
 
@@ -132,7 +132,7 @@ const KEY_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10
 /// Check `key` with Jev at the endpoint and model this machine uses (`JEV_TYPESAFE_URL`,
 /// `JEV_MODEL`), without saving it anywhere.
 pub async fn check_key(key: &str) -> KeyCheck {
-    let lookup = jev_shared::infrastructure::env_file::lookup;
+    let lookup = kael_shared::infrastructure::env_file::lookup;
     check_key_at(key, &endpoint(lookup("JEV_TYPESAFE_URL").as_deref()), &model(lookup("JEV_MODEL").as_deref())).await
 }
 
@@ -162,13 +162,13 @@ const KEY_NAMES: [&str; 2] = ["TYPESAFE_API_KEY", "JEV_API_KEY"];
 /// The environment wins over the key file (so a shell override works); the file is
 /// what lets installed binaries work from any directory without sourcing anything.
 fn key_lookup() -> Option<String> {
-    KEY_NAMES.iter().find_map(|n| jev_shared::infrastructure::env_file::from_env(n)).or_else(|| jev_shared::infrastructure::env_file::from_file_any(&KEY_NAMES))
+    KEY_NAMES.iter().find_map(|n| kael_shared::infrastructure::env_file::from_env(n)).or_else(|| kael_shared::infrastructure::env_file::from_file_any(&KEY_NAMES))
 }
 
 /// Replace every secret in every string of `value` with the shared mask.
 fn mask_strings(value: &mut Value) {
     match value {
-        Value::String(s) => *s = jev_shared::domain::redact::redact(s),
+        Value::String(s) => *s = kael_shared::domain::redact::redact(s),
         Value::Array(items) => items.iter_mut().for_each(mask_strings),
         Value::Object(fields) => fields.values_mut().for_each(mask_strings),
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
@@ -194,7 +194,7 @@ mod tests {
         mask_strings(&mut state);
         let text = state.to_string();
         assert!(!text.contains("sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789") && !text.contains("hunter2hunter2hunter2"), "{text}");
-        assert!(text.contains(jev_shared::domain::redact::MASK) && text.contains("\"n\":1"), "{text}");
+        assert!(text.contains(kael_shared::domain::redact::MASK) && text.contains("\"n\":1"), "{text}");
     }
 
     #[test]

@@ -24,8 +24,8 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use jev_backend::{PlanUsage, ProviderId};
-use jev_catalog::domain::model_table::{Allowances, Overrides};
+use kael_backend::{PlanUsage, ProviderId};
+use kael_catalog::domain::model_table::{Allowances, Overrides};
 use crate::application::ports::ProviderHost;
 use crate::domain::window_book::WindowBook;
 use crate::domain::availability::Availability;

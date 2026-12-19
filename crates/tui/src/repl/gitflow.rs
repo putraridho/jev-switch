@@ -10,10 +10,10 @@ use crate::render::sheet::{self, Sheet};
 use crate::render::text::count;
 use crate::repl::session::{Flow, Io, Repl};
 use crate::views::commit_card::CommitChoice;
-use jev_approval::domain::mode::Mode;
-use jev_session::domain::turn_status::TurnStatus;
+use kael_approval::domain::mode::Mode;
+use kael_session::domain::turn_status::TurnStatus;
 
-use jev_shared::infrastructure::git_guard::no_repo_programs;
+use kael_shared::infrastructure::git_guard::no_repo_programs;
 use std::process::{Command, Stdio};
 
 /// The branches a pull request is never opened from.

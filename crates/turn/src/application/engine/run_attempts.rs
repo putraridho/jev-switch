@@ -5,17 +5,17 @@
 
 use std::collections::HashSet;
 
-use jev_backend::{BlockedBy, ErrorKind, Event, ProviderId};
-use jev_shared::{Measurement, Usage};
-use jev_session::domain::turn_status::TurnStatus;
-use jev_changes::domain::snapshot::Snapshot;
-use jev_routing::domain::decide::NoRoute;
+use kael_backend::{BlockedBy, ErrorKind, Event, ProviderId};
+use kael_shared::{Measurement, Usage};
+use kael_session::domain::turn_status::TurnStatus;
+use kael_changes::domain::snapshot::Snapshot;
+use kael_routing::domain::decide::NoRoute;
 use crate::application::cancel::Cancel;
 use crate::application::judged::Judged;
 use crate::application::ports::Ui;
 use crate::application::turn_report::TurnReport;
 use crate::domain::failover::{asked_released_note, capped_tail, pin_released_note, Failover, NoRouteInfo, Tried};
-use jev_routing::domain::prompt_route::named;
+use kael_routing::domain::prompt_route::named;
 use super::attempt::{with_steered, Attempt};
 use super::choose_model::ChooseInput;
 use super::Engine;
@@ -142,7 +142,7 @@ impl Engine {
             self.turn_activity.add_tools(&attempt.tools);
             self.claim_tools(&attempt.tools);
             if attempt.saved_rule {
-                self.turn_activity.own.push(jev_approval::domain::settings_document::LOCAL_SETTINGS.to_string());
+                self.turn_activity.own.push(kael_approval::domain::settings_document::LOCAL_SETTINGS.to_string());
             }
             self.log_attempt(&attempt, &jev, attempts, &notes);
             let usage = match &attempt.result {
@@ -187,8 +187,8 @@ impl Engine {
                             if let Some(id) = out.session_id.clone() {
                                 self.sessions.set_session_id(attempt.chosen.spec.provider, id);
                             }
-                            self.record_failed(prompt, &attempt, &jev_backend::TurnError::new(ErrorKind::Other, &failure));
-                            self.quality.rejected_attempts.push(jev_shared::domain::acceptance::RejectedAttempt {
+                            self.record_failed(prompt, &attempt, &kael_backend::TurnError::new(ErrorKind::Other, &failure));
+                            self.quality.rejected_attempts.push(kael_shared::domain::acceptance::RejectedAttempt {
                                 model: format!("{} · {}", attempt.chosen.spec.provider, attempt.chosen.spec.id),
                                 task: self.quality.task.clone(),
                                 spent_tokens: crate::domain::outcomes::spent_tokens(&out.usage),
@@ -198,8 +198,8 @@ impl Engine {
                         }
                     }
                     if !attempt.background_noticed {
-                        let running = jev_shared::domain::background::spawned(&attempt.tools) + attempt.background_results;
-                        if let Some(notice) = jev_shared::domain::background::notice(running, jev_shared::domain::background::promises_update(&out.text)) {
+                        let running = kael_shared::domain::background::spawned(&attempt.tools) + attempt.background_results;
+                        if let Some(notice) = kael_shared::domain::background::notice(running, kael_shared::domain::background::promises_update(&out.text)) {
                             ui.event(&Event::Hint(notice));
                         }
                     }
@@ -213,13 +213,13 @@ impl Engine {
             let failed_at = (self.now)();
             tried.push(Tried::new(spec.provider, spec.id, &err.kind, &err.message));
             let pinned = if pin_released { None } else { self.user_pin_on(spec.provider) };
-            let retry_note = if jev_backend::is_unknown_model(&err.message) {
+            let retry_note = if kael_backend::is_unknown_model(&err.message) {
                 self.runtime.refuse_model(spec.provider, spec.id, failed_at);
                 excluded.insert((spec.provider, spec.id.to_string()));
                 pin_released = true;
                 Some(format!("{}:{} is unknown to the provider; trying another model", spec.provider, spec.id))
             } else if crate::domain::mcp_access::access_failure_for(&err.message, &self.named_mcp) {
-                excluded.extend(jev_catalog::domain::model_table::every_model_of(spec.provider));
+                excluded.extend(kael_catalog::domain::model_table::every_model_of(spec.provider));
                 Some(format!("{} cannot access the MCP server; trying another provider", spec.provider))
             } else {
                 self.runtime.react(spec.provider, spec.id, &err, &mut excluded, failed_at)
@@ -290,7 +290,7 @@ impl Engine {
             return None;
         }
         let mut excluded = input.excluded.clone();
-        excluded.extend(jev_catalog::domain::model_table::every_model_of(provider));
+        excluded.extend(kael_catalog::domain::model_table::every_model_of(provider));
         let failed = crate::domain::failover::failed_words(provider, &ErrorKind::Blocked(by));
         let pin_released = input.pin_released || self.user_pin_on(provider).is_some();
         self.choose(ChooseInput { excluded: &excluded, failed: Some(&failed), pin_released, ..input }).ok()

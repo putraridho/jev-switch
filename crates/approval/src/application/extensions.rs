@@ -12,8 +12,8 @@
 
 use std::path::{Path, PathBuf};
 
-use jev_shared::application::kael_paths;
-use jev_shared::domain::kael_names;
+use kael_shared::application::kael_paths;
+use kael_shared::domain::kael_names;
 
 use crate::application::extension_library as library;
 
@@ -64,7 +64,7 @@ pub enum ExtCmd {
     NewSkill { name: String, description: String },
     /// `/hooks`.
     Hooks,
-    /// `/settings`: the layered settings and profiles ([`jev_tui::app::layered_settings`]).
+    /// `/settings`: the layered settings and profiles ([`kael_tui::app::layered_settings`]).
     Settings,
     /// `/settings files`: layered settings and profiles.
     SettingsFiles,

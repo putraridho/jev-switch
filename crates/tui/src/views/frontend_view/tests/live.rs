@@ -139,7 +139,7 @@ fn every_row_fits_one_column_short_of_the_terminal_at_every_width_and_style() {
 
 #[test]
 fn elicitation_shows_a_safe_form_and_preserves_terminal_width() {
-    use jev_backend::{ElicitationRequest, ElicitationKind, ElicitationField, FieldKind};
+    use kael_backend::{ElicitationRequest, ElicitationKind, ElicitationField, FieldKind};
     let mut a = app();
     let (reply, _) = tokio::sync::oneshot::channel();
     a.on_front(crate::console::front::FrontMsg::Elicitation {
