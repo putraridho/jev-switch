@@ -1,7 +1,7 @@
 //! Crash recovery of the turn that was running: while a turn runs, a small marker file in
 //! the state folder names it (`inflight-<pid>.json`); a turn that ends, however it ends,
 //! removes it. A marker whose process is gone is a turn that never got to finish (a crash,
-//! a power cut, `kill -9`), and the next `jev-code` in that folder says so and shows the
+//! a power cut, `kill -9`), and the next `kael` in that folder says so and shows the
 //! prompt, so it is not lost.
 //!
 //! The marker keeps only the redacted first line of the prompt (see [`jev_shared::domain::audit::preview`]).

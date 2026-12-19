@@ -211,14 +211,14 @@ fn acceptance_steps(editor: &mut Editor, world: &World) -> Result<()> {
 
     let made = world.repo().join("new.txt");
     let turn = editor.prompt(&session, "use claude. please edit", Some("allow"))?;
-    ensure!(said(&turn.updates).contains("[jev] claude ") && made.exists(), "{}", said(&turn.updates));
+    ensure!(said(&turn.updates).contains("[kael] claude ") && made.exists(), "{}", said(&turn.updates));
     let turn = editor.prompt(&session, "use codex. explain this file", None)?;
     let text = said(&turn.updates);
-    ensure!(text.contains("[jev] codex "), "the provider is named: {text}");
+    ensure!(text.contains("[kael] codex "), "the provider is named: {text}");
     ensure!(!text.contains("approval questions"), "codex asks the editor over app-server, so nothing is said about it: {text}");
     let turn = editor.prompt(&session, "use claude. explain this file", None)?;
     let text = said(&turn.updates);
-    ensure!(text.contains("[jev] claude "), "{text}");
+    ensure!(text.contains("[kael] claude "), "{text}");
     ensure!(!text.contains("no approval questions"), "claude asks the editor itself");
     ensure!(world.cli_args()?.iter().any(|a| a == "--resume"), "claude keeps its session across a codex turn");
     ensure!(world.pid_file("prompt.txt").contains("FAKE CODEX ANSWER"), "claude is told what codex did");
@@ -239,7 +239,7 @@ fn acceptance_steps(editor: &mut Editor, world: &World) -> Result<()> {
     let turn = editor.prompt(&session, "use claude. editfail", None)?;
     let text = said(&turn.updates);
     ensure!(text.contains("partial.txt") && text.contains("not asked to start over"), "{text}");
-    ensure!(text.contains("[jev] claude ") && text.contains("[jev] codex "), "both attempts are named: {text}");
+    ensure!(text.contains("[kael] claude ") && text.contains("[kael] codex "), "both attempts are named: {text}");
     let handed = world.pid_file("codex-prompt.txt");
     ensure!(handed.contains("FAILED") && handed.contains("partial.txt"), "codex is told what already ran");
 
@@ -275,7 +275,7 @@ fn basics_steps(editor: &mut Editor, world: &World) -> Result<()> {
     let turn = editor.prompt(&session, "explain this file", None)?;
     let text = said(&turn.updates);
     ensure!(turn.reply["result"]["stopReason"] == "end_turn", "{} {:?}", turn.reply, turn.updates);
-    ensure!(text.contains("[jev] claude "), "the route is visible: {text}");
+    ensure!(text.contains("[kael] claude "), "the route is visible: {text}");
     ensure!(text.matches(fakes::ANSWER).count() == 1, "the answer is shown once: {text}");
     ensure!(turn.updates.iter().any(|u| u["sessionUpdate"] == "tool_call"), "{:?}", turn.updates);
 

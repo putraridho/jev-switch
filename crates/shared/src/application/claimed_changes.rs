@@ -1,4 +1,4 @@
-//! Which conversation changed which files, shared by every jev-code process on the machine.
+//! Which conversation changed which files, shared by every Kael process on the machine.
 //!
 //! Two conversations open in the same folder (two terminals, or one terminal and the
 //! workers a daemon lands for another) change the same working tree. A turn tells its own

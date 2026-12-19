@@ -184,9 +184,9 @@ fn the_header_rules_draw_in_from_the_left_on_the_first_frames() {
     let header = |t: Instant| plain(&a, t)[0].clone();
     let rules = |t: Instant| header(t).matches('─').count();
     assert_eq!(rules(t0), 0, "no rule yet: {:?}", header(t0));
-    assert!(header(t0).starts_with("JEV ") && header(t0).contains("main ±3"), "the words show at once: {:?}", header(t0));
+    assert!(header(t0).starts_with("KAEL ") && header(t0).contains("main ±3"), "the words show at once: {:?}", header(t0));
     let mid = header(t0 + motion::RULE_DRAW / 2);
-    assert!(mid.starts_with("JEV ── ") && rules(t0 + motion::RULE_DRAW / 2) < whole.matches('─').count(), "part drawn, from the left: {mid:?}");
+    assert!(mid.starts_with("KAEL ── ") && rules(t0 + motion::RULE_DRAW / 2) < whole.matches('─').count(), "part drawn, from the left: {mid:?}");
     let drawn: Vec<usize> = (0..=180).step_by(15).map(|t| rules(t0 + ms(t))).collect();
     assert!(drawn.windows(2).all(|p| p[0] <= p[1]), "it only grows: {drawn:?}");
     assert_eq!(render_full(&a, 140, 30, t0 + motion::RULE_DRAW, ON).0.rows[0], settled, "it lands on the still header");

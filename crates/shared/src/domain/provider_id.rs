@@ -26,7 +26,7 @@ impl ProviderId {
         }
     }
 
-    /// Whether this provider's CLI asks the host about tool requests in a `jev-code` session:
+    /// Whether this provider's CLI asks the host about tool requests in a `kael` session:
     /// the Claude Code CLIs about each one, Antigravity (over `agy acp`) through
     /// `session/request_permission`, Codex (over `app-server`) about whatever its sandbox and
     /// approval policy reserve for a person. Grok has no host approval protocol in its print

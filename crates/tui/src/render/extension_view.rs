@@ -1,4 +1,4 @@
-//! The wording of `/extensions`, `/skill`, `/recipe`, `/hooks` and `jev-code ext list`, in the
+//! The wording of `/extensions`, `/skill`, `/recipe`, `/hooks` and `kael ext list`, in the
 //! jev look: a sheet opens under one bright rule (`━━ SKILLS ──── 2 found`), kinds sit under
 //! spaced-capital sections, columns are named in faint above the rows, and what to type next
 //! sits below a dashed rule.
@@ -86,7 +86,7 @@ pub fn library_text(lib: &Library, style: Style, width: usize) -> String {
 pub fn installed_text(listing: &[Listing], style: Style) -> String {
     let lk = Look::new(style);
     if listing.is_empty() {
-        return format!("  {} {}", lk.faint("no extensions installed:"), lk.ink("jev-code ext install <folder>"));
+        return format!("  {} {}", lk.faint("no extensions installed:"), lk.ink("kael ext install <folder>"));
     }
     let name_w = listing.iter().map(|l| display_width(&l.name)).max().unwrap_or(0);
     let ver_w = listing.iter().map(|l| display_width(&l.version)).max().unwrap_or(0);

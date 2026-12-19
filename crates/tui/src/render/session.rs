@@ -449,12 +449,12 @@ pub struct TerminalSetupFacts {
     pub can_install: bool,
 }
 
-/// `/terminal-setup`: what to add where, and how to let jev-code do it.
+/// `/terminal-setup`: what to add where, and how to let Kael do it.
 pub fn terminal_setup_text(f: &TerminalSetupFacts, style: Style) -> String {
     let mut lines = vec![style.bold("Shift-Enter for a new line")];
     lines.push(format!(
         "  {}",
-        style.dim("Most terminals send the same key for Shift-Enter as for Enter. Make Shift-Enter send Esc+Enter, which jev-code reads as a new line.")
+        style.dim("Most terminals send the same key for Shift-Enter as for Enter. Make Shift-Enter send Esc+Enter, which Kael reads as a new line.")
     ));
     lines.push(format!("  {}", style.dim("Alt-Enter, and \\ then Enter, work already in every terminal.")));
     lines.push(String::new());
@@ -471,7 +471,7 @@ pub fn terminal_setup_text(f: &TerminalSetupFacts, style: Style) -> String {
     }
     lines.push(String::new());
     if f.can_install {
-        lines.push(format!("  {} {}", style.dim("Let jev-code add it (with a backup):"), lk.ink("/terminal-setup install")));
+        lines.push(format!("  {} {}", style.dim("Let Kael add it (with a backup):"), lk.ink("/terminal-setup install")));
     }
     lines.push(format!("  {}", style.dim(&format!("Then: {}.", f.reload))));
     lines.join("\n")

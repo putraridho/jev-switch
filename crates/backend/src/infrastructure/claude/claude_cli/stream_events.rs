@@ -204,7 +204,7 @@ pub(super) fn user_events(ev: &Value) -> Vec<Event> {
 
 /// Claude Code compacted its own copy of the conversation (`compact_boundary`). In `-p` it
 /// does so near 400K tokens on 1M models unless its auto-compact window is set, so a long
-/// session shrinks without jev-code asking: say so, with how much it held before.
+/// session shrinks without Kael asking: say so, with how much it held before.
 pub(super) fn compaction_note(ev: &Value) -> Event {
     let meta = &ev["compact_metadata"];
     let how = if meta["trigger"] == "manual" { "compacted" } else { "auto-compacted" };

@@ -1,7 +1,7 @@
-//! Piloting a running worker from jev-code: what the person can send it (a message, a stop, a
+//! Piloting a running worker from Kael: what the person can send it (a message, a stop, a
 //! restart, the answer to a question it asked) and the question a worker puts to the person.
 //!
-//! The words here are the pure part. jev-code writes [`PilotMessage`]s to the worker's inbox
+//! The words here are the pure part. Kael writes [`PilotMessage`]s to the worker's inbox
 //! and the delegate server reads them while the worker runs; a question goes the other way
 //! ([`crate::infrastructure::worker_pilot_file`] keeps both in files).
 

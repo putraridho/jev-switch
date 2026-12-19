@@ -5,7 +5,7 @@ use crate::render::look_tests::sgr::*;
 fn the_idle_screen_is_the_header_the_prompt_on_its_underline_and_the_status_line() {
     let a = app();
     let f = render(&a, 70, Instant::now(), OFF);
-    assert!(f.rows[0].starts_with("JEV ── /nonexistent ─") && f.rows[0].ends_with("─ auto · no provider ready · /doctor"), "the header: {}", f.rows[0]);
+    assert!(f.rows[0].starts_with("KAEL ── /nonexistent ─") && f.rows[0].ends_with("─ auto · no provider ready · /doctor"), "the header: {}", f.rows[0]);
     assert_eq!(f.rows[1], "› ask anything · / commands · @ files · ! shell");
     assert_eq!(f.rows[2], "─".repeat(69), "the underline, not a box");
     assert!(f.rows[3].starts_with("EDIT   auto ") && f.rows[3].ends_with("[⇧⇥] mode   [ctrl p] commands   [?] keys"), "the mode word, what's happening, the keycaps: {}", f.rows[3]);

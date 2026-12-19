@@ -41,10 +41,10 @@ async fn provider_want_without_a_previous_turn_omits_the_correction_question() {
 
 #[test]
 fn local_questions_are_not_current_info() {
-    for prompt in ["does jev-code has plan mode?", "does this repo support X", "is there a /foo command in jev-code"] {
+    for prompt in ["does Kael has plan mode?", "does this repo support X", "is there a /foo command in Kael"] {
         assert_eq!(repo_question_task(prompt, TaskType::CurrentInfo), TaskType::Explain, "{prompt}");
     }
-    for prompt in ["what's the latest rust version", "today's news about X", "what is the latest release of jev-code"] {
+    for prompt in ["what's the latest rust version", "today's news about X", "what is the latest release of Kael"] {
         assert_eq!(repo_question_task(prompt, TaskType::CurrentInfo), TaskType::CurrentInfo, "{prompt}");
     }
 }

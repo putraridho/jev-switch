@@ -1,11 +1,11 @@
-//! The terminal output of one `jev-code` run: a [`Ui`] that prints a turn as it happens
+//! The terminal output of one `kael` run: a [`Ui`] that prints a turn as it happens
 //! (route, tool calls, notes, the answer), keeps a live status line under it while a model
 //! works, and serialises every byte through ONE mutex so lines never interleave with the
 //! status line (erase it, print, draw it again).
 //!
 //! All wording and styling comes from [`crate::render`]; this module only decides what goes
 //! where. Answers go to stdout, everything else (route, tools, notes, errors, the summary)
-//! goes to stderr, so `jev-code -p ... > answer.txt` captures exactly the answer. The
+//! goes to stderr, so `kael -p ... > answer.txt` captures exactly the answer. The
 //! writers are injected, so every behaviour is a unit test over byte buffers.
 
 mod approval_prompt;

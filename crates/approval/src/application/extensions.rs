@@ -1,9 +1,9 @@
-//! Extensibility: what the person adds to jev-code without changing it.
+//! Extensibility: what the person adds to Kael without changing it.
 //!
 //! * [`library`]: custom slash commands, skills and recipes from markdown files;
 //! * [`hooks`]: shell commands on tool calls and turn events;
 //! * [`market`]: install, update and remove extensions with a checksum for every file
-//!   (`jev-code ext ...`);
+//!   (`kael ext ...`);
 //! * [`frontmatter`], [`sha256`]: their small parsers.
 //!
 //! Everything here is pure or works on folders it is given, so each rule is a unit test; the

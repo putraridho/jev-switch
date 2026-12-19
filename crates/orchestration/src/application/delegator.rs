@@ -110,7 +110,7 @@ pub struct Delegator {
     /// The registry. Never held across IO or an await.
     live: Mutex<HashMap<String, Worker>>,
     records: Option<Arc<dyn Records>>,
-    /// The person's line to each running worker from jev-code; `None` runs workers alone.
+    /// The person's line to each running worker from Kael; `None` runs workers alone.
     pilot: Option<Arc<dyn Pilot>>,
     /// How long a worker's question to the person stands once nobody watches it.
     pilot_grace: Duration,
@@ -289,7 +289,7 @@ impl Delegator {
         self
     }
 
-    /// Let the person steer, stop and restart running workers from jev-code, and answer the
+    /// Let the person steer, stop and restart running workers from Kael, and answer the
     /// tool calls a worker's rules would refuse while they watch it.
     pub fn with_pilot(mut self, pilot: Arc<dyn Pilot>) -> Self {
         self.pilot = Some(pilot);

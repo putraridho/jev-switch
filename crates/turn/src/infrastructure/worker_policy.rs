@@ -79,7 +79,7 @@ impl WorkerPolicy for GuardedWorkers {
     }
 }
 
-/// Answers a worker's tool calls with nobody to ask (a CLI that asks jev-code: Gemini on
+/// Answers a worker's tool calls with nobody to ask (a CLI that asks Kael: Gemini on
 /// Antigravity, Grok over ACP; Claude Code and Codex decide inside their own CLI). Allowed:
 /// what `CODE_ALLOWED_TOOLS` allows, as Claude Code workers are told with `--allowedTools`
 /// (not in plan mode, as in the planner's own turns); a shell command [`worker_may_run`] judges

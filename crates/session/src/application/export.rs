@@ -61,7 +61,7 @@ fn status_note(status: TurnStatus) -> &'static str {
 }
 
 fn turn_html(n: usize, t: &TurnRecord) -> String {
-    let who = if t.model.is_empty() { "jev-code" } else { t.model.as_str() };
+    let who = if t.model.is_empty() { "Kael" } else { t.model.as_str() };
     let body = match status_note(t.status) {
         "" => format!("<pre>{}</pre>", escape_html(&redact(t.answer.trim_end()))),
         note => format!("<p class=\"note\">{note}</p>"),
@@ -82,8 +82,8 @@ h3{color:#555;font-size:.95rem;margin-bottom:.2rem}.note{color:#a60;font-style:i
 /// The session as one self-contained HTML page (no scripts, no external files).
 pub fn to_html(log: &SessionLog, project: &str, started: &str) -> String {
     let mut out = format!(
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>jev-code session</title><style>{STYLE}</style></head><body>\n\
-         <h1>jev-code session</h1><ul><li>Project: <code>{}</code></li><li>Exported: {}</li><li>Turns: {}</li></ul>\n",
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Kael session</title><style>{STYLE}</style></head><body>\n\
+         <h1>Kael session</h1><ul><li>Project: <code>{}</code></li><li>Exported: {}</li><li>Turns: {}</li></ul>\n",
         escape_html(project),
         escape_html(started),
         log.turns().len()

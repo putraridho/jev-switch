@@ -1,4 +1,4 @@
-//! A worker the person can pilot from jev-code: the approver that puts a tool call the rules
+//! A worker the person can pilot from Kael: the approver that puts a tool call the rules
 //! would refuse to the person watching, and what a message, a stop or a restart does to its run.
 
 use std::collections::HashMap;

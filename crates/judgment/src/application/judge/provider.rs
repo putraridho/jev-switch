@@ -113,7 +113,7 @@ fn decode_provider_want(answers: &Value, request: &str, with_previous: bool, wit
 pub(super) fn repo_question_task(request: &str, task: TaskType) -> TaskType {
     let lower = request.to_ascii_lowercase();
     let question = ["does ", "do ", "is ", "are ", "can ", "how ", "where ", "what "].iter().any(|prefix| lower.trim_start().starts_with(prefix));
-    let local = ["jev-code", "this repo", "this codebase", "this repository"].iter().any(|s| lower.contains(s));
+    let local = ["kael", "jev-code", "this repo", "this codebase", "this repository"].iter().any(|s| lower.contains(s));
     let external = ["latest", "today", "news", "release notes"].iter().any(|s| lower.contains(s));
     if task == TaskType::CurrentInfo && question && local && !external { TaskType::Explain } else { task }
 }

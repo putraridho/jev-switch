@@ -1,5 +1,5 @@
 //! What a routing trial hands back: its audit lines cut down to numbers and a few fixed words
-//! (`jev-code trial export`), and the comparison of the two sides (`jev-code trial report`).
+//! (`kael trial export`), and the comparison of the two sides (`kael trial report`).
 //!
 //! Nothing free-form leaves: no prompt, no answer, no reason, no folder, no model name. A
 //! folder becomes the order it first appears in, a session its order, a time the day of the
@@ -28,7 +28,7 @@ pub struct ExportRow {
     pub judge: Option<Judge>,
     pub overridden: Option<Override>,
     pub switched_provider: bool,
-    /// The provider that answered or failed last; `None` when no model ran or it is not one jev-code knows.
+    /// The provider that answered or failed last; `None` when no model ran or it is not one Kael knows.
     pub provider: Option<ProviderId>,
     pub outcome: Outcome,
     /// The folder has its own trial check.
@@ -190,7 +190,7 @@ fn tally_line(label: &str, t: &Tally) -> String {
     )
 }
 
-/// `jev-code trial report`: each side's numbers, each side on each front end, the treatment's
+/// `kael trial report`: each side's numbers, each side on each front end, the treatment's
 /// overrides before and after day 3, and the folders with no check of their own.
 pub fn report_text(rows: &[ExportRow]) -> String {
     if rows.is_empty() {

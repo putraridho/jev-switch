@@ -1,6 +1,6 @@
 //! The trial export file: one JSON object a line, numbers and fixed words only
-//! (see [`crate::domain::trial_export`]). Written by `jev-code trial export`, read back by
-//! `jev-code trial report` so exports from several machines can be compared together.
+//! (see [`crate::domain::trial_export`]). Written by `kael trial export`, read back by
+//! `kael trial report` so exports from several machines can be compared together.
 
 use jev_shared::domain::acceptance::{Acceptance, Rejection};
 use jev_shared::domain::audit::{Outcome, Surface, Verdict};

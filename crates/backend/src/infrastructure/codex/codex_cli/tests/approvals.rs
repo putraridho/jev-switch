@@ -1,6 +1,6 @@
 //! Regression: Codex's approval questions reach jev's approver and the answers go back.
 //! `codex exec` rejected them all (an MCP tool approval was cancelled), so a turn that needed
-//! one never showed a prompt in jev-code or Flashboard.
+//! one never showed a prompt in Kael or Flashboard.
 
 use super::*;
 use crate::{Decision, ElicitationAnswer, ElicitationKind, ElicitationValue};

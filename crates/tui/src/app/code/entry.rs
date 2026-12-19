@@ -1,4 +1,4 @@
-//! Owns `jev-code`'s `run`: argument handling, terminal setup and the choice of mode. Every exit
+//! Owns Kael's `run`: argument handling, terminal setup and the choice of mode. Every exit
 //! goes through its return value, so the terminal guard always runs.
 
 use std::io::IsTerminal;
@@ -20,7 +20,7 @@ pub async fn run() -> i32 {
     let args = match cli::parse(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("jev-code: {e}\n{}", cli::USAGE);
+            eprintln!("kael: {e}\n{}", cli::USAGE);
             return 2;
         }
     };
@@ -30,7 +30,7 @@ pub async fn run() -> i32 {
             return 0;
         }
         Action::Version => {
-            println!("jev-code {}", env!("CARGO_PKG_VERSION"));
+            println!("kael {}", env!("CARGO_PKG_VERSION"));
             return 0;
         }
         Action::Ext(action) => return ext_command(&action, args.no_color),
@@ -93,11 +93,11 @@ pub(super) fn apply_layered_settings(args: &Args, dir: &Path) {
 pub(super) fn project_dir(args: &Args) -> Result<PathBuf, String> {
     let given = match &args.dir {
         Some(d) => d.clone(),
-        None => std::env::current_dir().map_err(|e| format!("jev-code: cannot tell the current directory: {e}"))?,
+        None => std::env::current_dir().map_err(|e| format!("kael: cannot tell the current directory: {e}"))?,
     };
     given.canonicalize().map_err(|e| {
         let style = Style::detect(std::io::stderr().is_terminal());
-        let steps = ["Check the path, or start jev-code without one to use the current directory".to_string()];
+        let steps = ["Check the path, or start Kael without one to use the current directory".to_string()];
         uifmt::problem_block("Can't open the project folder", &[format!("{}: {e}", given.display())], &steps, style)
     })
 }

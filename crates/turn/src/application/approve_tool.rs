@@ -41,7 +41,7 @@ pub(super) struct EngineApprover<'a> {
     pub(super) rules: &'a dyn jev_approval::application::ports::RememberedRules,
     /// The project, home and temp folders and the disk they are on, for judging grants.
     pub(super) places: Places,
-    /// Set once an "always" answer saved its rule: the settings file is then jev-code's own
+    /// Set once an "always" answer saved its rule: the settings file is then Kael's own
     /// write, not the turn's change.
     pub(super) saved_rule: std::sync::atomic::AtomicBool,
     /// Set once the person or a hook refused a tool call: what the model then says it could not

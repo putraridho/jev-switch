@@ -14,7 +14,7 @@ pub enum UserAction {
     Clear,
     /// Cycle the mode (Shift-Tab by default).
     CycleMode,
-    /// Leave jev-code.
+    /// Leave Kael.
     Quit,
 }
 

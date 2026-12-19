@@ -58,7 +58,7 @@ pub(super) async fn session(args: &Args, dir: &Path, term: &Term, console: Conso
     let mut sigint = match SigInt::install() {
         Ok(s) => s,
         Err(e) => {
-            console.err(&format!("jev-code: cannot listen for Ctrl-C: {e}"));
+            console.err(&format!("kael: cannot listen for Ctrl-C: {e}"));
             return 1;
         }
     };

@@ -396,7 +396,7 @@ pub fn decide_rule(title: &str, right: &str, width: usize, lk: &Look) -> String 
     titled(&lk.decide(&caps(title)), &lk.faint(right), Line::DECIDE, width, lk)
 }
 
-/// The header threaded with rules: `JEV ── folder ── branch ───────────── 14:02`. `parts` go
+/// The header threaded with rules: `KAEL ── folder ── branch ───────────── 14:02`. `parts` go
 /// left to right after the brand, each separated by a short rule; `right` sits flush right
 /// after a rule that fills the row.
 pub fn header(brand: &str, parts: &[&str], right: &str, width: usize, lk: &Look) -> String {
@@ -581,8 +581,8 @@ mod tests {
 
     #[test]
     fn header_threads_parts() {
-        let h = header("jev", &["~/p/jev", "main ±3"], "14:02", 60, &plain());
-        assert!(h.starts_with("JEV ── ~/p/jev ── main ±3 ─"));
+        let h = header("kael", &["~/p/jev", "main ±3"], "14:02", 60, &plain());
+        assert!(h.starts_with("KAEL ── ~/p/jev ── main ±3 ─"));
         assert!(h.ends_with(" 14:02"));
         assert_eq!(display_width(&h), 60);
     }

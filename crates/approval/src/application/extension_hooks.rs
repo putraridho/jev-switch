@@ -13,7 +13,7 @@
 //! what the model is told. Any other failure is a warning and the call goes on.
 //!
 //! A `pre_tool` hook can only refuse a call the CLI asks the host about (an edit or command
-//! that its own settings allow without asking never reaches jev-code). Hooks in a project
+//! that its own settings allow without asking never reaches Kael). Hooks in a project
 //! run code that came with the repository, so they stay off until the person trusts the
 //! project's current hooks file (`/hooks trust`). Trust is bound to the file's contents:
 //! any change to it turns the project's hooks off again until it is trusted anew. The same

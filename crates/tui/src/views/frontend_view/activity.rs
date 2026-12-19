@@ -264,7 +264,7 @@ pub(super) fn sub_agents_rows(app: &App, w: usize, style: Style) -> Vec<String> 
         return Vec::new();
     }
     let lk = Look::new(style);
-    let title = section("agents", &format!("{} not jev-tracked", app.sub_agents.len()), w.saturating_sub(2), &lk);
+    let title = section("agents", &format!("{} not tracked by Kael", app.sub_agents.len()), w.saturating_sub(2), &lk);
     let mut rows = vec![truncate_to_width(&format!("  {title}"), w)];
     rows.extend(app.sub_agents.iter().take(WORKER_ROWS).map(|c| {
         let step = jev_backend::SubAgentStep { agent_id: c.agent_id.clone(), nickname: c.nickname.clone(), model: c.model.clone(), prompt: c.prompt.clone(), kind: c.kind.clone() };
@@ -348,7 +348,7 @@ mod tests {
         assert!(sub_agents_rows(&app, 80, Style::off()).is_empty(), "nothing spawned, nothing shown");
         app.sub_agents.push(sub_chip("sub1", Some("Jason"), jev_backend::SubAgentKind::Running));
         let rows = sub_agents_rows(&app, 80, Style::off());
-        assert!(strip_ansi(&rows[0]).contains("AGENTS") && strip_ansi(&rows[0]).contains("NOT JEV-TRACKED"), "{:?}", rows[0]);
+        assert!(strip_ansi(&rows[0]).contains("AGENTS") && strip_ansi(&rows[0]).contains("NOT TRACKED BY KAEL"), "{:?}", rows[0]);
         assert!(rows[1].contains('»') && rows[1].contains("Jason") && rows[1].contains("running"), "{:?}", rows[1]);
     }
 

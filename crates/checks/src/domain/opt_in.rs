@@ -12,7 +12,7 @@ pub const OLD_FILE: &str = ".jev/checks";
 /// The file's text when `/init` writes it: every shipped check.
 pub fn initial_text() -> String {
     let names: String = Builtin::ALL.iter().map(|c| format!("{}\n", c.name())).collect();
-    format!("# The checks jev-code ships that this project keeps: `jev-code check <name>`, run by workers and /project check.\n{names}")
+    format!("# The checks Kael ships that this project keeps: `kael check <name>`, run by workers and /project check.\n{names}")
 }
 
 /// The checks `text` lists; unknown names are skipped.

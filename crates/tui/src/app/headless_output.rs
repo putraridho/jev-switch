@@ -1,4 +1,4 @@
-//! `jev-code -p --output-format json`: the result of one turn as a single JSON object on
+//! `kael -p --output-format json`: the result of one turn as a single JSON object on
 //! stdout, for scripts, CI and other programs to read. Progress still goes to stderr.
 //!
 //! The object is a typed struct ([`JsonResult`]); nothing here builds untyped JSON.

@@ -130,7 +130,7 @@ pub async fn run(repl: Repl, mut rx: mpsc::UnboundedReceiver<FrontMsg>, opts: Op
     let _modes = match keys_on() {
         Ok(()) => KeyModes,
         Err(e) => {
-            repl.console.err(&format!("jev-code: cannot read keys from this terminal: {e}"));
+            repl.console.err(&format!("kael: cannot read keys from this terminal: {e}"));
             return 1;
         }
     };

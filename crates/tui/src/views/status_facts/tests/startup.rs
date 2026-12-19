@@ -20,7 +20,7 @@ fn the_banner_is_one_line_naming_the_ready_providers_in_words() {
     let ready: Vec<String> = rows.iter().filter(|r| r.status == ProviderStatus::Ready && r.cooldown.is_none()).map(|r| r.provider.clone()).collect();
     let b = banner(Path::new("/home/me/proj"), Some("/home/me"), true, &rows, Style::off(), 100);
     let v = env!("CARGO_PKG_VERSION");
-    assert!(b.starts_with(&format!("jev-code {v} · ")) && b.ends_with(" · ~/proj"), "{b}");
+    assert!(b.starts_with(&format!("Kael {v} · ")) && b.ends_with(" · ~/proj"), "{b}");
     assert_eq!(b.lines().count(), 1);
     if ready.is_empty() {
         assert!(b.contains("no provider ready · /doctor"), "{b}");

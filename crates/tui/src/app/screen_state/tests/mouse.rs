@@ -32,7 +32,7 @@ fn a_drag_in_the_chat_copies_the_chat_only_when_a_panel_stands_beside_it() {
     use crate::views::screen_selection::Pane;
     let mut a = app();
     a.fullscreen = true;
-    a.screen_rows = vec!["JEV ── header".into(), "  first answer   ┊ TEAM ──".into(), "  second line    ┊ codex 71%".into()];
+    a.screen_rows = vec!["KAEL ── header".into(), "  first answer   ┊ TEAM ──".into(), "  second line    ┊ codex 71%".into()];
     a.screen_panes = vec![Pane { top: 1, bottom: 3, left: 0, right: 16 }, Pane { top: 1, bottom: 3, left: 19, right: usize::MAX }];
     let now = Instant::now();
     a.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 1, 2), now);

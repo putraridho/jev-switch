@@ -2,15 +2,15 @@
 //! CLI also serves Anthropic-compatible APIs (DeepSeek) when started with extra env
 //! vars, so one struct covers every provider that speaks Claude Code's stream.
 //!
-//! In a session ([`ClaudeBackend::in_session`], what `jev-code` uses) the CLI runs with
+//! In a session ([`ClaudeBackend::in_session`], what `kael` uses) the CLI runs with
 //! `--input-format stream-json --permission-prompt-tool stdio`: instead of denying a tool
 //! call that needs approval it sends a `control_request` (`can_use_tool`) on stdout and
-//! waits for a `control_response` on stdin, so `jev-code` can ask the person. Recorded
+//! waits for a `control_response` on stdin, so `kael` can ask the person. Recorded
 //! lines are in `tests/fixtures/claude/`. The CLI can withdraw a question it asked
 //! (`{"type":"control_cancel_request","request_id":...}`, from the protocol schema) when the
 //! turn is interrupted or something else settled it; no answer is sent for it then.
-//! Headless uses (the gateway, workers, `ask`) and a `jev-code` run nobody can answer
-//! (`jev-code -p`, piped input; see [`jev_providers::application::provider_registry::run_backends`]) keep plain `-p`,
+//! Headless uses (the gateway, workers, `ask`) and a `kael` run nobody can answer
+//! (`kael -p`, piped input; see [`jev_providers::application::provider_registry::run_backends`]) keep plain `-p`,
 //! where the CLI itself denies what is not allowed.
 
 
@@ -43,10 +43,10 @@ mod tests;
 macro_rules! session_note {
     ($questions:literal) => {
         concat!(
-            "You are running inside jev-code, a terminal router for coding models, not in the Claude Code terminal UI. ",
-            "When a tool call needs approval, jev-code asks the user in the terminal by itself: just make the call, and if it is denied, say what you need and why. ",
-            "The user manages permission rules with jev-code's /permissions command and the permission mode (ask, edit, plan, auto) with /mode or Shift+Tab. ",
-            "Never tell the user to use Claude Code interface features such as /config or plugin commands: jev-code does not have them. ",
+            "You are running inside Kael, a terminal router for coding models, not in the Claude Code terminal UI. ",
+            "When a tool call needs approval, Kael asks the user in the terminal by itself: just make the call, and if it is denied, say what you need and why. ",
+            "The user manages permission rules with Kael's /permissions command and the permission mode (ask, edit, plan, auto) with /mode or Shift+Tab. ",
+            "Never tell the user to use Claude Code interface features such as /config or plugin commands: Kael does not have them. ",
             "Read and change files with Read and Edit, not sed or heredocs; search with Grep or Glob if you have them, else grep or find. Keep shell commands plain: scripts are asked about every time. ",
             $questions,
             " Wait for commands to finish before you answer: you cannot speak again until the user writes, so never promise to report back later."
@@ -60,7 +60,7 @@ pub const SESSION_NOTE: &str = session_note!("Ask the user questions in your rep
 
 /// [`SESSION_NOTE`] for a session that shows the `AskUserQuestion` tool to the person
 /// ([`ClaudeBackend::asking_questions`]).
-pub const SESSION_NOTE_ASKING: &str = session_note!("When you need the user to choose between options, you may use the AskUserQuestion tool: jev-code shows it in the terminal. Otherwise ask in your reply.");
+pub const SESSION_NOTE_ASKING: &str = session_note!("When you need the user to choose between options, you may use the AskUserQuestion tool: Kael shows it in the terminal. Otherwise ask in your reply.");
 
 /// The environment variable that sets Claude Code's thinking budget in tokens.
 const THINKING_ENV: &str = "MAX_THINKING_TOKENS";
@@ -77,7 +77,7 @@ pub struct ClaudeBackend {
     pub mcp_config: Option<PathBuf>,
     /// The attached server's name, to allow its tools without a prompt.
     mcp_name: Option<String>,
-    /// Run as a `jev-code` session: tool approvals are asked to the host and the model is
+    /// Run as a `kael` session: tool approvals are asked to the host and the model is
     /// told where it runs.
     interactive: bool,
     /// Stdin stays open for messages typed during the turn, without the host prompt protocol:
@@ -119,7 +119,7 @@ impl ClaudeBackend {
         }
     }
 
-    /// For a `jev-code` session: the CLI asks the host before a tool that needs approval
+    /// For a `kael` session: the CLI asks the host before a tool that needs approval
     /// (see the module docs) instead of denying it.
     pub fn in_session(mut self) -> Self {
         self.interactive = true;

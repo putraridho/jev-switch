@@ -121,7 +121,7 @@ pub async fn fetch(bin: &str) -> Option<PlanUsage> {
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
     let request = concat!(
-        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"jev-code","version":"0.1.0"}}}"#, "\n",
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"kael","version":"0.1.0"}}}"#, "\n",
         r#"{"jsonrpc":"2.0","method":"initialized"}"#, "\n",
         r#"{"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}"#, "\n",
     );

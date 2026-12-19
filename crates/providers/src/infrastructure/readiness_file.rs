@@ -1,4 +1,4 @@
-//! The saved readiness records: `provider-readiness.json`, shared by every `jev-code` and
+//! The saved readiness records: `provider-readiness.json`, shared by every `kael` and
 //! `delegate_mcp` process, written atomically and merged with what is already there. Only
 //! labels and stamps are saved (see `ReadinessKey`), never a credential or a prompt.
 

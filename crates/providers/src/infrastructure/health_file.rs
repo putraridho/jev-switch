@@ -1,4 +1,4 @@
-//! The saved circuit breakers: one small JSON file shared by every `jev-code` and
+//! The saved circuit breakers: one small JSON file shared by every `kael` and
 //! `delegate_mcp` process, written atomically and merged with what is already there.
 
 use std::collections::HashMap;

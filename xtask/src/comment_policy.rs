@@ -1,5 +1,5 @@
 //! `cargo xtask comment-policy [--count|--max N|--dry-run|--fix] [root]`: the repository's run of
-//! the comment policy jev-code ships (`jev_checks`), over the repository root by default.
+//! the comment policy Kael ships (`jev_checks`), over the repository root by default.
 
 use jev_checks::interface::comment_policy_cli::{run, Naming};
 

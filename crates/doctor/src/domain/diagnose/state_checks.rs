@@ -25,7 +25,7 @@ pub(super) fn credits_check(inputs: &Inputs) -> Option<Check> {
     ))
 }
 
-/// Settings jev-code no longer reads, still set: they do nothing, so say what replaces each.
+/// Settings Kael no longer reads, still set: they do nothing, so say what replaces each.
 pub(super) fn retired_check(retired: &[(&str, &str)], env_path: &str) -> Option<Check> {
     (!retired.is_empty()).then(|| {
         let names = retired.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ");
@@ -34,7 +34,7 @@ pub(super) fn retired_check(retired: &[(&str, &str)], env_path: &str) -> Option<
             "retired",
             format!("No longer read: {names}"),
             Severity::Warn,
-            format!("jev-code ignores these now and starts with its defaults.\n{detail}"),
+            format!("Kael ignores these now and starts with its defaults.\n{detail}"),
             vec![format!("Remove them from {env_path} or your shell")],
         )
     })
