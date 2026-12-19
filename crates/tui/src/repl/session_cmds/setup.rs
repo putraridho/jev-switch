@@ -126,7 +126,7 @@ impl Repl {
         }
     }
 
-    /// `/uninstall`: remove the installed programs and the jev-orchestrate mod. Settings, the
+    /// `/uninstall`: remove the installed programs and the orchestrate mod. Settings, the
     /// API key, sessions and the audit log are kept; a native package stays with its manager.
     pub(in crate::repl) fn uninstall(&mut self, io: &mut Io<'_>) {
         use crate::app::uninstall;
@@ -148,7 +148,7 @@ impl Repl {
         for file in &plan.files {
             self.console.out(&format!("    {}", style.dim(&crate::render::clean(&tilde(file, home.as_deref())))));
         }
-        if let Some(mods) = &plan.mods {
+        for mods in &plan.mods {
             let shown = tilde(mods, home.as_deref());
             self.console.out(&format!("    {}", style.dim(&crate::render::clean(&format!("{shown} (the kael-claude mod)")))));
         }
@@ -164,7 +164,7 @@ impl Repl {
         match uninstall::apply(&plan) {
             Ok(outcome) => {
                 let plural = if outcome.removed.len() == 1 { "program" } else { "programs" };
-                self.console.out(&format!("{} removed {} {plural}{}", Notice::Done.paint(style), outcome.removed.len(), if outcome.mods_removed { " and the jev-orchestrate mod" } else { "" }));
+                self.console.out(&format!("{} removed {} {plural}{}", Notice::Done.paint(style), outcome.removed.len(), if outcome.mods_removed { " and the orchestrate mod" } else { "" }));
                 if let Some(running) = outcome.running_left {
                     let shown = tilde(&running, home.as_deref());
                     self.console.out(&format!("  {}", style.dim(&format!("{} is the running program; close jev-code and delete it to finish", crate::render::clean(&shown)))));

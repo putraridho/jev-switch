@@ -5,7 +5,7 @@
 #   scripts/install.sh [dest]        dest defaults to ~/.local/bin
 #   scripts/install.sh --uninstall [dest]
 #
-# `--uninstall` removes the programs and the jev-orchestrate mod that this script installs,
+# `--uninstall` removes the programs and the kael-orchestrate mod that this script installs,
 # and leaves your settings, API key, sessions and audit log alone. It needs no build.
 #
 # The delegate tool is installed as `kael-delegate-mcp` next to `kael`, which is where
@@ -21,7 +21,9 @@ case "${1-}" in
 esac
 [ "$#" -le 1 ] || { echo "usage: scripts/install.sh [--uninstall] [dest]" >&2; exit 1; }
 dest="${1:-$HOME/.local/bin}"
-mods="${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods"
+mods="${XDG_DATA_HOME:-$HOME/.local/share}/kael/mods"
+# Where installs from before the rename put the mod, as jev-orchestrate.
+old_mods="${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods"
 programs="kael kael-ask kael-delegate-mcp kael-chat kael-gateway kael-claude"
 old_programs="jev-code jev-ask jev-delegate-mcp jev-chat jev-gateway jev-claude"
 
@@ -32,9 +34,9 @@ if [ "$mode" = uninstall ]; then
   for p in $programs $old_programs; do
     rm -f -- "$dest/$p" || status=1
   done
-  rm -rf -- "$mods/jev-orchestrate" || status=1
+  rm -rf -- "$mods/kael-orchestrate" "$old_mods/jev-orchestrate" || status=1
   echo "uninstalled kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude, and their older jev-* names, from $dest"
-  echo "removed the jev-orchestrate mod from $mods"
+  echo "removed the kael-orchestrate mod from $mods"
   echo "kept your settings, API key, sessions and audit log (~/.kael.env and ~/.local/state/kael)"
   exit "$status"
 fi
@@ -61,14 +63,15 @@ for old in $old_programs; do
 done
 # The orchestrate-mode mod, loaded by kael-claude with --plugin-dir.
 mkdir -p "$mods"
-rm -rf "$mods/jev-orchestrate.new"
-cp -r mods/jev-orchestrate "$mods/jev-orchestrate.new"
-rm -rf "$mods/jev-orchestrate"
-mv "$mods/jev-orchestrate.new" "$mods/jev-orchestrate"
+rm -rf "$mods/kael-orchestrate.new"
+cp -r mods/kael-orchestrate "$mods/kael-orchestrate.new"
+rm -rf "$mods/kael-orchestrate"
+mv "$mods/kael-orchestrate.new" "$mods/kael-orchestrate"
+rm -rf "$old_mods/jev-orchestrate"
 # Restart a running gateway so it picks up the new binary.
 pkill -x kael-gateway 2>/dev/null || true
 pkill -x jev-gateway 2>/dev/null || true
-echo "installed kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude in $dest (each also under its older jev-* name), and the jev-orchestrate mod in $mods"
+echo "installed kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude in $dest (each also under its older jev-* name), and the kael-orchestrate mod in $mods"
 case ":$PATH:" in
   *":$dest:"*) ;;
   *) echo "note: $dest is not on your PATH; add it to run kael from anywhere" ;;

@@ -64,7 +64,7 @@ struct TurnAgg {
     tools: BTreeMap<String, u32>,
     errors: u32,
     aborted: bool,
-    /// Who stopped the turn, when the jev-orchestrate mod reported a Stop.
+    /// Who stopped the turn, when the kael-orchestrate mod reported a Stop.
     stopped_by: Option<StopSource>,
     last_end_ms: u64,
     /// Background outcome checks still running; the turn is written once they land.

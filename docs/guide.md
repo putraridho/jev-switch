@@ -124,7 +124,7 @@ strong model and carried out by Sonnet subagents. Everything else routes as abov
   (2) If not, normal routing picks the model. If so, Jev also picks the planner: a turn
   routing escalates as `very_hard` (`FABLE_THRESHOLD`, 0.90) gets Fable, otherwise Opus
   (`ORCH_PLANNER` pins it). (3) Each worker's model is chosen by Jev from the worker's own
-  task, as the planner spawns it (`POST /jev/worker`), from Jev's own judgments (security
+  task, as the planner spawns it (`POST /kael/worker`), from Jev's own judgments (security
   review, reasoning, edits) and not the security keyword lists: a worker's brief is long and
   full of incidental words, and on a concurrency redesign the keyword rule tagged every
   worker security-sensitive. Fable is never a worker. Opus can be
@@ -134,13 +134,13 @@ strong model and carried out by Sonnet subagents. Everything else routes as abov
   `WORKER_CHEAP_P` is set (off by default, uncalibrated). The planner's own `model` choice stands only if
   Jev can't be reached. (4) The planner reviews the results itself: reads the diffs, runs
   the checks, and sends short steps back out before reporting.
-- **Trigger.** The `jev-orchestrate` mod (`mods/jev-orchestrate`, loaded by
-  `jev-claude` with `--plugin-dir`) sends each typed prompt to the gateway's
-  `POST /jev/orchestrate`, which asks Jev a `multi_part` Noul. At `ORCH_TRIGGER_P`
+- **Trigger.** The `kael-orchestrate` mod (`mods/kael-orchestrate`, loaded by
+  `kael-claude` with `--plugin-dir`) sends each typed prompt to the gateway's
+  `POST /kael/orchestrate`, which asks Jev a `multi_part` Noul. At `ORCH_TRIGGER_P`
   (0.70) or above, the mod attaches a brief the user doesn't see: plan, delegate every
   edit to the Agent tool, one subagent per step and independent steps in parallel, each
   with `model: "sonnet"` (`"opus"` for security steps), review,
-  and make no edits itself. The gateway sees the brief's `<jev-orchestrate>` marker and
+  and make no edits itself. The gateway sees the brief's `<kael-orchestrate>` marker and
   runs the turn's main thread on `ORCH_PLANNER` (default `claude-opus-5-5`;
   `claude-fable-5-2` also works). Subagents name their own model, so they pass through.
 - **Cache-safe.** The brief is part of Claude Code's own transcript, so later requests
@@ -217,7 +217,7 @@ every `/v1/messages` request, including ones you send to Sonnet or Opus directly
 - `turns.jsonl`: one line per user turn, summing its requests (`requests`, `by_class`,
   `models`, `tokens`, `tools`, `errors`, `wall_ms`, `ended`: `end_turn`, `max_tokens`,
   `aborted`, `error` or `superseded`; `stopped_by`: `user`, `session` or `system` when a Stop
-  ended it, as the jev-orchestrate mod heard it; `tokens.cache_creation_1h_input_tokens`: the
+  ended it, as the kael-orchestrate mod heard it; `tokens.cache_creation_1h_input_tokens`: the
   cache writes kept for an hour) plus the **outcome signals**, in `followup`,
   describing how the user reacted to the _previous_ turn:
   - `gap_ms`: time from the previous answer to this prompt.
@@ -321,7 +321,7 @@ Privacy & Security (the install script's `installer -pkg` is not affected). Unin
 A source checkout or portable copy is removed by `/uninstall` inside jev-code (or `jev-code uninstall`),
 `scripts/install.sh --uninstall [dest]`, or `scripts/install-release.sh --uninstall [--portable] [dest]`;
 on Windows, `install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]`. These remove the programs and
-the jev-orchestrate mod, and keep your settings, API key, sessions and audit log.
+the kael-orchestrate mod, and keep your settings, API key, sessions and audit log.
 
 To get a new version, run `/update` in a session (or `jev-code update [--yes]` in a shell; `jev-code -u`, `--update` and `--upgrade` do the same). What it
 updates depends on how jev-code was installed:
@@ -584,7 +584,7 @@ gave them; one that was only cut from the first message is named properly the ne
 | `/mcp [list\|login <srv>\|add\|remove <srv>\|reload]` | show configured MCP servers across ready providers, log in (`/mcp login <server>`), add one to `.mcp.json` (`/mcp add`), remove one (`/mcp remove <server>`), or check them all again (`/mcp reload`)                                                                                                                                                                     |
 | `/doctor`                                             | the setup check, inside the session                                                                                                                                                                                                                                                                                                                                       |
 | `/update`                                             | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell                                                                                                                                |
-| `/uninstall`                                          | remove the installed jev-code programs and the jev-orchestrate mod; your settings, API key, sessions and audit log stay; a copy installed from a native package is removed by that package manager instead (`jev-code uninstall [--yes]` from the shell)                                                                                                                  |
+| `/uninstall`                                          | remove the installed jev-code programs and the kael-orchestrate mod; your settings, API key, sessions and audit log stay; a copy installed from a native package is removed by that package manager instead (`jev-code uninstall [--yes]` from the shell)                                                                                                                  |
 | `/terminal-setup [install]`                           | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                                                                                                                                                                                |
 | `!command`                                            | run a shell command in the project; its output is shown and goes with your next message. A long output keeps its last 200 lines in the message and is saved whole to `<project>/.jev/outputs/`; the message names the file and lists the lines that look like errors or warnings from anywhere in it and its first lines (`JEV_DIGEST=off` keeps only the end, as before) |
 
@@ -1522,7 +1522,7 @@ cargo-nextest`). `sccache` shares compiled crates across `cargo clean`, fresh cl
 - `src/delegate.rs`, `src/orchestrate.rs`, `src/bin/delegate_mcp.rs` — cross-provider orchestration:
   worker choice and worktrees, planner choice and tool attachment, the MCP server.
 - `src/bin/orch_tune.rs` — scores logged prompts with `multi_part` to pick `ORCH_TRIGGER_P`.
-- `mods/jev-orchestrate/` — Claude Code mod for orchestrate mode (trigger, brief, `/orchestrate`).
+- `mods/kael-orchestrate/` — Claude Code mod for orchestrate mode (trigger, brief, `/orchestrate`).
 - `src/bin/route.rs` — routing-only dry run over a prompt file (Jev only, no Claude calls);
   `ROUTE_MODE=code ROUTE_SIGNALS=1` also records every Jev judgment per prompt for
   replaying policies offline.

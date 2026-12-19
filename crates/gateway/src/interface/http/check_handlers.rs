@@ -1,4 +1,5 @@
-//! `POST /jev/orchestrate`, `POST /jev/worker` and `POST /jev/stop`: what the jev-orchestrate
+//! `POST /kael/orchestrate`, `POST /kael/worker` and `POST /kael/stop` (also under `/jev/`, for
+//! the jev-orchestrate mod of older installs): what the kael-orchestrate
 //! mod calls.
 
 use std::sync::Arc;
@@ -23,7 +24,7 @@ pub(super) struct OrchCheck {
     pub(super) session: String,
 }
 
-/// `POST /jev/orchestrate`, called by the jev-orchestrate mod as a prompt is
+/// `POST /kael/orchestrate`, called by the kael-orchestrate mod as a prompt is
 /// submitted: should this prompt be orchestrated? Never fails the caller: if Jev is
 /// down the answer is no.
 pub(super) async fn orchestrate_check(State(app): State<Arc<App>>, Json(c): Json<OrchCheck>) -> Json<Value> {
@@ -109,7 +110,7 @@ pub(super) struct WorkerCheck {
     pub(super) tool_use_id: String,
 }
 
-/// `POST /jev/worker`, called by the mod as the planner spawns a worker: which model
+/// `POST /kael/worker`, called by the mod as the planner spawns a worker: which model
 /// does this worker's task need? `model` is null (leave the planner's choice) when
 /// orchestration is off or Jev is down. Never fails the caller.
 pub(super) async fn worker_check(State(app): State<Arc<App>>, Json(c): Json<WorkerCheck>) -> Json<Value> {
@@ -144,7 +145,7 @@ pub(super) struct StopNotice {
     pub(super) source: Option<String>,
 }
 
-/// `POST /jev/stop`, sent by the jev-orchestrate mod when a Stop ends a turn: the turn log
+/// `POST /kael/stop`, sent by the kael-orchestrate mod when a Stop ends a turn: the turn log
 /// records who stopped it. A session the gateway has not seen is ignored.
 pub(super) async fn stop_notice(State(app): State<Arc<App>>, Json(n): Json<StopNotice>) -> Json<Value> {
     let turns = app.sessions.lock().await.get(&n.session).map(|s| s.tracking.turns.clone());

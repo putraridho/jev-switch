@@ -7,17 +7,17 @@
 # Run it after scripts/package-release.sh <tag> <platform> <dist-dir>; the archive is the one
 # source of what a release holds, so every installer carries exactly its files.
 #   linux-x86_64, linux-aarch64  jev-code-<tag>-<platform>.deb (Debian, Ubuntu) and .rpm (Fedora,
-#                                RHEL, openSUSE): the programs in /usr/bin, the jev-orchestrate mod
-#                                in /usr/share/jev-router/mods. Needs dpkg-deb and rpmbuild.
+#                                RHEL, openSUSE): the programs in /usr/bin, the kael-orchestrate mod
+#                                in /usr/share/kael/mods. Needs dpkg-deb and rpmbuild.
 #   macos-x86_64, macos-aarch64  jev-code-<tag>-<platform>.pkg: the programs in /usr/local/bin,
-#                                the mod in /usr/local/share/jev-router/mods. Needs pkgbuild and
+#                                the mod in /usr/local/share/kael/mods. Needs pkgbuild and
 #                                productbuild (Xcode command line tools).
 # Windows installers are built by scripts/package-msi.ps1.
 #
 # The programs are kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude, and
 # each older jev-* name is a link to its program, so scripts from before the rename keep working.
 #
-# Each package also installs <prefix>/share/jev-router/package naming its kind, so `/update`
+# Each package also installs <prefix>/share/kael/package naming its kind, so `/update`
 # leaves a package-owned copy to the package manager (crates/tui/src/app/release_update.rs).
 #
 # macOS signing is optional and driven by the environment: with APPLE_INSTALLER_SIGNING_IDENTITY
@@ -56,18 +56,18 @@ checksum() {
   echo "wrote $dist/$1 and $1.sha256"
 }
 
-# Lay the release out under <root><prefix>: bin/, share/jev-router/{mods,package}, share/doc.
+# Lay the release out under <root><prefix>: bin/, share/kael/{mods,package}, share/doc.
 stage() {
   local root="$1" prefix="$2" kind="$3"
-  install -d "$root$prefix/bin" "$root$prefix/share/jev-router/mods" "$root$prefix/share/doc/jev-code"
+  install -d "$root$prefix/bin" "$root$prefix/share/kael/mods" "$root$prefix/share/doc/jev-code"
   local i
   for i in "${!programs[@]}"; do
     install -m755 "$src/${programs[$i]}" "$root$prefix/bin/${programs[$i]}"
     ln -s "${programs[$i]}" "$root$prefix/bin/${old_programs[$i]}"
   done
-  cp -R "$src/mods/jev-orchestrate" "$root$prefix/share/jev-router/mods/jev-orchestrate"
-  printf '%s\n' "$kind" > "$root$prefix/share/jev-router/package"
-  chmod 644 "$root$prefix/share/jev-router/package"
+  cp -R "$src/mods/kael-orchestrate" "$root$prefix/share/kael/mods/kael-orchestrate"
+  printf '%s\n' "$kind" > "$root$prefix/share/kael/package"
+  chmod 644 "$root$prefix/share/kael/package"
   install -m644 README.md "$root$prefix/share/doc/jev-code/README.md"
   install -m644 CHANGELOG.md "$root$prefix/share/doc/jev-code/CHANGELOG.md"
   cat > "$root$prefix/share/doc/jev-code/copyright" <<EOF
@@ -109,7 +109,7 @@ Description: $summary
  Kael (the kael command) picks a provider CLI (claude, codex, agy, grok) or API per task,
  fails over when one hits its limit, and can hand a big task to a planner that splits it
  across workers. Also installs kael-claude (Claude Code behind a per-turn model-switching
- gateway) and the jev-orchestrate mod it loads. The older jev-* program names still work.
+ gateway) and the kael-orchestrate mod it loads. The older jev-* program names still work.
 EOF
   # A running gateway keeps the old binary; stopping it lets the next kael-claude start the new.
   cat > "$root/DEBIAN/postinst" <<'EOF'
@@ -122,7 +122,7 @@ EOF
   out="$name.deb"
   dpkg-deb --root-owner-group -Zxz --build "$root" "$dist/$out" >/dev/null
   dpkg-deb --info "$dist/$out"
-  dpkg-deb --contents "$dist/$out" | awk '{print $NF}' | grep -E '/(bin/|share/jev-router/package)' || true
+  dpkg-deb --contents "$dist/$out" | awk '{print $NF}' | grep -E '/(bin/|share/kael/package)' || true
   checksum "$out"
 }
 
@@ -152,7 +152,7 @@ Recommends:     git
 Kael (the kael command) picks a provider CLI (claude, codex, agy, grok) or API per task, fails
 over when one hits its limit, and can hand a big task to a planner that splits it across
 workers. Also installs kael-claude (Claude Code behind a per-turn model-switching gateway) and
-the jev-orchestrate mod it loads. The older jev-* program names still work.
+the kael-orchestrate mod it loads. The older jev-* program names still work.
 
 %install
 cp -a "$top/root/." "%{buildroot}/"
@@ -174,14 +174,14 @@ pkill -x jev-gateway 2>/dev/null || true
 /usr/bin/jev-chat
 /usr/bin/jev-gateway
 /usr/bin/jev-claude
-/usr/share/jev-router
+/usr/share/kael
 %doc /usr/share/doc/jev-code
 EOF
   rpmbuild -bb --quiet --define "_topdir $top" --define "_rpmdir $top/RPMS" --target "$arch" "$top/SPECS/jev-code.spec"
   out="$name.rpm"
   mv "$top"/RPMS/*/jev-code-*.rpm "$dist/$out"
   rpm -qip "$dist/$out"
-  rpm -qlp "$dist/$out" | grep -E '/(bin/|share/jev-router/package)' || true
+  rpm -qlp "$dist/$out" | grep -E '/(bin/|share/kael/package)' || true
   checksum "$out"
 }
 
@@ -234,7 +234,7 @@ EOF
   elif [ ${#sign[@]} -eq 0 ]; then
     echo "note: $out is unsigned (no APPLE_INSTALLER_SIGNING_IDENTITY); macOS asks to allow it in System Settings > Privacy & Security"
   fi
-  pkgutil --payload-files "$work/pkg/jev-code-component.pkg" | grep -E '/(bin/|share/jev-router/package)' || true
+  pkgutil --payload-files "$work/pkg/jev-code-component.pkg" | grep -E '/(bin/|share/kael/package)' || true
   checksum "$out"
 }
 

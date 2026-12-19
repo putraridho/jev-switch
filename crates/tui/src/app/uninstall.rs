@@ -1,5 +1,6 @@
 //! `/uninstall` and `kael uninstall`: remove the programs an installer wrote and the
-//! jev-orchestrate mod, and nothing else.
+//! orchestrate mod (`kael-orchestrate`, or `jev-orchestrate` from before the rename), and
+//! nothing else.
 //!
 //! The files are the six programs beside the running `kael`, under their names and their older
 //! `jev-*` ones, and the mod under the data folder; they are the same names the installers use
@@ -20,8 +21,8 @@ pub struct Plan {
     pub dir: PathBuf,
     /// The programs and stale `.<name>.new` / `.<name>.old` files that exist.
     pub files: Vec<PathBuf>,
-    /// The jev-orchestrate mod folder, when it exists.
-    pub mods: Option<PathBuf>,
+    /// The orchestrate mod folders that exist: the current one and the one from before the rename.
+    pub mods: Vec<PathBuf>,
     /// The native package (`deb`, `rpm`, `pkg`, `msi`) that owns this copy, if one does.
     pub package: Option<String>,
 }
@@ -31,7 +32,7 @@ pub struct Plan {
 pub struct Outcome {
     /// The files removed.
     pub removed: Vec<PathBuf>,
-    /// Whether the mod folder was removed.
+    /// Whether a mod folder was removed.
     pub mods_removed: bool,
     /// On Windows, the running `kael.exe`, which can only be removed after it exits.
     pub running_left: Option<PathBuf>,
@@ -51,14 +52,15 @@ pub fn package_command(kind: &str) -> String {
 /// Look at the running install and decide what `/uninstall` would remove.
 pub fn plan() -> Result<Plan, String> {
     let dir = release_update::install_dir()?;
-    plan_at(&dir, release_update::package_kind(&dir), release_update::mods_dir())
+    let mods = [release_update::mods_dir().map(|d| d.join(release_update::MOD)), release_update::old_mods_dir().map(|d| d.join(release_update::OLD_MOD))];
+    plan_at(&dir, release_update::package_kind(&dir), &mods.into_iter().flatten().collect::<Vec<_>>())
 }
 
-/// [`plan`] for a folder, its package kind and the data folder: pure over the files that exist,
-/// so a test can use a scratch folder.
-pub fn plan_at(dir: &Path, package: Option<String>, mods_dir: Option<PathBuf>) -> Result<Plan, String> {
+/// [`plan`] for a folder, its package kind and the mod folders that may exist: pure over the
+/// files that exist, so a test can use a scratch folder.
+pub fn plan_at(dir: &Path, package: Option<String>, mod_folders: &[PathBuf]) -> Result<Plan, String> {
     if let Some(kind) = package {
-        return Ok(Plan { dir: dir.to_path_buf(), files: Vec::new(), mods: None, package: Some(kind) });
+        return Ok(Plan { dir: dir.to_path_buf(), files: Vec::new(), mods: Vec::new(), package: Some(kind) });
     }
     let platform = release_update::Platform::detect()
         .ok_or_else(|| format!("there is no Kael build for {}-{}", std::env::consts::OS, std::env::consts::ARCH))?;
@@ -71,8 +73,8 @@ pub fn plan_at(dir: &Path, package: Option<String>, mods_dir: Option<PathBuf>) -
             }
         }
     }
-    let mods = mods_dir.map(|d| d.join("jev-orchestrate")).filter(|p| std::fs::symlink_metadata(p).is_ok());
-    if files.is_empty() && mods.is_none() {
+    let mods: Vec<PathBuf> = mod_folders.iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).cloned().collect();
+    if files.is_empty() && mods.is_empty() {
         return Err(format!(
             "no installed Kael programs were found in {}; run /uninstall from the installed kael, or run scripts/install.sh --uninstall",
             dir.display()
@@ -101,7 +103,7 @@ pub fn apply(plan: &Plan) -> Result<Outcome, String> {
             Err(e) => errors.push(format!("could not remove {}: {e}", file.display())),
         }
     }
-    if let Some(mods) = &plan.mods {
+    for mods in &plan.mods {
         match std::fs::remove_dir_all(mods) {
             Ok(()) => outcome.mods_removed = true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -138,16 +140,16 @@ mod tests {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         std::fs::write(dir.join(format!(".{}.new", names[0])), b"x").unwrap();
-        let mods = dir.join("mods");
-        std::fs::create_dir_all(mods.join("jev-orchestrate")).unwrap();
-        let plan = plan_at(&dir, None, Some(mods.clone())).unwrap();
+        let folders = [dir.join("mods/kael-orchestrate"), dir.join("old-mods/jev-orchestrate")];
+        std::fs::create_dir_all(&folders[0]).unwrap();
+        let plan = plan_at(&dir, None, &folders).unwrap();
         assert_eq!(plan.files.len(), names.len() + 1);
-        assert_eq!(plan.mods, Some(mods.join("jev-orchestrate")));
+        assert_eq!(plan.mods, vec![folders[0].clone()], "only the mod folders that exist");
         assert!(plan.package.is_none());
 
-        let owned = plan_at(&dir, Some("deb".into()), Some(mods)).unwrap();
+        let owned = plan_at(&dir, Some("deb".into()), &folders).unwrap();
         assert_eq!(owned.package.as_deref(), Some("deb"));
-        assert!(owned.files.is_empty() && owned.mods.is_none());
+        assert!(owned.files.is_empty() && owned.mods.is_empty());
         assert!(apply(&owned).unwrap_err().contains("apt-get remove"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -160,14 +162,16 @@ mod tests {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         std::fs::write(dir.join("keep.txt"), b"x").unwrap();
-        let mods = dir.join("mods");
-        std::fs::create_dir_all(mods.join("jev-orchestrate")).unwrap();
-        let plan = plan_at(&dir, None, Some(mods.clone())).unwrap();
+        let folders = [dir.join("mods/kael-orchestrate"), dir.join("old-mods/jev-orchestrate")];
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let plan = plan_at(&dir, None, &folders).unwrap();
         let outcome = apply(&plan).unwrap();
         assert_eq!(outcome.removed.len(), names.len());
         assert!(!dir.join(&names[0]).exists());
         assert!(dir.join("keep.txt").exists(), "an unrelated file is kept");
-        assert!(!mods.join("jev-orchestrate").exists());
+        assert!(outcome.mods_removed && folders.iter().all(|f| !f.exists()), "the mod under both names");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -182,13 +186,13 @@ mod tests {
         for (old, new) in platform.old_files().iter().zip(platform.files()) {
             std::os::unix::fs::symlink(new, dir.join(old)).unwrap();
         }
-        let plan = plan_at(&dir, None, None).unwrap();
+        let plan = plan_at(&dir, None, &[]).unwrap();
         assert_eq!(plan.files.len(), 2 * release_update::PROGRAMS.len());
         apply(&plan).unwrap();
         assert!(std::fs::symlink_metadata(dir.join("jev-code")).is_err() && std::fs::symlink_metadata(dir.join("kael")).is_err());
 
         std::fs::write(dir.join("jev-code"), b"an install of 1.58").unwrap();
-        let plan = plan_at(&dir, None, None).unwrap();
+        let plan = plan_at(&dir, None, &[]).unwrap();
         assert_eq!(plan.files, vec![dir.join("jev-code")], "an older install alone is still found");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -196,7 +200,7 @@ mod tests {
     #[test]
     fn a_folder_with_no_programs_is_refused() {
         let dir = scratch("empty");
-        assert!(plan_at(&dir, None, None).unwrap_err().contains("no installed Kael"));
+        assert!(plan_at(&dir, None, &[]).unwrap_err().contains("no installed Kael"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

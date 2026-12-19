@@ -50,11 +50,15 @@ fi
 for a in "$@"; do
   case "$a" in --model|--model=*) clear_screen; exec claude ${mcp[@]+"${mcp[@]}"} "$@" ;; esac
 done
-# Orchestrate mode (off by default; /orchestrate on turns it on for a session).
-MOD="${XDG_DATA_HOME:-$HOME/.local/share}/jev-router/mods/jev-orchestrate"
-# A native package (.deb, .rpm, .pkg) ships the mod under <prefix>/share beside <prefix>/bin.
-[ -d "$MOD" ] || MOD="$(dirname "$0")/../share/jev-router/mods/jev-orchestrate"
+# Orchestrate mode (off by default; /orchestrate on turns it on for a session). The mod of an
+# archive install is in the data folder; a native package (.deb, .rpm, .pkg) ships it under
+# <prefix>/share beside <prefix>/bin. The jev-orchestrate ones are from before the rename.
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+SHARE="$(dirname "$0")/../share"
 plugin=()
-[ -d "$MOD" ] && plugin=(--plugin-dir "$MOD")
+for MOD in "$DATA/kael/mods/kael-orchestrate" "$SHARE/kael/mods/kael-orchestrate" \
+  "$DATA/jev-router/mods/jev-orchestrate" "$SHARE/jev-router/mods/jev-orchestrate"; do
+  if [ -d "$MOD" ]; then plugin=(--plugin-dir "$MOD"); break; fi
+done
 clear_screen
 exec claude ${mcp[@]+"${mcp[@]}"} --model 'jev-code[1m]' ${plugin[@]+"${plugin[@]}"} "$@"

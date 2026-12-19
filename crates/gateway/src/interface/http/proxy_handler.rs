@@ -265,6 +265,7 @@ pub(super) mod tests {
         headers.insert("x-api-key", "key".parse().unwrap());
         assert!(should_route_messages(&Method::POST, "/v1/messages", &headers));
         assert!(!should_route_messages(&Method::GET, "/v1/messages", &headers));
+        assert!(!should_route_messages(&Method::POST, "/kael/worker", &headers));
         assert!(!should_route_messages(&Method::POST, "/jev/worker", &headers));
         headers.remove("x-api-key");
         headers.insert("authorization", "Bearer token".parse().unwrap());
