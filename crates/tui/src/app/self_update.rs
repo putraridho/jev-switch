@@ -356,6 +356,7 @@ mod tests {
         Release {
             version: version.into(),
             tag: format!("v{version}"),
+            name: format!("kael-v{version}-linux-x86_64"),
             page: "https://github.com/x/y/releases/tag/v1".into(),
             platform: Platform::LinuxX86_64,
             archive_url: "https://h/a".into(),

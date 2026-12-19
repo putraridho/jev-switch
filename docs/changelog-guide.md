@@ -98,7 +98,7 @@ cargo xtask pty
 Commit with a clear, conventional summary:
 
 ```bash
-git commit -am "jev-code 1.4.0: inline steering, delegate tool, and trimmed hints"
+git commit -am "Kael 1.4.0: inline steering, delegate tool, and trimmed hints"
 ```
 
 > [!IMPORTANT]
@@ -106,24 +106,24 @@ git commit -am "jev-code 1.4.0: inline steering, delegate tool, and trimmed hint
 
 ### Step 5: Release with the button, or tag by hand
 
-The simplest way: push the release commit to `main`, then open **Actions → release-jev-code → Run workflow** on GitHub and run it on `main`. It reads the version from `Cargo.toml`, refuses if that tag exists already, builds every platform, tags the commit `vX.Y.Z` with an annotated tag naming the release's theme (the first line of its changelog section), and publishes the release. Steps 5 and 6 below are then done for you. If that version is released already, the run stops with an error saying so: bump the version for a new release, or tick **replace** to rebuild and republish the same version from the newest commit (its tag moves; installs that already have that version are not offered it again).
+The simplest way: push the release commit to `main`, then open **Actions → release-kael → Run workflow** on GitHub and run it on `main`. It reads the version from `Cargo.toml`, refuses if that tag exists already, builds every platform, tags the commit `vX.Y.Z` with an annotated tag naming the release's theme (the first line of its changelog section), and publishes the release. Steps 5 and 6 below are then done for you. If that version is released already, the run stops with an error saying so: bump the version for a new release, or tick **replace** to rebuild and republish the same version from the newest commit (its tag moves; installs that already have that version are not offered it again).
 
 Tagging by hand still works:
 
 ### Step 5b: Git Tag (Avoid Bare Tags!)
 
 > [!WARNING]
-> **Never create a bare tag annotation** like `git tag -a v1.4.0 -m "jev-code 1.4.0"`.
+> **Never create a bare tag annotation** like `git tag -a v1.4.0 -m "Kael 1.4.0"`.
 > GitHub's Tags page (`/tags`) displays the tag annotation message. A generic message makes the tags view look empty and repetitive.
 
 **Always include release highlights in the tag message**:
 
 ```bash
-git tag -a v1.4.0 -m "jev-code 1.4.0: inline steering, delegate tool, and trimmed hints"
+git tag -a v1.4.0 -m "Kael 1.4.0: inline steering, delegate tool, and trimmed hints"
 ```
 
-The release workflow still writes `jev-code X.Y.Z: …` in the tags it makes, so a tag made by hand
-uses the same words until the release files are renamed to Kael.
+The release workflow writes `Kael X.Y.Z: …` in the tags it makes, so a tag made by hand uses the
+same words. Tags from before the rename say `jev-code X.Y.Z: …`.
 
 ### Step 6: Push Commit & Tag to Origin
 
@@ -135,7 +135,7 @@ git push origin main v1.4.0
 
 ### Step 7: The Release Is Published by CI
 
-Pushing the tag (or the **Run workflow** button) starts the `release-jev-code` workflow (`.github/workflows/release.yml`). It checks that the tag matches the version in `Cargo.toml`, builds Kael with `JEV_RELEASE_BUILD=1` for linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64 and windows-x86_64, packages each with `scripts/package-release.sh`, and publishes the GitHub release with `jev-code-v1.4.0-<platform>.tar.gz` and its `.sha256`. The release notes are this version's section of `CHANGELOG.md`. **Do not create the release by hand with `gh release create`**: a release made first has no binaries, and the workflow then fails to create its own.
+Pushing the tag (or the **Run workflow** button) starts the `release-kael` workflow (`.github/workflows/release.yml`). It checks that the tag matches the version in `Cargo.toml`, builds Kael with `JEV_RELEASE_BUILD=1` for linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64 and windows-x86_64, packages each with `scripts/package-release.sh`, and publishes the GitHub release with `jev-code-v1.4.0-<platform>.tar.gz` and its `.sha256`. The release notes are this version's section of `CHANGELOG.md`. **Do not create the release by hand with `gh release create`**: a release made first has no binaries, and the workflow then fails to create its own.
 
 Installed releases pick it up with `/update`, and `scripts/install-release.sh` installs it fresh. Watch the run with `gh run watch`.
 
@@ -158,4 +158,4 @@ kael doctor
 | `- Fixed bug in turn.rs`        | `- **Turn steering cancellation**: A cancelled turn drops running CLI futures immediately, disarming background process groups cleanly.`          |
 | `- Round 10 fixes`              | `- **Settings validation**: A project's \`.claude/settings.json\` is tracked by hash; changes require explicit re-approval via \`/hooks trust\`.` |
 | `- Tag: v1.4.0`                 | `- **In-app updates (\`/update\`)\*\*: Added \`/update\` to fast-forward from \`origin/main\` without losing local uncommitted work.`             |
-| `git tag -a v1.4.0 -m "v1.4.0"` | `git tag -a v1.4.0 -m "jev-code 1.4.0: inline steering, delegate MCP server, and trimmed hints"`                                                  |
+| `git tag -a v1.4.0 -m "v1.4.0"` | `git tag -a v1.4.0 -m "Kael 1.4.0: inline steering, delegate MCP server, and trimmed hints"`                                                      |

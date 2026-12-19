@@ -39,8 +39,8 @@ native package or app for your system, asking for `sudo` when the package needs 
 root, or `--uninstall` to remove it. To build from a clone, run `./scripts/install.sh`. More in the [guide](docs/guide.md#install).
 
 Kael used to be called jev-code. The old commands (`jev-code`, `jev-claude` and the rest) still
-work, and your settings, key and sessions carry over on the first start. The download files and
-packages keep the jev-code name for now.
+work, and your settings, key and sessions carry over on the first start. Installing the Kael
+package replaces the jev-code one.
 
 You also need at least one provider CLI installed and signed in: Claude Code, Codex, Antigravity (Gemini), Grok, or DeepSeek.
 

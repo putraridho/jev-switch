@@ -24,7 +24,7 @@ it aside.
 
 Install: `irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex`.
 It runs the release's MSI for 64-bit or 32-bit Windows, which puts `kael.exe`, `kael-claude.cmd`
-and the rest (and the orchestrate mod) in `Program Files\jev-code` and adds it to `PATH`; with
+and the rest (and the orchestrate mod) in `Program Files\Kael` and adds it to `PATH`; with
 `-Portable` it unpacks the zip into `%USERPROFILE%\.local\bin` instead, without administrator
 rights. Settings and state use the same `.local` folders as on Unix, under `%USERPROFILE%`.
 Uninstall with `install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]` (Portable removes the
