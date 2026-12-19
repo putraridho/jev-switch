@@ -165,11 +165,11 @@ fn a_turn_without_token_usage_finishes_with_consumption_unavailable() {
         let b = backend();
         open_thread(&b, &req(None));
         let item = |method: &str, item: serde_json::Value| b.parse_line(&note(method, json!({"item": item})));
-        let mcp = json!({"type": "mcpToolCall", "id": "m", "server": "jev", "tool": "delegate", "arguments": {"brief": "write parser"}, "status": "inProgress"});
+        let mcp = json!({"type": "mcpToolCall", "id": "m", "server": "kael", "tool": "delegate", "arguments": {"brief": "write parser"}, "status": "inProgress"});
         assert_eq!(item("item/started", mcp), vec![Event::Tool("delegate write parser".into())]);
-        let mcp_done = json!({"type": "mcpToolCall", "id": "m", "server": "jev", "tool": "delegate", "status": "completed", "result": {"content": [{"type": "text", "text": "worker w1: done"}]}});
+        let mcp_done = json!({"type": "mcpToolCall", "id": "m", "server": "kael", "tool": "delegate", "status": "completed", "result": {"content": [{"type": "text", "text": "worker w1: done"}]}});
         assert_eq!(item("item/completed", mcp_done), vec![Event::ToolResult { ok: true, text: "worker w1: done".into(), exit: None }]);
-        let mcp_failed = json!({"type": "mcpToolCall", "id": "m", "server": "jev", "tool": "delegate", "status": "failed", "error": {"message": "user cancelled MCP tool call"}});
+        let mcp_failed = json!({"type": "mcpToolCall", "id": "m", "server": "kael", "tool": "delegate", "status": "failed", "error": {"message": "user cancelled MCP tool call"}});
         assert_eq!(item("item/completed", mcp_failed), vec![Event::ToolResult { ok: false, text: "user cancelled MCP tool call".into(), exit: None }], "the reason a call failed reaches the turn");
 
         assert_eq!(item("item/started", json!({"type": "webSearch", "id": "w", "query": "rust 1.83 release"})), vec![Event::Tool("web_search rust 1.83 release".into())]);

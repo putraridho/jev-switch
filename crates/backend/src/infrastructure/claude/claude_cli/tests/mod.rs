@@ -59,7 +59,7 @@ fn req(session: Option<&str>) -> TurnRequest {
 
 fn attachment() -> McpAttachment {
     McpAttachment {
-        name: "jev".into(),
+        name: "kael".into(),
         command: "/bin/delegate_mcp".into(),
         args: vec!["--dir".into(), "/repo".into()],
         config_path: "/state/mcp.json".into(),

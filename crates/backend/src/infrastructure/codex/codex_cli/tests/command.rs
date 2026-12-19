@@ -36,7 +36,7 @@ use super::*;
     fn every_turn_runs_the_app_server_in_the_project_with_goals_off_and_no_deprecated_overrides() {
         let mut b = backend().with_network(true);
         b.set_effort(crate::Effort::High);
-        b.attach_mcp(&McpAttachment { name: "jev".into(), command: "/bin/delegate_mcp".into(), args: vec![], config_path: "/x.json".into() });
+        b.attach_mcp(&McpAttachment { name: "kael".into(), command: "/bin/delegate_mcp".into(), args: vec![], config_path: "/x.json".into() });
         for session in [None, Some("thread-1")] {
             let cmd = b.command(&TurnRequest { extra_dirs: vec!["/opt/data".into()], ..req(session) });
             assert_eq!(args(&cmd), ["app-server", "--disable", "goals"], "a resumed turn runs the same server, and nothing goes as a -c override");
@@ -67,20 +67,20 @@ use super::*;
         assert!(b.supports_mcp());
         assert_eq!(config(&b, &req(None))["mcp_servers"], serde_json::Value::Null);
         b.attach_mcp(&McpAttachment {
-            name: "jev".into(),
+            name: "kael".into(),
             command: "/bin/delegate_mcp".into(),
             args: vec!["--dir".into(), "/my repo".into()],
             config_path: "/x.json".into(),
         });
         for session in [None, Some("t1")] {
-            let server = &config(&b, &req(session))["mcp_servers"]["jev"];
+            let server = &config(&b, &req(session))["mcp_servers"]["kael"];
             assert_eq!(server["command"], "/bin/delegate_mcp", "{server}");
             assert_eq!(server["args"], serde_json::json!(["--dir", "/my repo"]), "a quoted argument stays one argument");
             assert_eq!(server["tool_timeout_sec"], 3600, "a delegate call outlives codex's 60 s default");
         }
         for mode in [Mode::Ask, Mode::Edit, Mode::Plan, Mode::Auto] {
             for session in [None, Some("t1")] {
-                let server = &config(&b, &TurnRequest { mode, ..req(session) })["mcp_servers"]["jev"];
+                let server = &config(&b, &TurnRequest { mode, ..req(session) })["mcp_servers"]["kael"];
                 let approved = server["default_tools_approval_mode"] == "approve";
                 assert_eq!(approved, matches!(mode, Mode::Edit | Mode::Auto), "{mode}: headless codex refuses MCP tools unless pre-approved, but ask mode asks: {server}");
             }
@@ -99,7 +99,7 @@ use super::*;
         };
         let mut with_mcp = backend();
         with_mcp.attach_mcp(&McpAttachment {
-            name: "jev".into(),
+            name: "kael".into(),
             command: "/bin/delegate_mcp".into(),
             args: vec!["--dir".into(), "/repo".into()],
             config_path: "/state/mcp.json".into(),

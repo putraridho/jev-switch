@@ -1,5 +1,5 @@
 //! The catch-all route: forwards every request to Anthropic, swapping in the routed model
-//! for `jev-code` and streaming the response back unchanged while the usage tap reads it.
+//! for `kael` (or `jev-code`) and streaming the response back unchanged while the usage tap reads it.
 
 use std::sync::Arc;
 use std::time::Instant;

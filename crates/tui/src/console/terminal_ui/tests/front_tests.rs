@@ -71,7 +71,7 @@ fn edits_join_the_run_with_their_lines_and_a_worker_call_stands_alone() {
     c.event(&Event::Tool("Edit src/a.rs".into()));
     c.event(&Event::Edit { path: "/p/src/a.rs".into(), removed: vec!["x".into()], added: vec!["y".into(), "z".into()] });
     c.event(&Event::ToolResult { ok: true, text: "updated".into(), exit: None });
-    c.event(&Event::Tool("mcp__jev__delegate write the tests".into()));
+    c.event(&Event::Tool("mcp__kael__delegate write the tests".into()));
     c.event(&Event::Text("done".into()));
     c.end_turn();
     let e = printed(&mut heard);

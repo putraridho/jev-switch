@@ -26,7 +26,7 @@ function engine(on: On, s: Setup = {}) {
   const sent: { url: string; body: string }[] = []
   on('command.register', () => ({ value: { command: 'orchestrate' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.model', () => ({ value: s.model ?? 'jev-code[1m]' }))
+  on('session.model', () => ({ value: s.model ?? 'kael[1m]' }))
   on('session.id', () => ({ value: 'sess-1' }))
   on('session.messages', () => ({ value: s.messages ?? [] }) as never)
   on('env.get', (_, e) => ({ value: e.name === 'JEV_ORCH_DEFAULT' ? s.envDefault : 'http://127.0.0.1:18780' }))

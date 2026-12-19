@@ -1,4 +1,4 @@
-# kael-claude for Windows: the normal Claude Code interface with a "Jev Code" model that routes
+# kael-claude for Windows: the normal Claude Code interface with a "Kael" model that routes
 # each turn (Sonnet, or Opus for hard and security work) through kael-gateway. Starts the gateway
 # if it isn't running. Plain `claude` is unaffected. The same as scripts/kael-claude (bash),
 # including looking each program up under its older jev-* name too.
@@ -41,11 +41,11 @@ if (-not (Test-GatewayUp)) {
 
 $env:ANTHROPIC_BASE_URL = "http://$addr"
 $env:CLAUDE_CODE_GATEWAY_HINT_HEADERS = '1'
-$env:ANTHROPIC_CUSTOM_MODEL_OPTION = 'jev-code[1m]'
-$env:ANTHROPIC_CUSTOM_MODEL_OPTION_NAME = 'Jev Code'
+$env:ANTHROPIC_CUSTOM_MODEL_OPTION = 'kael[1m]'
+$env:ANTHROPIC_CUSTOM_MODEL_OPTION_NAME = 'Kael'
 $env:ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION = 'Routes each turn: Sonnet, or Opus for hard and security work'
 
-# The delegate tool (MCP server `jev`), per project folder; JEV_DELEGATE=off skips it. Written with
+# The delegate tool (MCP server `kael`), per project folder; JEV_DELEGATE=off skips it. Written with
 # `=` so a prompt typed after `--mcp-config <file>` is not read as another config file.
 $mcp = @()
 $delegate = Get-Command kael-delegate-mcp -ErrorAction SilentlyContinue
@@ -55,7 +55,7 @@ if (($env:JEV_DELEGATE -ne 'off') -and $delegate) {
     $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($PWD.Path))
     $key = (($bytes | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 12)
     $cfg = Join-Path $state "mcp-delegate-claude-$key.json"
-    $config = @{ mcpServers = @{ jev = @{ command = $delegate.Source; args = @('--dir', $PWD.Path) } } }
+    $config = @{ mcpServers = @{ kael = @{ command = $delegate.Source; args = @('--dir', $PWD.Path) } } }
     $config | ConvertTo-Json -Depth 5 | Set-Content -Path $cfg -Encoding UTF8
     $mcp = @("--mcp-config=$cfg")
 }
@@ -79,5 +79,5 @@ $candidates = @(
 $mod = $candidates | Where-Object { Test-Path $_ -PathType Container } | Select-Object -First 1
 $plugin = @()
 if ($mod) { $plugin = @('--plugin-dir', $mod) }
-& claude @mcp --model 'jev-code[1m]' @plugin @args
+& claude @mcp --model 'kael[1m]' @plugin @args
 exit $LASTEXITCODE

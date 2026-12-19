@@ -57,12 +57,12 @@ jev-chat                           # after scripts/install.sh; or: cargo run --b
 
 ```bash
 ./scripts/install.sh
-cd ~/some-project && jev-claude     # normal Claude Code, with "Jev Code" selected in /model
+cd ~/some-project && jev-claude     # normal Claude Code, with "Kael" selected in /model
 ```
 
 `jev-claude` starts `jev-gateway` (a local Anthropic-format gateway on
 127.0.0.1:18780) if needed, then runs `claude` with `ANTHROPIC_BASE_URL` pointing at
-it and a custom `/model` entry, **Jev Code** (`ANTHROPIC_CUSTOM_MODEL_OPTION`). Your
+it and a custom `/model` entry, **Kael** (`ANTHROPIC_CUSTOM_MODEL_OPTION`, the model `kael`; `jev-code` still works). Your
 claude.ai / Max login passes through unchanged; plain `claude` is unaffected. The gateway
 answers only local callers: a request with an `Origin` header (any web page) or a `Host` that
 is not `localhost`/`127.0.0.1`/`[::1]` gets 403, a request without credentials is passed on
@@ -70,7 +70,7 @@ without being routed, at most `JEV_GATEWAY_MAX_INFLIGHT` (32) requests run at on
 non-loopback `JEV_GATEWAY_ADDR` is refused unless `JEV_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `jev-delegate-mcp` is installed, `jev-claude` also attaches it to Claude
-Code as the MCP server `jev` (`mcp__jev__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
+Code as the MCP server `kael` (`mcp__kael__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
 hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity,
 Grok and DeepSeek); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `jev-code`
@@ -100,7 +100,7 @@ starts `jev-claude` without it.
 - A routing judgment takes about 0.5 s. If Jev doesn't answer within
   `JEV_TIMEOUT_MS` (default 3000), the turn goes ahead on its current model.
 - Picking Sonnet or Opus in `/model` bypasses routing for that session.
-- With **Jev Code** selected, naming a Claude model in a message ("use opus", "don't use
+- With **Kael** selected, naming a Claude model in a message ("use opus", "don't use
   opus", "never use opus") applies to that turn (see
   [Asking in your message](#asking-in-your-message)). The gateway only answers with Claude;
   asking for another provider changes nothing here.
@@ -1491,8 +1491,8 @@ docker compose run --rm dev scripts/check.sh
 - `src/transcript.rs` — the one canonical conversation history.
 - `src/bin/chat.rs` — interactive router REPL.
 - `src/bin/tune.rs` — threshold calibration (the sweep).
-- `src/bin/gateway.rs` — local gateway that adds the Jev Code model to Claude Code.
-- `scripts/kael-claude` — launcher: starts the gateway and opens Claude Code on Jev Code.
+- `src/bin/gateway.rs` — local gateway that adds the Kael model to Claude Code.
+- `scripts/kael-claude` — launcher: starts the gateway and opens Claude Code on the Kael model.
 - `src/bin/code.rs` — thin shell for the routed coding agent (arguments, terminal, the loop);
   `src/cli.rs` parses arguments, `src/repl.rs` runs commands and turns (Ctrl-C included),
   `src/console.rs` prints a turn and the live status line, `src/lineedit.rs` is the line editor

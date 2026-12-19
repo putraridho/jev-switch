@@ -24,8 +24,8 @@ use jev_catalog::domain::model_table::{ModelSpec, Tier};
 use jev_judgment::domain::orchestration::Orchestration;
 use jev_judgment::domain::thresholds::CODE_ORCH_TRIGGER_P;
 
-/// The MCP server name; the tools reach the planner as `mcp__jev__delegate` etc.
-pub const MCP_NAME: &str = "jev";
+/// The MCP server name; the tools reach the planner as `mcp__kael__delegate` etc.
+pub const MCP_NAME: &str = "kael";
 /// The binary that serves the delegate tool (`src/bin/delegate_mcp.rs`).
 pub const DELEGATE_BIN: &str = "delegate_mcp";
 /// The name the installers give it next to `kael`; [`Setup::detect`] finds every name.
@@ -468,7 +468,7 @@ mod tests {
     fn attachment_names_the_project_and_planner() {
         let opus = spec(Claude, "claude-opus-5-5");
         let a = attachment(Path::new("/bin/delegate_mcp"), Path::new("/repo"), opus, &[], None, Path::new("/state"), 42);
-        assert_eq!(a.name, "jev");
+        assert_eq!(a.name, "kael");
         assert_eq!(a.args, ["--dir", "/repo", "--planner", "claude:claude-opus-5-5"]);
         assert_eq!(a.config_path, Path::new("/state/mcp-delegate-42.json"));
         let avoid = ["codex:gpt-6.2-sol".to_string(), "grok:grok-4.7".to_string()];

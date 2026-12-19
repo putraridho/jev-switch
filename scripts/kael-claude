@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kael-claude: the normal Claude Code interface with a "Jev Code" model that routes
+# kael-claude: the normal Claude Code interface with a "Kael" model that routes
 # each turn (Sonnet, or Opus for hard and security work) through kael-gateway.
 # Starts the gateway if it isn't running. Plain `claude` is unaffected. Installs from before
 # the rename have only the older jev-* names, so each program is looked up under both.
@@ -26,10 +26,10 @@ if ! up; then
 fi
 export ANTHROPIC_BASE_URL="http://$ADDR"
 export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
-export ANTHROPIC_CUSTOM_MODEL_OPTION="jev-code[1m]"
-export ANTHROPIC_CUSTOM_MODEL_OPTION_NAME="Jev Code"
+export ANTHROPIC_CUSTOM_MODEL_OPTION="kael[1m]"
+export ANTHROPIC_CUSTOM_MODEL_OPTION_NAME="Kael"
 export ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION="Routes each turn: Sonnet, or Opus for hard and security work"
-# The delegate tool (MCP server `jev`): Claude Code can hand self-contained pieces to workers on
+# The delegate tool (MCP server `kael`): Claude Code can hand self-contained pieces to workers on
 # your other subscriptions (Codex, Antigravity ...), each in its own git worktree, and merge the
 # diffs it reviewed. Needs kael-delegate-mcp (installed beside kael); JEV_DELEGATE=off skips it.
 # The config is per project folder and rewritten each start (the content is the same for every
@@ -44,7 +44,7 @@ fi
 if [ -n "${key:-}" ]; then
   cfg="$STATE/mcp-delegate-claude-$key.json"
   json() { local s=${1//\\/\\\\}; printf '"%s"' "${s//\"/\\\"}"; }
-  (umask 077; printf '{"mcpServers":{"jev":{"command":%s,"args":["--dir",%s]}}}\n' "$(json "$DELEGATE")" "$(json "$PWD")" >"$cfg")
+  (umask 077; printf '{"mcpServers":{"kael":{"command":%s,"args":["--dir",%s]}}}\n' "$(json "$DELEGATE")" "$(json "$PWD")" >"$cfg")
   mcp=("--mcp-config=$cfg")
 fi
 for a in "$@"; do
@@ -61,4 +61,4 @@ for MOD in "$DATA/kael/mods/kael-orchestrate" "$SHARE/kael/mods/kael-orchestrate
   if [ -d "$MOD" ]; then plugin=(--plugin-dir "$MOD"); break; fi
 done
 clear_screen
-exec claude ${mcp[@]+"${mcp[@]}"} --model 'jev-code[1m]' ${plugin[@]+"${plugin[@]}"} "$@"
+exec claude ${mcp[@]+"${mcp[@]}"} --model 'kael[1m]' ${plugin[@]+"${plugin[@]}"} "$@"

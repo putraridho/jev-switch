@@ -72,7 +72,7 @@ mod tests {
         let a = tools(&["Edit /r/a.rs", "edit /r/b c.rs", "MultiEdit src/x.rs"]);
         assert_eq!(a.written, ["/r/a.rs", "/r/b c.rs", "src/x.rs"]);
         assert!(!a.opaque);
-        for opaque in ["Bash cargo test", "shell ls", "Task", "NotebookEdit", "Edit", "mcp__jev__delegate x"] {
+        for opaque in ["Bash cargo test", "shell ls", "Task", "NotebookEdit", "Edit", "mcp__kael__delegate x"] {
             assert!(tools(&[opaque]).opaque, "{opaque}");
         }
         assert!(tools(&[&format!("Edit /{}", "x".repeat(150))]).opaque, "a cut-off path cannot be matched");

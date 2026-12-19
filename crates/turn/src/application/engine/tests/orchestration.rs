@@ -37,7 +37,7 @@ async fn a_multi_part_top_route_runs_on_a_planner_with_the_delegate_tool() {
     let attached = r.attached.lock().unwrap().clone();
     assert_eq!(attached.len(), 1);
     assert_eq!(attached[0].0, top);
-    assert_eq!(attached[0].1.name, "jev");
+    assert_eq!(attached[0].1.name, "kael");
     assert!(started[0].prompt.contains("`delegate` tool") && started[0].prompt.contains("rebuild the whole importer"));
     assert!(r.ui.routes[0].contains("orchestrating") && r.ui.routes[0].contains("Jev picks the workers"), "{:?}", r.ui.routes);
 }
@@ -111,7 +111,7 @@ async fn the_mcp_config_file_for_claude_code_is_written_before_the_planner_start
     let path = r.attached.lock().unwrap()[0].1.config_path.clone();
     assert!(path.starts_with(&dir));
     let json: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(json["mcpServers"]["jev"]["command"], "/bin/delegate_mcp");
+    assert_eq!(json["mcpServers"]["kael"]["command"], "/bin/delegate_mcp");
     std::fs::remove_dir_all(&dir).ok();
 }
 
