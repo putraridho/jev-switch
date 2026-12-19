@@ -161,6 +161,12 @@ const KEY_NAMES: [&str; 2] = ["TYPESAFE_API_KEY", "JEV_API_KEY"];
 
 /// The environment wins over the key file (so a shell override works); the file is
 /// what lets installed binaries work from any directory without sourcing anything.
+/// The Jev key this machine uses (`TYPESAFE_API_KEY` or `JEV_API_KEY`, in the environment or
+/// the key file), for a probe that calls Jev itself.
+pub fn saved_key() -> Option<String> {
+    key_lookup()
+}
+
 fn key_lookup() -> Option<String> {
     KEY_NAMES.iter().find_map(|n| kael_shared::infrastructure::env_file::from_env(n)).or_else(|| kael_shared::infrastructure::env_file::from_file_any(&KEY_NAMES))
 }

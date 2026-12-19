@@ -109,6 +109,17 @@ impl Router {
         self
     }
 
+    /// What [`Router::classify`] sends Jev, as `(state, questions)`, for a probe that sends it
+    /// itself (the image probe adds an image to the state). [`Router::read_tier`] reads the answer.
+    pub fn tier_request(request: &str, recent_context: &str) -> (Value, Value) {
+        (questions::request_state(request, recent_context), json!({ SOLO: questions::code_tier_question() }))
+    }
+
+    /// The tier answer in the `answers` of a [`Router::tier_request`].
+    pub fn read_tier(answers: &Value) -> Result<ChoiceAnswer> {
+        decode_choice(answers, SOLO)
+    }
+
     /// The single routing judgment, shared by `route` (production) and `tune`
     /// (calibration) so both evaluate the exact same question.
     pub async fn classify(&self, request: &str, recent_context: &str) -> Result<ChoiceAnswer> {
