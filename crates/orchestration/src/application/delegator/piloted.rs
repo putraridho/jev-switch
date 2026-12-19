@@ -19,7 +19,7 @@ use crate::domain::worker_step::WorkerStep;
 /// How often the inbox is looked at, and whether the person still watches a waiting question.
 pub(super) const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// A question stands this long after the person stops watching; then the rule answers.
-pub(super) const UNWATCHED_GRACE: Duration = Duration::from_secs(30);
+pub(super) const UNWATCHED_GRACE: Duration = crate::domain::worker_pilot::UNWATCHED_GRACE;
 /// A worker that cannot take a message mid-turn restarts once the person has been quiet this
 /// long, so several messages in a row cost one restart, not one each.
 pub(super) const QUIET: Duration = Duration::from_secs(2);

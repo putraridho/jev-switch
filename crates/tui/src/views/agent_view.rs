@@ -74,7 +74,7 @@ impl Row {
         let live = w.status().live();
         let group = if pinned {
             Group::Pinned
-        } else if w.asks {
+        } else if w.asks.is_some() {
             Group::NeedsYou
         } else if live {
             Group::Working
@@ -91,7 +91,7 @@ impl Row {
             group,
             age_ms: w.age_ms,
             workspace: workspace.to_string(),
-            approval: w.asks.then(|| w.activity.clone().unwrap_or_else(|| "a question for you".to_string())),
+            approval: w.asks.as_ref().map(|q| format!("{} {}", q.tool, q.detail).trim().to_string()),
             last_prompt: (!w.part.title.is_empty()).then(|| w.part.title.clone()),
             steps: w.tools,
         }

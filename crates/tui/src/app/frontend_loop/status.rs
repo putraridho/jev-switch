@@ -84,13 +84,13 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
             state: w.state,
             failure: None,
             files: Vec::new(),
-            asks: false,
+            asks: None,
         })
         .collect();
     let collected = conversation.map(|c| collected_workers(project, c, &open)).unwrap_or_default();
     if let Some(state) = state_dir {
         for w in open.iter_mut().filter(|w| w.running) {
-            w.asks = kael_orchestration::infrastructure::worker_pilot_file::question(state, &w.id).is_some();
+            w.asks = asked(state, &w.id);
         }
     }
     let since = since_ms.or_else(|| open.iter().map(|w| now.saturating_sub(w.age_ms)).min());
@@ -101,6 +101,15 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
         }
     }
     (crate::views::team::with_failures(open, failed_chips(rows)), collected)
+}
+
+/// The question running worker `id` (under `state`) waits on the person for, and how long
+/// until its rules answer it if nobody opens the worker.
+fn asked(state: &std::path::Path, id: &str) -> Option<crate::app::screen_state::Asked> {
+    use kael_orchestration::infrastructure::worker_pilot_file::{answers_in, question};
+    let q = question(state, id)?;
+    let answers_in_ms = answers_in(state, id).map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    Some(crate::app::screen_state::Asked { tool: q.tool, detail: q.detail, answers_in_ms })
 }
 
 /// What a worker that started at `created_ms` did while its conversation was away (`taken`):
@@ -168,7 +177,7 @@ fn failed_chips(rows: Vec<kael_orchestration::infrastructure::delegation_log::De
                 state: WorkerState::Failed,
                 failure: d.error.or(d.error_kind).map(|e| e.lines().next().unwrap_or_default().to_string()),
                 files: Vec::new(),
-                asks: false,
+                asks: None,
                 away: None,
             })
         })
