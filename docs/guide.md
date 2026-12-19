@@ -82,11 +82,12 @@ without being routed, at most `KAEL_GATEWAY_MAX_INFLIGHT` (32) requests run at o
 non-loopback `KAEL_GATEWAY_ADDR` is refused unless `KAEL_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `kael-delegate-mcp` is installed, `kael-claude` also attaches it to Claude
-Code as the MCP server `kael` (`mcp__kael__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
+Code as the MCP server `kael` (`mcp__kael__list_models`, `delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
 hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity,
 Grok and DeepSeek); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `kael`
-(see "Orchestration across providers"; Jev picks the worker, the tool has no model parameter).
+(see "Orchestration across providers"; Kael picks every worker, and Claude cannot choose its
+provider or model). [The delegate server](delegate-server.md) lists every tool and input.
 Claude Code asks before each use like any MCP tool. The server's config is written to
 `<state dir>/mcp-delegate-claude-<folder hash>.json` (0600) at each start. `KAEL_DELEGATE=off`
 starts `kael-claude` without it.
@@ -1276,7 +1277,7 @@ conversation whose planner started it (its saved session's name), and reloaded a
 by that conversation only. `/agents`, `/workflows` and the worker rows above the box list only
 this conversation's workers, so Kael in another terminal, even in the same folder, never
 shows or adopts them. Checkouts older than 24 hours and unlisted worker checkouts under `worktrees/` are removed at
-startup (only folders named like a worker's own, `w<tag>-<n>`) and `git worktree prune` runs. **Automatic worker selection by default, with optional explicit targeting:** omitting `provider`, `model`, and `effort` on `delegate` lets Jev choose the worker model automatically using hard rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs never go to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls read-only may use Light only if Jev agrees it does not edit), workers are spread across providers by plan usage and by workers already running, a provider whose plan window is fully used (as it last reported) is not a worker option until the window resets, and a worker that hits a limit, a login or an entitlement failure is retried once on the next pick. When the planner wants a specific harness or model (for example, a multi-model review), it can call `list_models` to see ready providers and pass optional `provider`, `model`, and/or `effort` (`low`, `medium`, `high`) on `delegate`; explicit targets still enforce readiness, spent-plan exclusion, and security rules. `wait` also accepts `any: true` to return as soon as at least one worker finishes instead of waiting for every running task. Planners can be claude, codex,
+startup (only folders named like a worker's own, `w<tag>-<n>`) and `git worktree prune` runs. **Kael picks every worker:** the planner never chooses a worker's provider or model, whichever client it is, and `delegate` refuses a call that names either. Kael picks using hard rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs never go to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls read-only may use Light only if Jev agrees it does not edit), workers are spread across providers by plan usage and by workers already running, a provider whose plan window is fully used (as it last reported) is not a worker option until the window resets, and a worker that hits a limit, a login or an entitlement failure is retried once on the next pick. The planner may pass `effort` (`low`, `medium`, `high`) on `delegate`, and `list_models` shows what Kael can pick from right now, for information only. `wait` also accepts `any: true` to return as soon as at least one worker finishes instead of waiting for every running task. Planners can be claude, codex,
 and deepseek: gemini and grok cannot take the tool yet, so they are never chosen as
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`
