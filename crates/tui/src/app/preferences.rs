@@ -1,4 +1,4 @@
-//! Choices that carry over to the next `jev-code`: what the person set with `/mode`,
+//! Choices that carry over to the next `kael`: what the person set with `/mode`,
 //! `/model`, `/effort`, `/verify`, `/orchestrate`, `/provider` and `/thinking` (or Shift-Tab)
 //! stays set. One small file each in the state folder, replaced whole so a crash never leaves
 //! half a word; a missing or unreadable file is no choice at all, and the environment or the

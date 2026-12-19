@@ -16,7 +16,7 @@ fn full_screen_is_the_header_on_top_the_chat_beside_the_panel_and_the_box_at_the
     let (f, pane) = render_full(&a, 140, 40, Instant::now(), OFF);
     assert_eq!(f.rows.len(), 40);
     assert!(f.rows.iter().all(|r| display_width(r) < 140), "no row reaches the last column");
-    assert!(f.rows[0].starts_with("JEV ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto"), "{}", f.rows[0]);
+    assert!(f.rows[0].starts_with("KAEL ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto"), "{}", f.rows[0]);
     let cw = chat_width(140);
     assert_eq!(f.rows[pane], format!("{:cw$} ┊ ", "three"));
     assert!(f.rows[1].contains(" ┊ ") && f.rows[2].ends_with(" ┊ THIS TURN ────────────────────────"), "{}", f.rows[2]);

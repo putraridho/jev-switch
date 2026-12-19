@@ -59,7 +59,7 @@ impl JevTransport for TypeSafe {
 impl TypeSafe {
     pub fn from_env() -> Result<Self> {
         let key = key_lookup()
-            .context("Jev key not found: run `jev-code key` to add one, or set JEV_API_KEY")?;
+            .context("Jev key not found: run `kael key` to add one, or set JEV_API_KEY")?;
         let url = endpoint(jev_shared::infrastructure::env_file::lookup("JEV_TYPESAFE_URL").as_deref());
         let model = model(jev_shared::infrastructure::env_file::lookup("JEV_MODEL").as_deref());
         Ok(Self { key, url, http: std::sync::OnceLock::new(), mask: false, model })

@@ -1,6 +1,6 @@
 //! Layered settings and profiles.
 //!
-//! Settings are the `KEY=VALUE` names jev-code already reads from the environment
+//! Settings are the `KEY=VALUE` names Kael already reads from the environment
 //! (`JEV_BELL`, `JEV_CHAINS`, ...). Three files add to them, lowest first:
 //!
 //! 1. `<config folder>/config.env`: the person's defaults;

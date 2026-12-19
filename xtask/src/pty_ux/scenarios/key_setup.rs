@@ -1,4 +1,4 @@
-//! Scenarios: `jev-code key` (add, check, show, remove) and the first start's one question.
+//! Scenarios: `kael key` (add, check, show, remove) and the first start's one question.
 
 use super::prelude::*;
 
@@ -39,7 +39,7 @@ fn key_asks_without_showing_the_key_checks_it_and_saves_it_owner_only(w: &World)
     p.expect("Key saved. Jev accepted it.", 15, "the key was checked with Jev")?;
     p.expect("~/.kael.env", 15, "where it went")?;
     p.expect("only you can read it", 15, "who can read it")?;
-    p.expect("jev-code key remove", 15, "how to remove it")?;
+    p.expect("kael key remove", 15, "how to remove it")?;
     let code = p.wait_exit(10)?;
     let text = read(&key_file(w))?;
     if code != 0 || text != format!("# my keys\nDEEPSEEK_API_KEY=d\nJEV_API_KEY={KEY}\n") {

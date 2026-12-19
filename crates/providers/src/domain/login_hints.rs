@@ -50,8 +50,8 @@ pub fn login_instruction(provider: ProviderId) -> String {
 /// What the user can do about a provider blocked as unsupported (`BlockReason::Unsupported`) for `provider`.
 pub fn unsupported_hint(provider: ProviderId) -> &'static str {
     match provider {
-        ProviderId::Gemini => "is retired by Google: install Antigravity (agy) and log in there, then restart jev-code",
-        _ => "is no longer accepted by its service: update or replace the CLI, then restart jev-code",
+        ProviderId::Gemini => "is retired by Google: install Antigravity (agy) and log in there, then restart Kael",
+        _ => "is no longer accepted by its service: update or replace the CLI, then restart Kael",
     }
 }
 

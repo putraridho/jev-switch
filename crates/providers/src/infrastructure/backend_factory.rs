@@ -20,7 +20,7 @@ pub fn backend_for(provider: ProviderId) -> Box<dyn Backend> {
     build_backend(provider, Run::Plain)
 }
 
-/// [`backend_for`] for the `jev-code` session: the Claude Code CLIs (Claude, DeepSeek)
+/// [`backend_for`] for the `kael` session: the Claude Code CLIs (Claude, DeepSeek)
 /// ask the host about tool approvals and know where they run. The other CLIs are the same
 /// as in [`backend_for`]: they have no host approval protocol, Codex's sandbox decides.
 pub fn session_backend_for(provider: ProviderId) -> Box<dyn Backend> {
@@ -53,10 +53,10 @@ fn grok_backend() -> GrokBackend {
     GrokBackend::grok().with_env(key_home::with_key_home(auth_env(&envfile::lookup), &envfile::lookup))
 }
 
-/// The backends of a `jev-code` run: [`session_backend_for`] when someone can answer an
+/// The backends of a `kael` run: [`session_backend_for`] when someone can answer an
 /// approval question (`can_ask`: a session on a terminal), else [`backend_for`]. A run nobody
 /// can answer (`-p`, piped input) must not use the host prompt protocol: every question would
-/// be denied, and the model would be told "jev-code asks the user" when nobody will. Plain
+/// be denied, and the model would be told "Kael asks the user" when nobody will. Plain
 /// `claude -p` decides with the allowed tools and the permission mode instead.
 pub fn run_backends(can_ask: bool) -> fn(ProviderId) -> Box<dyn Backend> {
     if can_ask {

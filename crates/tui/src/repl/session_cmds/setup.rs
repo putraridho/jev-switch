@@ -112,7 +112,7 @@ impl Repl {
             self.console.out(&format!("  {}", style.dim(&line)));
         }
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Not updated: asking needs a terminal. Run `jev-code update` in one.", Notice::NeedsYou.paint(style)));
+            self.console.out(&format!("{} Not updated: asking needs a terminal. Run `kael update` in one.", Notice::NeedsYou.paint(style)));
             return;
         };
         if !confirm.confirm(question) {
@@ -121,7 +121,7 @@ impl Repl {
         }
         let console = &self.console;
         match action.run(&mut |line| console.out(&format!("  {}", style.dim(&crate::render::clean(line))))) {
-            Ok(version) => self.console.out(&format!("{} jev-code {version} is installed. Restart jev-code to use it (this session keeps running the old one).", Notice::Done.paint(style))),
+            Ok(version) => self.console.out(&format!("{} Kael {version} is installed. Restart Kael to use it (this session keeps running the old one).", Notice::Done.paint(style))),
             Err(why) => self.console.out(&format!("{} {why}", Notice::Failed.paint(style))),
         }
     }
@@ -140,7 +140,7 @@ impl Repl {
             }
         };
         if let Some(kind) = &plan.package {
-            self.console.out(&format!("{} this jev-code was installed from the .{kind} package, so its package manager removes it:", Notice::NeedsYou.paint(style)));
+            self.console.out(&format!("{} this copy of Kael was installed from the .{kind} package, so its package manager removes it:", Notice::NeedsYou.paint(style)));
             self.console.out(&format!("  {}", style.bold(&uninstall::package_command(kind))));
             return;
         }
@@ -154,10 +154,10 @@ impl Repl {
         }
         self.console.out(&format!("  {}", style.dim("settings, API key, sessions and the audit log stay")));
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Not uninstalled: asking needs a terminal. Run `jev-code uninstall --yes` in one.", Notice::NeedsYou.paint(style)));
+            self.console.out(&format!("{} Not uninstalled: asking needs a terminal. Run `kael uninstall --yes` in one.", Notice::NeedsYou.paint(style)));
             return;
         };
-        if !confirm.confirm("Uninstall jev-code now? [y/N] ") {
+        if !confirm.confirm("Uninstall Kael now? [y/N] ") {
             self.console.out(&format!("  {}", style.dim("Left as it is.")));
             return;
         }
@@ -167,9 +167,9 @@ impl Repl {
                 self.console.out(&format!("{} removed {} {plural}{}", Notice::Done.paint(style), outcome.removed.len(), if outcome.mods_removed { " and the orchestrate mod" } else { "" }));
                 if let Some(running) = outcome.running_left {
                     let shown = tilde(&running, home.as_deref());
-                    self.console.out(&format!("  {}", style.dim(&format!("{} is the running program; close jev-code and delete it to finish", crate::render::clean(&shown)))));
+                    self.console.out(&format!("  {}", style.dim(&format!("{} is the running program; close Kael and delete it to finish", crate::render::clean(&shown)))));
                 }
-                self.console.out(&format!("  {}", style.dim("Quit jev-code now; settings, API key, sessions and the audit log were kept.")));
+                self.console.out(&format!("  {}", style.dim("Quit Kael now; settings, API key, sessions and the audit log were kept.")));
             }
             Err(why) => self.console.out(&format!("{} {why}", Notice::Failed.paint(style))),
         }

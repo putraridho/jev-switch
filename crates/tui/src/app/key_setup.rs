@@ -134,7 +134,7 @@ pub fn program_name() -> String {
         .next()
         .and_then(|a| Path::new(&a).file_stem().map(|s| s.to_string_lossy().into_owned()))
         .filter(|n| n == "kael" || n == "jev-code")
-        .unwrap_or_else(|| "jev-code".into())
+        .unwrap_or_else(|| "kael".into())
 }
 
 /// The `/config` value for the key: `not set`, or `set` with its ending.

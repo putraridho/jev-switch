@@ -97,12 +97,12 @@ pub const COMMANDS: [Cmd; 65] = [
     Cmd { name: "/config", args: "", group: Group::Info, about: "Show the effective settings and where to change them", short: "Effective settings", example: "/config", hint: "" },
     Cmd { name: "/providers", args: "[refresh|probe]", group: Group::Info, about: "Show what was detected and how far each provider is proven; `refresh` probes again, `probe` runs the capability check (no quota)", short: "Providers and what was detected", example: "/providers probe", hint: "[refresh|probe]" },
     Cmd { name: "/mcp", args: "[list|login <server>|add [name target]|remove <server>|reload]", group: Group::Info, about: "Browse MCP servers: status, details, log in, add, remove, reload", short: "MCP servers", example: "/mcp login lunagraph-remote", hint: "[list|login <server>|add|remove <server>|reload]" },
-    Cmd { name: "/tips", args: "", group: Group::Info, about: "Show short tips for getting more out of jev-code", short: "Tips", example: "", hint: "" },
+    Cmd { name: "/tips", args: "", group: Group::Info, about: "Show short tips for getting more out of Kael", short: "Tips", example: "", hint: "" },
     Cmd { name: "/keys", args: "", group: Group::Info, about: "Show the key cheat sheet (also ? on an empty box)", short: "Key cheat sheet", example: "", hint: "" },
     Cmd { name: "/whatsnew", args: "[all]", group: Group::Info, about: "Show what changed in this version, or in every version", short: "What changed in this version", example: "/whatsnew all", hint: "[all]" },
     Cmd { name: "/doctor", args: "", group: Group::Info, about: "Check the setup and show how to fix problems", short: "Check the setup", example: "", hint: "" },
-    Cmd { name: "/update", args: "", group: Group::Info, about: "Update jev-code to the newest version on main and reinstall it", short: "Update jev-code", example: "", hint: "" },
-    Cmd { name: "/uninstall", args: "", group: Group::Info, about: "Remove the installed jev-code programs; your settings, API key, sessions and audit log stay", short: "Uninstall jev-code", example: "", hint: "" },
+    Cmd { name: "/update", args: "", group: Group::Info, about: "Update Kael to the newest version on main and reinstall it", short: "Update Kael", example: "", hint: "" },
+    Cmd { name: "/uninstall", args: "", group: Group::Info, about: "Remove the installed Kael programs; your settings, API key, sessions and audit log stay", short: "Uninstall Kael", example: "", hint: "" },
     Cmd { name: "/terminal-setup", args: "[install]", group: Group::Info, about: "Make Shift-Enter insert a new line in your terminal", short: "Make Shift-Enter add a new line", example: "/terminal-setup install", hint: "[install]" },
 ];
 

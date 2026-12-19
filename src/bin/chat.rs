@@ -28,7 +28,7 @@ ENVIRONMENT:
   CLAUDE_BIN         path to the claude binary (default: claude on PATH)
 
 Runs through Claude Code (claude -p) on your Claude subscription. No file or tool
-access: for work in a project, use jev-code.";
+access: for work in a project, use Kael.";
 
 const SYSTEM: &str =
     "You are a concise engineering assistant. Keep continuity across the conversation.";

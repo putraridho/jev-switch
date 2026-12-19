@@ -114,7 +114,7 @@ pub(super) fn carry_out(
             }
             Action::Resume => {
                 if let Err(e) = keys_on() {
-                    eprintln!("jev-code: cannot take the terminal back: {e}");
+                    eprintln!("kael: cannot take the terminal back: {e}");
                     next.exit = Some(1);
                     return next;
                 }

@@ -20,7 +20,7 @@ pub fn display_path(dir: &Path, home: Option<&str>) -> String {
     }
 }
 
-/// The session header, one line: `jev-code 0.2.0 · claude, codex ready · ~/proj`. Providers
+/// The session header, one line: `Kael 0.2.0 · claude, codex ready · ~/proj`. Providers
 /// are named in words (no symbol to learn); the full table lives behind `/providers`, and
 /// with nothing ready the line says where to look.
 pub fn banner(dir: &Path, home: Option<&str>, routing_on: bool, rows: &[AvailRow], style: Style, width: usize) -> String {
@@ -33,7 +33,7 @@ pub fn banner(dir: &Path, home: Option<&str>, routing_on: bool, rows: &[AvailRow
         providers.push_str(&lk.faint(&format!(" · {} cooling down", cooling.join(", "))));
     }
     let routing = if routing_on { String::new() } else { format!(" {} {}", lk.faint("·"), lk.decide("by tier")) };
-    let brand = format!("{} {}", lk.strong("jev-code"), lk.faint(env!("CARGO_PKG_VERSION")));
+    let brand = format!("{} {}", lk.strong("Kael"), lk.faint(env!("CARGO_PKG_VERSION")));
     let sep = lk.faint("·");
     let head = format!("{brand} {sep} {providers}{routing} {sep} ");
     let room = width.saturating_sub(uifmt::display_width(&head));

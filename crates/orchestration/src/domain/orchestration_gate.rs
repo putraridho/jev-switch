@@ -91,7 +91,7 @@ pub enum Outcome {
     Unavailable(String),
 }
 
-/// When jev-code orchestrates: the `multi_part` cutoff and whether the turn's normal route must
+/// When Kael orchestrates: the `multi_part` cutoff and whether the turn's normal route must
 /// already be a top model. Read by the caller from `JEV_ORCH_TRIGGER_P` and
 /// `JEV_ORCH_REQUIRE_TOP` ([`GateSettings::from_settings`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -274,7 +274,7 @@ pub fn beside(exe: &Path, is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
 /// The server entry for one planner. Its workers never use a model in `avoid`
 /// (`provider:model` each): what the person ruled out for the turn, and carry `conversation`,
 /// the conversation's key, so only that conversation lists and adopts them. `instance` (the
-/// process id) keeps two `jev-code` sessions from overwriting each other's config file.
+/// process id) keeps two Kael sessions from overwriting each other's config file.
 pub fn attachment(bin: &Path, project: &Path, planner: &ModelSpec, avoid: &[String], conversation: Option<&str>, config_dir: &Path, instance: u32) -> McpAttachment {
     let mut args = vec!["--dir".into(), project.to_string_lossy().into_owned(), "--planner".into(), format!("{}:{}", planner.provider, planner.id)];
     if !avoid.is_empty() {

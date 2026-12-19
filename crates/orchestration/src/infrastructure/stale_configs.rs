@@ -1,5 +1,5 @@
 //! The delegate MCP config files sessions leave in the state directory:
-//! `mcp-delegate-<pid>.json` (jev-code, one per process) and
+//! `mcp-delegate-<pid>.json` (Kael, one per process) and
 //! `mcp-delegate-claude-<key>.json` (kael-claude, one per project folder), and the address
 //! files `delegate-daemon-<print>.json` that delegate daemons leave when they are killed.
 
@@ -14,7 +14,7 @@ use super::process_liveness::ProcLiveness;
 /// How long a kael-claude config, which names no process, is kept after it was last written.
 const CLAUDE_CONFIG_KEEP: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Whether the jev-code process `pid` still runs. Only unix can tell; elsewhere every
+/// Whether the Kael process `pid` still runs. Only unix can tell; elsewhere every
 /// process counts as running, so its config is kept.
 pub fn config_owner_alive(pid: u32) -> bool {
     !cfg!(unix) || ProcLiveness.alive(&Owner { pid, start: None })

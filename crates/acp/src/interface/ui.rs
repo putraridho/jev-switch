@@ -63,10 +63,10 @@ impl AcpUi {
         self.peer.update(&self.session_id, update);
     }
 
-    /// A line of jev's own, visible in the conversation.
+    /// A line of Kael's own, visible in the conversation.
     fn say(&mut self, line: &str) {
         let lead = if self.answered { PIECE_BREAK } else { "" };
-        self.update(Update::AgentMessageChunk { content: TextContent::new(format!("{lead}[jev] {line}{PIECE_BREAK}")) });
+        self.update(Update::AgentMessageChunk { content: TextContent::new(format!("{lead}[kael] {line}{PIECE_BREAK}")) });
         self.broke = false;
     }
 

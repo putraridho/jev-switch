@@ -132,13 +132,13 @@ impl SessionLog {
     /// The conversation as Markdown: each prompt as a quote, each answer as written, with
     /// a dim line saying which model answered.
     pub fn to_markdown(&self, project: &str, started: &str) -> String {
-        let mut out = format!("# jev-code session\n\n- Project: `{project}`\n- Exported: {started}\n- Turns: {}\n", self.turns.len());
+        let mut out = format!("# Kael session\n\n- Project: `{project}`\n- Exported: {started}\n- Turns: {}\n", self.turns.len());
         for (i, t) in self.turns.iter().enumerate() {
             out.push_str(&format!("\n## {}. You\n\n", i + 1));
             for line in t.prompt.lines() {
                 out.push_str(&format!("> {line}\n"));
             }
-            let who = if t.model.is_empty() { "jev-code".to_string() } else { t.model.clone() };
+            let who = if t.model.is_empty() { "Kael".to_string() } else { t.model.clone() };
             out.push_str(&format!("\n### {who}\n\n"));
             let body = match t.status {
                 TurnStatus::Answered => t.answer.trim_end().to_string(),
@@ -214,7 +214,7 @@ mod tests {
         log.push(record("claude · s", "Done.\n", (0, 0, 0)));
         log.push(record("codex · g", "", (0, 0, 0)));
         let md = log.to_markdown("/p", "2026-11-17 10:00");
-        assert!(md.starts_with("# jev-code session\n\n- Project: `/p`"), "{md}");
+        assert!(md.starts_with("# Kael session\n\n- Project: `/p`"), "{md}");
         assert!(md.contains("## 1. You\n\n> fix it\n> please\n\n### claude · s\n\nDone.\n"), "{md}");
         assert!(md.contains("### codex · g\n\n_(stopped)_"), "{md}");
     }

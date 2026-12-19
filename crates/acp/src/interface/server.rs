@@ -125,7 +125,7 @@ fn initialized() -> Initialized {
             load_session: false,
             prompt_capabilities: PromptCapabilities { image: false, audio: false, embedded_context: false },
         },
-        agent_info: AgentInfo { name: "jev", title: "Jev router", version: env!("CARGO_PKG_VERSION") },
+        agent_info: AgentInfo { name: "kael", title: "Kael", version: env!("CARGO_PKG_VERSION") },
         auth_methods: [],
     }
 }

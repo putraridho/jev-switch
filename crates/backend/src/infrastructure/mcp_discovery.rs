@@ -2,7 +2,7 @@
 //!
 //! Gathers MCP servers configured for Claude Code (`~/.claude.json` and local `.mcp.json`),
 //! Codex (`~/.codex/config.toml`), Gemini / Antigravity (`~/.gemini/config/mcp_config.json`),
-//! and `jev-code`'s internal worker delegation tool (`delegate_mcp`).
+//! and Kael's internal worker delegation tool (`delegate_mcp`).
 
 use std::collections::BTreeMap;
 use std::path::Path;

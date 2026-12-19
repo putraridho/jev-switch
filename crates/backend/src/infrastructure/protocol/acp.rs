@@ -144,7 +144,7 @@ pub fn initialize_request() -> String {
         1,
         "initialize",
         json!({"protocolVersion":1, "clientCapabilities":{"elicitation":{"form":{},"url":{}}},
-        "clientInfo":{"name":"jev-code", "version":env!("CARGO_PKG_VERSION")}}),
+        "clientInfo":{"name":"kael", "version":env!("CARGO_PKG_VERSION")}}),
     )
 }
 
@@ -408,7 +408,7 @@ impl Acp {
             (Vec::new(), crate::prompt_with_images(req))
         };
         if self.mcp_refused.is_some() {
-            text.push_str(&format!("\n\n(jev-code: {MCP_REFUSED_NOTE})"));
+            text.push_str(&format!("\n\n(kael: {MCP_REFUSED_NOTE})"));
         }
         let mut blocks: Vec<Value> = images.into_iter().map(|i| json!({"type":"image","mimeType":i.media_type.mime(),"data":i.data})).collect();
         blocks.push(json!({"type":"text","text":text}));

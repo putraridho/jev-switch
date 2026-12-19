@@ -79,7 +79,7 @@ fn gemini(facts: &dyn AccountFacts) -> Access {
     }
 }
 
-/// The Grok CLI prefers a saved login to the key, but jev-code gives it the key alone when
+/// The Grok CLI prefers a saved login to the key, but Kael gives it the key alone when
 /// one is set (`key_home`), so a key wins here as it does at run time.
 fn grok(facts: &dyn AccountFacts) -> Access {
     let login = facts.home_dir().is_some_and(|h| facts.exists(&h.join(".grok").join("auth.json")));

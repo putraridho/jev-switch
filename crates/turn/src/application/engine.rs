@@ -5,7 +5,7 @@
 //! The policy lives elsewhere ([`jev_routing::domain::decide`] picks, [`jev_catalog::domain::model_table`] knows the
 //! models, [`jev_session::domain::catch_up`] writes the catch-up, [`jev_providers::application::provider_registry`] knows who is
 //! usable). This module only sequences them, so each step stays testable on its own
-//! and the `jev-code` binary is a thin shell that prints what a [`Ui`] is handed.
+//! and the `kael` binary is a thin shell that prints what a [`Ui`] is handed.
 //!
 //! Two hard rules hold on every path:
 //! - a provider that is not usable is never started (the choice always goes through

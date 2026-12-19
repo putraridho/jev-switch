@@ -1,7 +1,7 @@
 //! Prompt-cache facts for the session: how warm each provider's cache is, what a switch
 //! would rebuild, and why a turn missed the cache. Pure (clocks and usage are passed in), so
 //! every rule is a unit test. [`jev_gateway::domain::prefix_fingerprint`] is the gateway-side counterpart: it sees
-//! request bodies and names the byte that broke the prefix; jev-code only sees the token
+//! request bodies and names the byte that broke the prefix; Kael only sees the token
 //! counts each CLI reports, so causes here are the ones token counts and timing can show.
 //!
 //! The windows below are the providers' documented defaults (Anthropic's ephemeral cache

@@ -1,7 +1,7 @@
 //! Reasoning effort: `/effort default|auto|low|medium|high`, and what each provider's CLI does
 //! with it. The levels and their CLI encoding are in [`jev_backend::domain::effort`].
 //!
-//! Gemini exposes no such control through the way jev-code drives it, so for it the setting is
+//! Gemini exposes no such control through the way Kael drives it, so for it the setting is
 //! accepted and has no effect (`/effort` says so). Grok takes `--reasoning-effort` headless and
 //! the `reasoning_effort` session option over ACP.
 //!

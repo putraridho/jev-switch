@@ -1,4 +1,4 @@
-//! The command line of `jev-code`: `jev-code [options] [dir]`, `jev-code doctor [dir]`.
+//! The command line of `kael`: `kael [options] [dir]`, `kael doctor [dir]`.
 //! Pure: [`parse`] maps the arguments to an [`Args`] or a one-line usage error, so every
 //! spelling is a unit test and the binary never panics on a bad flag.
 
@@ -31,7 +31,7 @@ pub enum Action {
     Doctor,
     /// `ext ...`: install, update, remove, list and pack extensions.
     Ext(ExtAction),
-    /// `update [--yes]`: pull the newest jev-code and reinstall it; `--yes` skips the question.
+    /// `update [--yes]`: pull the newest Kael and reinstall it; `--yes` skips the question.
     Update { yes: bool },
     /// `uninstall [--yes]`: remove the installed programs and the orchestrate mod.
     Uninstall { yes: bool },
@@ -39,7 +39,7 @@ pub enum Action {
     Agents,
     /// `key [status | remove [--yes]]`: add, show or remove the Jev key.
     Key(crate::app::key_setup::KeyAction),
-    /// `check <comments|feature-map> [args]`: run one of the project checks jev-code ships.
+    /// `check <comments|feature-map> [args]`: run one of the project checks Kael ships.
     Check { check: Builtin, args: Vec<String> },
     /// `trial export [file]` / `trial report [files]`: the routing trial's numbers.
     Trial(TrialAction),
@@ -47,7 +47,7 @@ pub enum Action {
     Version,
 }
 
-/// What `jev-code trial` does.
+/// What `kael trial` does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrialAction {
     /// Write the trial turns, numbers only, to the file (stdout when absent).
@@ -94,7 +94,7 @@ impl std::fmt::Display for UsageError {
 impl std::error::Error for UsageError {}
 
 /// The short usage printed under a usage error.
-pub const USAGE: &str = "usage: jev-code [options] [dir]\n       jev-code doctor [dir]\n       jev-code ext list|install|update|remove|pack\n       jev-code update [--yes]\n       jev-code uninstall [--yes]\n       jev-code key [status | remove [--yes]]\n       jev-code agents [--no-color]\n       jev-code check <comments|feature-map> [args]\n       jev-code trial export [file] | report [exports...]\ntry `jev-code --help`";
+pub const USAGE: &str = "usage: kael [options] [dir]\n       kael doctor [dir]\n       kael ext list|install|update|remove|pack\n       kael update [--yes]\n       kael uninstall [--yes]\n       kael key [status | remove [--yes]]\n       kael agents [--no-color]\n       kael check <comments|feature-map> [args]\n       kael trial export [file] | report [exports...]\ntry `kael --help`";
 
 fn err<T>(message: impl Into<String>) -> Result<T, UsageError> {
     Err(UsageError(message.into()))
@@ -123,7 +123,7 @@ where
             out.action = match rest.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                 [] => Action::Update { yes: false },
                 ["--yes" | "-y"] => Action::Update { yes: true },
-                _ => return err("usage: jev-code update [--yes]"),
+                _ => return err("usage: kael update [--yes]"),
             };
             return Ok(out);
         }
@@ -132,7 +132,7 @@ where
             out.action = match rest.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                 [] => Action::Uninstall { yes: false },
                 ["--yes" | "-y"] => Action::Uninstall { yes: true },
-                _ => return err("usage: jev-code uninstall [--yes]"),
+                _ => return err("usage: kael uninstall [--yes]"),
             };
             return Ok(out);
         }
@@ -145,16 +145,16 @@ where
                 ["remove"] => KeyAction::Remove { yes: false },
                 ["remove", "--yes" | "-y"] => KeyAction::Remove { yes: true },
                 [extra, ..] if !matches!(*extra, "status" | "remove") => {
-                    return err(format!("unexpected argument `{extra}`: usage: jev-code key [status | remove [--yes]] (the key itself is asked for, so it never lands in your shell history)"))
+                    return err(format!("unexpected argument `{extra}`: usage: kael key [status | remove [--yes]] (the key itself is asked for, so it never lands in your shell history)"))
                 }
-                _ => return err("usage: jev-code key [status | remove [--yes]]"),
+                _ => return err("usage: kael key [status | remove [--yes]]"),
             });
             return Ok(out);
         }
         if first && arg == "agents" {
             for extra in it {
                 if extra != "--no-color" {
-                    return err(format!("unexpected argument `{extra}`: usage: jev-code agents [--no-color]"));
+                    return err(format!("unexpected argument `{extra}`: usage: kael agents [--no-color]"));
                 }
                 out.no_color = true;
             }
@@ -163,7 +163,7 @@ where
         }
         if first && arg == "trial" {
             let rest: Vec<String> = it.collect();
-            let usage = "usage: jev-code trial export [file] | jev-code trial report [exports...]";
+            let usage = "usage: kael trial export [file] | kael trial report [exports...]";
             out.action = Action::Trial(match rest.split_first() {
                 Some((verb, more)) if verb == "export" && more.len() <= 1 => TrialAction::Export { out: more.first().map(PathBuf::from) },
                 Some((verb, more)) if verb == "report" => TrialAction::Report { files: more.iter().map(PathBuf::from).collect() },
@@ -174,7 +174,7 @@ where
         if first && arg == "check" {
             let mut rest = it;
             let names = Builtin::ALL.map(Builtin::name).join("|");
-            let Some(check) = rest.next().as_deref().and_then(Builtin::parse) else { return err(format!("usage: jev-code check <{names}> [args]")) };
+            let Some(check) = rest.next().as_deref().and_then(Builtin::parse) else { return err(format!("usage: kael check <{names}> [args]")) };
             out.action = Action::Check { check, args: rest.collect() };
             return Ok(out);
         }
@@ -269,29 +269,29 @@ fn prompt_source(value: String) -> Result<PromptSource, UsageError> {
 }
 
 /// `--help`.
-pub const HELP: &str = "jev-code: a coding agent that routes each turn across the AI coding tools you have
+pub const HELP: &str = "Kael: a coding agent that routes each turn across the AI coding tools you have
 
 USAGE:
-  jev-code [options] [project-dir]   start in project-dir (default: the current directory)
-  jev-code doctor [project-dir]      check the setup and say how to fix what is missing
-  jev-code ext <list|install|update|remove|pack>   manage extensions (checksummed folders)
-  jev-code update [--yes]            pull the newest jev-code (its checkout's upstream) and reinstall it
-                                     (also `jev-code -u`, `--update` or `--upgrade`)
-  jev-code uninstall [--yes]         remove the installed jev-code programs and the kael-orchestrate
+  kael [options] [project-dir]   start in project-dir (default: the current directory)
+  kael doctor [project-dir]      check the setup and say how to fix what is missing
+  kael ext <list|install|update|remove|pack>   manage extensions (checksummed folders)
+  kael update [--yes]            pull the newest Kael (its checkout's upstream) and reinstall it
+                                     (also `kael -u`, `--update` or `--upgrade`)
+  kael uninstall [--yes]         remove the installed Kael programs and the kael-orchestrate
                                      mod; settings, API key, sessions and the audit log stay
-  jev-code key                       add your Jev key (optional): it is asked for, checked with Jev
+  kael key                       add your Jev key (optional): it is asked for, checked with Jev
                                      and saved in the key file, readable only by you
-  jev-code key status | remove       show whether a key is set, or remove it
-  jev-code agents [--no-color]       list the workers still open on this machine, in any project:
+  kael key status | remove       show whether a key is set, or remove it
+  kael agents [--no-color]       list the workers still open on this machine, in any project:
                                      they keep running after their terminal closes
-  jev-code check comments [--count|--max N|--dry-run|--fix] [dir]
+  kael check comments [--count|--max N|--dry-run|--fix] [dir]
                                      list (or count, ratchet, remove) non-doc `//` comments in
                                      the Rust files under dir's crates, src and tests
-  jev-code check feature-map [dir]   fail when docs/features.md drifts from the feature list
+  kael check feature-map [dir]   fail when docs/features.md drifts from the feature list
                                      docs/features.toml points at
-  jev-code trial export [file]       write the routing trial's turns, numbers only, to file (or
+  kael trial export [file]       write the routing trial's turns, numbers only, to file (or
                                      stdout); nothing is sent anywhere (see JEV_TRIAL)
-  jev-code trial report [exports]    compare the trial's two sides, from exports or this machine
+  kael trial report [exports]    compare the trial's two sides, from exports or this machine
 
 OPTIONS:
   -p, --print <prompt>   run one turn, print only the answer on stdout (progress goes to
@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn agents_is_a_subcommand_of_its_own() {
         assert_eq!(ok(&["agents"]).action, Action::Agents);
-        assert!(bad(&["agents", "now"]).contains("usage: jev-code agents"));
+        assert!(bad(&["agents", "now"]).contains("usage: kael agents"));
         assert!(ok(&["agents", "--no-color"]).no_color);
         assert_eq!(ok(&["./agents"]).dir, Some(PathBuf::from("./agents")));
         assert_eq!(ok(&["--", "agents"]).action, Action::Session, "after -- it is a project folder");
@@ -489,7 +489,7 @@ mod tests {
     fn help_mentions_every_option_the_parser_accepts() {
         for flag in [
             "-p, --print", "-c, --continue", "-m, --model", "--mode", "--no-color", "--startup-profile", "--trace", "-h, --help", "-v, -V, --version", "doctor",
-            "--output-format", "jev-code ext", "--profile", "--every", "jev-code agents", "JEV_DELEGATE_DAEMON",
+            "--output-format", "kael ext", "--profile", "--every", "kael agents", "JEV_DELEGATE_DAEMON",
         ] {
             assert!(HELP.contains(flag), "{flag}");
         }
@@ -525,7 +525,7 @@ mod tests {
     fn ext_is_a_subcommand_only_in_first_place() {
         assert_eq!(ok(&["update"]).action, Action::Update { yes: false });
         assert_eq!(ok(&["update", "--yes"]).action, Action::Update { yes: true });
-        assert!(bad(&["update", "now"]).contains("jev-code update [--yes]"));
+        assert!(bad(&["update", "now"]).contains("kael update [--yes]"));
         for spelling in ["-u", "--update", "--upgrade"] {
             assert_eq!(ok(&[spelling]).action, Action::Update { yes: false }, "{spelling}");
             assert_eq!(ok(&[spelling, "-y"]).action, Action::Update { yes: true }, "{spelling}");
@@ -537,15 +537,15 @@ mod tests {
         assert_eq!(ok(&["key", "status"]).action, Action::Key(KeyAction::Status));
         assert_eq!(ok(&["key", "remove"]).action, Action::Key(KeyAction::Remove { yes: false }));
         assert_eq!(ok(&["key", "remove", "--yes"]).action, Action::Key(KeyAction::Remove { yes: true }));
-        assert!(bad(&["key", "ts_abc"]).contains("usage: jev-code key"), "a key on the command line would land in shell history");
-        assert!(bad(&["key", "status", "x"]).contains("usage: jev-code key"));
+        assert!(bad(&["key", "ts_abc"]).contains("usage: kael key"), "a key on the command line would land in shell history");
+        assert!(bad(&["key", "status", "x"]).contains("usage: kael key"));
         assert_eq!(ok(&["uninstall"]).action, Action::Uninstall { yes: false });
         assert_eq!(ok(&["uninstall", "--yes"]).action, Action::Uninstall { yes: true });
-        assert!(bad(&["uninstall", "now"]).contains("jev-code uninstall [--yes]"));
+        assert!(bad(&["uninstall", "now"]).contains("kael uninstall [--yes]"));
         assert_eq!(ok(&["./uninstall"]).dir, Some(PathBuf::from("./uninstall")), "a folder called uninstall is reachable");
         assert_eq!(ok(&["ext", "list"]).action, Action::Ext(ExtAction::List));
         assert_eq!(ok(&["ext", "remove", "kit"]).action, Action::Ext(ExtAction::Remove("kit".into())));
-        assert!(bad(&["ext"]).contains("jev-code ext list"));
+        assert!(bad(&["ext"]).contains("kael ext list"));
         assert_eq!(ok(&["--no-color", "ext"]).dir, Some(PathBuf::from("ext")));
     }
 
@@ -557,11 +557,11 @@ mod tests {
         assert_eq!(ok(&["trial", "report"]).action, Action::Trial(TrialAction::Report { files: vec![] }));
         assert_eq!(ok(&["trial", "report", "a", "b"]).action, Action::Trial(TrialAction::Report { files: vec!["a".into(), "b".into()] }));
         for wrong in [&["trial"][..], &["trial", "show"], &["trial", "export", "a", "b"]] {
-            assert!(bad(wrong).contains("usage: jev-code trial"), "{wrong:?}");
+            assert!(bad(wrong).contains("usage: kael trial"), "{wrong:?}");
         }
         assert_eq!(ok(&["check", "feature_map"]).action, Action::Check { check: Builtin::FeatureMap, args: vec![] });
-        assert!(bad(&["check", "spelling"]).contains("jev-code check <comments|feature-map> [args]"));
-        assert!(bad(&["check"]).contains("jev-code check <comments|feature-map>"));
+        assert!(bad(&["check", "spelling"]).contains("kael check <comments|feature-map> [args]"));
+        assert!(bad(&["check"]).contains("kael check <comments|feature-map>"));
         assert_eq!(ok(&["./check"]).dir, Some(PathBuf::from("./check")), "a folder called check is reachable");
     }
 }

@@ -12,7 +12,7 @@ pub const MODEL_TOP: &str = "claude-fable-5-2";
 
 const K: u64 = 1_000;
 const M: u64 = 1_000_000;
-/// Gemini 4 Neon's window in Antigravity, which jev-code runs it through: "up to 512K context"
+/// Gemini 4 Neon's window in Antigravity, which Kael runs it through: "up to 512K context"
 /// in Antigravity's model docs (https://antigravity.google/docs/models, read Dec 2026) and in
 /// Google's launch post of Nov 18, 2026. The Neon model card's 1M is the API's limit, not
 /// Antigravity's.

@@ -114,7 +114,7 @@ pub fn add_local_command(project_dir: &Path, server: &str, spec: &McpSpec) -> Re
 
 /// Adds `server`: to the project's `.mcp.json`, or, when it carries environment values (keys,
 /// tokens), to Claude's local config through `run`, so no secret is written into the project.
-/// The person's approvals are kept in their jev-code folder. On failure nothing changes.
+/// The person's approvals are kept in their Kael folder. On failure nothing changes.
 pub fn add(
     project_dir: &Path,
     server: &str,

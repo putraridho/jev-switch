@@ -1,4 +1,4 @@
-//! What one line typed into `jev-code` means. Pure, so the REPL binary only maps
+//! What one line typed into `kael` means. Pure, so the REPL binary only maps
 //! each [`Command`] onto the [`jev_turn::application::engine::Engine`] and every spelling rule is a
 //! unit test. The names come from the one command table in [`crate::render`], which also
 //! drives `/help` and Tab completion.
@@ -81,7 +81,7 @@ pub enum Command {
     Status,
     /// `/doctor`: the setup check, inside the session.
     Doctor,
-    /// `/update`: pull the newest version of jev-code's checkout and reinstall it.
+    /// `/update`: pull the newest version of Kael's checkout and reinstall it.
     Update,
     /// `/uninstall`: remove the installed programs and the orchestrate mod; keep settings and sessions.
     Uninstall,

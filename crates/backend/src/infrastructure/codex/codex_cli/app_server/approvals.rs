@@ -61,7 +61,7 @@ impl CodexBackend {
                 vec![event]
             }
             None => {
-                let refusal = json!({"code": -32601, "message": format!("jev-code does not answer {method}")});
+                let refusal = json!({"code": -32601, "message": format!("Kael does not answer {method}")});
                 state.outbound.push(line(json!({"id": id, "error": refusal})));
                 vec![]
             }

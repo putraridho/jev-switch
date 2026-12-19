@@ -1,4 +1,4 @@
-//! The presentation layer of `jev-code`: every string the terminal UI prints is built
+//! The presentation layer of `kael`: every string the terminal UI prints is built
 //! here, as a pure function from plain facts to a `String`, so the binary only decides
 //! WHERE to print and each wording, colour and width rule is a unit test.
 //!

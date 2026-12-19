@@ -58,7 +58,7 @@ async fn a_failed_turn_ends_in_an_error_block_with_steps_and_a_summary() {
     assert_eq!(report.status, TurnStatus::Failed);
     r.repl.finish(&report, elapsed);
     let e = r.err.text();
-    assert!(e.contains("✗ The turn failed") && e.contains("segmentation fault") && e.contains("`jev-code doctor`"), "{e}");
+    assert!(e.contains("✗ The turn failed") && e.contains("segmentation fault") && e.contains("`kael doctor`"), "{e}");
     assert!(e.contains("✗ claude"), "the summary marks the failure: {e}");
     assert_eq!(r.out.text(), "");
 }

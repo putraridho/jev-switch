@@ -192,7 +192,7 @@ fn folder_gone_text() -> KindText {
         inline: "the working folder was moved or deleted".into(),
         hint: None,
         block_title: "The working folder is gone",
-        steps: vec!["Put the folder back, or start jev-code again in a folder that exists".into()],
+        steps: vec!["Put the folder back, or start Kael again in a folder that exists".into()],
     }
 }
 
@@ -210,7 +210,7 @@ fn other_text(provider: &str, model: &str) -> KindText {
         inline: format!("{provider}:{model} failed"),
         hint: None,
         block_title: "The turn failed",
-        steps: vec!["Send it again".into(), "If it keeps failing, check the setup: `jev-code doctor`".into()],
+        steps: vec!["Send it again".into(), "If it keeps failing, check the setup: `kael doctor`".into()],
     }
 }
 
@@ -402,7 +402,7 @@ pub fn problem_block(title: &str, details: &[String], steps: &[String], style: S
 
 /// Why nothing could run, plainly, and the fix: the models this turn tried and why each failed
 /// (`tried`, empty when nothing was tried), which providers are ready, why each other one is
-/// not, and the commands that help (`/providers`, `jev-code doctor`).
+/// not, and the commands that help (`/providers`, `kael doctor`).
 pub fn no_route_message(task: &str, tried: &[String], rows: &[AvailRow], style: Style) -> String {
     let title = match (tried.is_empty(), task.trim().is_empty()) {
         (false, _) => "No model could finish this turn".to_string(),
@@ -450,7 +450,7 @@ pub fn no_route_message(task: &str, tried: &[String], rows: &[AvailRow], style: 
     if fixable {
         steps.push("Then run `/providers refresh` and send it again".to_string());
     }
-    steps.push("Check the whole setup: `jev-code doctor`".to_string());
+    steps.push("Check the whole setup: `kael doctor`".to_string());
     block(&title, &details, &steps, style)
 }
 
@@ -597,14 +597,14 @@ mod tests {
         let s = no_route_message("feature", &[], &rows(), OFF);
         assert_eq!(
             s,
-            "✗ Nothing can take this feature turn\n  No provider is ready to run it.\n  claude: cooling down after a usage limit (2h 10m left)\n  codex: not logged in\n  gemini: not installed\n  deepseek: no API key\n  grok: could not be checked\n  Try:\n    • See why each one can't run: `/providers`\n    • Wait for claude's limit to reset, or use another provider\n    • Run `codex login`\n    • Add `DEEPSEEK_API_KEY` to ~/.kael.env\n    • Then run `/providers refresh` and send it again\n    • Check the whole setup: `jev-code doctor`"
+            "✗ Nothing can take this feature turn\n  No provider is ready to run it.\n  claude: cooling down after a usage limit (2h 10m left)\n  codex: not logged in\n  gemini: not installed\n  deepseek: no API key\n  grok: could not be checked\n  Try:\n    • See why each one can't run: `/providers`\n    • Wait for claude's limit to reset, or use another provider\n    • Run `codex login`\n    • Add `DEEPSEEK_API_KEY` to ~/.kael.env\n    • Then run `/providers refresh` and send it again\n    • Check the whole setup: `kael doctor`"
         );
         let sec = no_route_message("security", &[], &rows(), OFF);
         assert!(sec.contains("Security work never goes to deepseek or grok."));
         assert!(!s.contains("Security work"));
         let none = no_route_message("", &[], &[], OFF);
         assert!(none.starts_with("✗ Nothing can take this turn\n  No provider is ready"));
-        assert!(none.contains("/providers") && none.contains("jev-code doctor"));
+        assert!(none.contains("/providers") && none.contains("kael doctor"));
         let ready = vec![AvailRow::new("codex", ProviderStatus::Ready)];
         assert!(no_route_message("docs", &[], &ready, OFF).contains("Ready now, but none could take it: codex"));
         let tried = ["claude claude-opus-5-5 (network)".to_string(), "codex gpt-6.1-sol (limit)".to_string()];

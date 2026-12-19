@@ -293,13 +293,13 @@ mod tests {
     #[test]
     fn status_says_what_is_set_and_what_to_do_next() {
         let lk = plain();
-        let ctx = Ctx { lk: &lk, name: "jev-code", file: "~/.kael.env" };
+        let ctx = Ctx { lk: &lk, name: "kael", file: "~/.kael.env" };
         let none = text(&ctx.status(&Now::NotSet, 72));
-        assert!(none.contains("○ not set") && none.contains("  Add one   jev-code key"), "{none}");
+        assert!(none.contains("○ not set") && none.contains("  Add one   kael key"), "{none}");
         let shell = text(&ctx.status(&Now::of(Some(&(KEY.into(), Source::Shell("TYPESAFE_API_KEY")))), 72));
         assert!(shell.contains("  From      your shell (TYPESAFE_API_KEY)"), "{shell}");
         let file = text(&ctx.status(&set_from_file(), 72));
-        assert!(file.contains("  Remove    jev-code key remove"), "{file}");
+        assert!(file.contains("  Remove    kael key remove"), "{file}");
     }
 
     #[test]

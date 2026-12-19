@@ -37,7 +37,7 @@ pub use jev_turn::infrastructure::desktop_history::{
 };
 pub use jev_session::application::session_library::marks::Mark;
 
-/// What the agents in a folder may use, as jev-code's `/mcp`, `/skill` and `/permissions`
+/// What the agents in a folder may use, as Kael's `/mcp`, `/skill` and `/permissions`
 /// read and change it.
 pub mod workspace {
     pub use jev_approval::application::extension_library::{

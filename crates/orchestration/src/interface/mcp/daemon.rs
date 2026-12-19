@@ -1,5 +1,5 @@
 //! The delegate daemon: one process per state directory that hosts the delegators, so a
-//! worker outlives the planner, the jev-code and the terminal that started it.
+//! worker outlives the planner, the Kael session and the terminal that started it.
 //!
 //! `delegate_mcp` started by a planner no longer runs workers itself: it connects here
 //! ([`super::proxy`]) and pipes the planner's JSON-RPC lines through. The daemon keeps one
@@ -36,7 +36,7 @@ use jev_shared::ProviderId;
 /// The start of the name of the file under the state directory that says where the daemon
 /// for one environment listens ([`address_file`]).
 pub const ADDRESS_PREFIX: &str = "delegate-daemon-";
-/// A daemon serves only planners of its own build: a newer jev-code starts its own, and the
+/// A daemon serves only planners of its own build: a newer Kael starts its own, and the
 /// old one exits once its workers are collected.
 pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long the daemon stays with nothing running and nobody connected before it exits.
@@ -205,7 +205,7 @@ impl Host {
         if hello.token != self.token {
             Err("wrong token".into())
         } else if hello.version != VERSION {
-            Err(format!("this daemon is jev-code {VERSION}, not {}", hello.version))
+            Err(format!("this daemon is Kael {VERSION}, not {}", hello.version))
         } else if hello.env != self.env {
             Err("this daemon's workers run with other settings or keys".into())
         } else {

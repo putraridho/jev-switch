@@ -37,7 +37,7 @@ pub fn read_text(path: &Path) -> std::io::Result<String> {
 }
 
 /// The scripts older jev-code versions copied into a project for each check; a project that has
-/// one keeps that check, now run by jev-code itself.
+/// one keeps that check, now run by Kael itself.
 const LEGACY_SCRIPTS: [(crate::domain::builtin::Builtin, &str); 2] =
     [(crate::domain::builtin::Builtin::Comments, "scripts/comment_policy.py"), (crate::domain::builtin::Builtin::FeatureMap, "scripts/feature_map.py")];
 

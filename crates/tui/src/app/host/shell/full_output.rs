@@ -186,13 +186,13 @@ fn slug(command: &str) -> String {
     if s.is_empty() { "output".to_string() } else { s.join("-").chars().take(40).collect() }
 }
 
-/// Whether `name` is one jev-code gives an output: `<millis>-<slug>.log`.
+/// Whether `name` is one Kael gives an output: `<millis>-<slug>.log`.
 fn our_output(name: &str) -> bool {
     let Some((ms, rest)) = name.strip_suffix(".log").and_then(|n| n.split_once('-')) else { return false };
     !ms.is_empty() && ms.bytes().all(|b| b.is_ascii_digit()) && !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// Remove week-old outputs jev-code wrote: plain files named as it names them, nothing else.
+/// Remove week-old outputs Kael wrote: plain files named as it names them, nothing else.
 fn prune(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let now = std::time::SystemTime::now();

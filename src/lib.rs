@@ -8,7 +8,7 @@
 //!    the `tune` binary sweeps it over a labeled set and reports the savings/miss
 //!    curve so you read the number off your own data.
 
-/// mimalloc instead of the system allocator, for every binary. jev-code and the gateway
+/// mimalloc instead of the system allocator, for every binary. Kael and the gateway
 /// allocate heavily and briefly (JSON trees of multi-megabyte request bodies and of every
 /// audit line, rows of every frame): on those patterns it measured 1.6-2x faster than
 /// glibc malloc (a 1.3 MB request body parsed and dropped, 30k audit lines parsed).

@@ -21,8 +21,8 @@ make each one point at AGENTS.md: if CLAUDE.md does not exist, create it with th
 does not exist, create it with the single line `@AGENTS.md`. Do not change any existing CLAUDE.md or GEMINI.md beyond \
 adding that line when it is missing. Finish with a two-line summary of what you wrote.";
 
-/// `/init` turns on the deterministic checks jev-code ships (`jev-code check comments`,
-/// `jev-code check feature-map`) by listing them in the project's `.kael/checks` (or the
+/// `/init` turns on the deterministic checks Kael ships (`kael check comments`,
+/// `kael check feature-map`) by listing them in the project's `.kael/checks` (or the
 /// `.jev/checks` an older project has); a list the project already has is kept. Returns a
 /// summary of what happened.
 pub(super) fn scaffold_checks(dir: &Path) -> String {
