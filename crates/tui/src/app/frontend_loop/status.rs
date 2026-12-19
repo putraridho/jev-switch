@@ -40,7 +40,8 @@ pub(super) fn provider_chips(repl: &Repl) -> Vec<crate::app::screen_state::Provi
             let window = usage.as_ref().map(|u| crate::render::summary::window_name(&u.window));
             let other = usage.as_ref().and_then(|u| u.other.as_ref().map(|o| (pct(o.utilization), crate::render::summary::window_name(&o.window))));
             let credit = plan_label.or_else(|| pid.and_then(|p| rt.credit_left(p)));
-            crate::app::screen_state::ProviderChip { name: r.provider, used, window, other, cooling: r.cooldown, via: r.via, credit }
+            let shared = used.and(pid).and_then(|p| kael_providers::domain::shared_allowance::shared_with(p, r.plan.as_deref()));
+            crate::app::screen_state::ProviderChip { shared, name: r.provider, used, window, other, cooling: r.cooldown, via: r.via, credit }
         })
         .collect()
 }

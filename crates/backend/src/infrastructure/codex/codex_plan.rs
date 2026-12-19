@@ -18,6 +18,8 @@ const RATE_LIMITS_ID: u64 = 2;
 /// Only the fields read here; anything else (and any other line type) is ignored.
 #[derive(Deserialize)]
 struct RolloutLine {
+    /// When Codex wrote the line (`2026-11-21T00:12:09.000Z`).
+    timestamp: Option<String>,
     payload: Option<Payload>,
 }
 
@@ -81,8 +83,14 @@ fn plan_from_limits(limits: RateLimits) -> Option<PlanUsage> {
 /// `claude::plan_of` picks Claude's, with the second window carried alongside so the UI
 /// can show both. Invalid or missing windows do not hide a usable one.
 pub fn plan_from_line(line: &str) -> Option<PlanUsage> {
-    let limits = serde_json::from_str::<RolloutLine>(line).ok()?.payload?.rate_limits?;
-    plan_from_limits(limits)
+    plan_and_time_from_line(line).map(|(plan, _)| plan)
+}
+
+/// [`plan_from_line`] with the line's own time (epoch seconds) when it gives one.
+fn plan_and_time_from_line(line: &str) -> Option<(PlanUsage, Option<u64>)> {
+    let line = serde_json::from_str::<RolloutLine>(line).ok()?;
+    let at = line.timestamp.as_deref().and_then(crate::infrastructure::utc_time::parse_utc);
+    Some((plan_from_limits(line.payload?.rate_limits?)?, at))
 }
 
 #[derive(Deserialize)]
@@ -147,7 +155,9 @@ pub async fn fetch(bin: &str) -> Option<PlanUsage> {
 
 /// Read at most a few of the most recently modified rollouts. A recent session
 /// may contain no usage yet, so older candidates can still supply a useful plan.
-/// The file modification time records when that plan was observed locally.
+/// The reading is timed by its own line's `timestamp`, falling back to the file's
+/// modification time: a session that keeps writing other lines (a long turn, a resumed
+/// session) would otherwise make an old reading look new.
 pub fn latest_plan_in(sessions_dir: &Path) -> Option<(PlanUsage, SystemTime)> {
     fn collect(dir: &Path, depth: usize, files: &mut Vec<(SystemTime, PathBuf)>) {
         let Ok(entries) = fs::read_dir(dir) else { return };
@@ -172,9 +182,10 @@ pub fn latest_plan_in(sessions_dir: &Path) -> Option<(PlanUsage, SystemTime)> {
     files.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     for (modified, path) in files.into_iter().take(5) {
         let Ok(file) = File::open(path) else { continue };
-        let last = super::rollout_tail::last_line_with(file, plan_from_line);
-        if let Some(plan) = last {
-            return Some((plan, modified));
+        let last = super::rollout_tail::last_line_with(file, plan_and_time_from_line);
+        if let Some((plan, at)) = last {
+            let at = at.map_or(modified, |s| SystemTime::UNIX_EPOCH + Duration::from_secs(s)).min(modified);
+            return Some((plan, at));
         }
     }
     None
@@ -248,6 +259,27 @@ mod tests {
         assert_eq!(plan.window, "five_hour");
         assert_eq!(plan.utilization, 0.3);
         assert_eq!(observed, new_time);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_reading_is_timed_by_its_own_line_not_by_later_writes_to_the_file() {
+        let root = temp_dir();
+        let day = root.join("2026/11/21");
+        fs::create_dir_all(&day).unwrap();
+        let file = day.join("rollout-long.jsonl");
+        let timed = SAMPLE.replacen('{', r#"{"timestamp":"2026-11-21T00:12:09.000Z","#, 1);
+        let later = r#"{"timestamp":"2026-11-21T03:00:00.000Z","type":"response_item","payload":{"type":"message"}}"#;
+        fs::write(&file, format!("{timed}\n{later}\n")).unwrap();
+        let written = SystemTime::UNIX_EPOCH + Duration::from_secs(1_795_230_000);
+        File::open(&file).unwrap().set_modified(written).unwrap();
+        let (_, observed) = latest_plan_in(&root).unwrap();
+        assert_eq!(observed, SystemTime::UNIX_EPOCH + Duration::from_secs(1_795_219_929), "the rate-limit line's own time");
+
+        let ahead = timed.replace("2026-11-21T00:12:09.000Z", "2099-01-01T00:00:00.000Z");
+        fs::write(&file, format!("{ahead}\n")).unwrap();
+        File::open(&file).unwrap().set_modified(written).unwrap();
+        assert_eq!(latest_plan_in(&root).unwrap().1, written, "a line time after the file's own is not believed");
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -236,8 +236,10 @@ impl ProviderHost for SystemProbes {
         super::plan_store::is_current(plan, now_s)
     }
 
-    fn latest_codex_plan(&self) -> Option<PlanUsage> {
-        kael_backend::infrastructure::codex::codex_plan::latest_plan().map(|(plan, _)| plan)
+    fn latest_codex_plan(&self) -> Option<(PlanUsage, u64)> {
+        let (plan, written) = kael_backend::infrastructure::codex::codex_plan::latest_plan()?;
+        let ms = written.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+        Some((plan, u64::try_from(ms).unwrap_or(u64::MAX)))
     }
 
     fn fetch_codex_plan(&self) -> BoxFuture<Option<PlanUsage>> {

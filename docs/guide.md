@@ -795,7 +795,7 @@ knows (version 1; fields are only ever added): `width` and `height` of the panel
 `color`, `mode`, `needs_you` (`asks`, `away`, `shared_files`), the running `turn`, the
 `last_turn` (provider, model, seconds, tokens, files, why the router picked it), the `workers`
 (id, state, provider, model, part, seconds, tool calls, what it is doing, whether it asks),
-the `plans` (percent used, window, the other window, cooling, credit) and the `context`. What it
+the `plans` (percent used, window, the other window, cooling, credit, the product the allowance is shared with) and the `context`. What it
 prints is the panel: one line per line, cut to the panel's width and height. Bold, dim and the
 sixteen colours (SGR codes) are kept and drawn in the theme's own colours (red as failed, yellow
 as needs you, green as done, cyan, blue and magenta as secondary, grey as faint); every other
