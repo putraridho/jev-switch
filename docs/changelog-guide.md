@@ -135,7 +135,7 @@ git push origin main v1.4.0
 
 ### Step 7: The Release Is Published by CI
 
-Pushing the tag (or the **Run workflow** button) starts the `release-kael` workflow (`.github/workflows/release.yml`). It checks that the tag matches the version in `Cargo.toml`, builds Kael with `JEV_RELEASE_BUILD=1` for linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64 and windows-x86_64, packages each with `scripts/package-release.sh`, and publishes the GitHub release with `jev-code-v1.4.0-<platform>.tar.gz` and its `.sha256`. The release notes are this version's section of `CHANGELOG.md`. **Do not create the release by hand with `gh release create`**: a release made first has no binaries, and the workflow then fails to create its own.
+Pushing the tag (or the **Run workflow** button) starts the `release-kael` workflow (`.github/workflows/release.yml`). It checks that the tag matches the version in `Cargo.toml`, builds Kael with `JEV_RELEASE_BUILD=1` for linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64 and windows-x86_64, packages each with `scripts/package-release.sh`, and publishes the GitHub release with `kael-v1.4.0-<platform>` installers and archives, each with its `.sha256`, plus `jev-code-v1.4.0-*` copies of the archives and the macOS `.pkg` for the `/update` of 1.58 and earlier. The release notes are this version's section of `CHANGELOG.md`. **Do not create the release by hand with `gh release create`**: a release made first has no binaries, and the workflow then fails to create its own.
 
 Installed releases pick it up with `/update`, and `scripts/install-release.sh` installs it fresh. Watch the run with `gh run watch`.
 
