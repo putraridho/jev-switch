@@ -30,11 +30,11 @@ pub async fn run() -> Result<()> {
     if let Some(a) = std::env::args().nth(1) {
         match a.as_str() {
             "-V" | "--version" => {
-                println!("jev-gateway {}", env!("CARGO_PKG_VERSION"));
+                println!("kael-gateway {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             _ => {
-                println!("jev-gateway: local gateway that adds the \"{ALIAS}\" model to Claude Code. Start it with jev-claude.");
+                println!("kael-gateway: local gateway that adds the \"{ALIAS}\" model to Claude Code. Start it with kael-claude.");
                 return Ok(());
             }
         }
@@ -88,7 +88,7 @@ pub async fn run() -> Result<()> {
         .fallback(any(proxy))
         .layer(middleware::from_fn_with_state(GatewayGuard { loopback, permits: Arc::new(Semaphore::new(max_inflight)) }, guard_request))
         .with_state(app);
-    eprintln!("jev-gateway {} listening on http://{addr}", env!("CARGO_PKG_VERSION"));
+    eprintln!("kael-gateway {} listening on http://{addr}", env!("CARGO_PKG_VERSION"));
     axum::serve(listener, http).await?;
     Ok(())
 }

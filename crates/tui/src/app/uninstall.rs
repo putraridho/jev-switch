@@ -1,8 +1,9 @@
-//! `/uninstall` and `jev-code uninstall`: remove the programs an installer wrote and the
+//! `/uninstall` and `kael uninstall`: remove the programs an installer wrote and the
 //! jev-orchestrate mod, and nothing else.
 //!
-//! The files are the six programs beside the running `jev-code` and the mod under the data
-//! folder; they are the same names the installers use ([`release_update::PROGRAMS`]). Settings,
+//! The files are the six programs beside the running `kael`, under their names and their older
+//! `jev-*` ones, and the mod under the data folder; they are the same names the installers use
+//! ([`release_update::PROGRAMS`], [`release_update::OLD_PROGRAMS`]). Settings,
 //! the API key, sessions and the audit log stay, because removing them is not what "uninstall
 //! the program" means and someone may install it again. A copy a native package installed
 //! belongs to the package manager, so it is never deleted here: the plan names the command that
@@ -11,10 +12,6 @@
 use std::path::{Path, PathBuf};
 
 use crate::app::release_update;
-
-/// The link to `jev-code` under the product's new name, which scripts/install.sh makes beside
-/// it. Only a link is ours: a real file called `kael` belongs to something else.
-const KAEL_LINK: &str = "kael";
 
 /// What `/uninstall` would remove.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +33,7 @@ pub struct Outcome {
     pub removed: Vec<PathBuf>,
     /// Whether the mod folder was removed.
     pub mods_removed: bool,
-    /// On Windows, the running `jev-code.exe`, which can only be removed after it exits.
+    /// On Windows, the running `kael.exe`, which can only be removed after it exits.
     pub running_left: Option<PathBuf>,
 }
 
@@ -45,7 +42,7 @@ pub fn package_command(kind: &str) -> String {
     match kind {
         "deb" => "sudo apt-get remove jev-code".into(),
         "rpm" => "sudo dnf remove jev-code (or yum / zypper remove jev-code)".into(),
-        "pkg" => "sudo rm -f /usr/local/bin/jev-{code,ask,delegate-mcp,chat,gateway,claude} && sudo pkgutil --forget dev.jev.code".into(),
+        "pkg" => "sudo rm -f /usr/local/bin/kael /usr/local/bin/jev-code /usr/local/bin/{kael,jev}-{ask,delegate-mcp,chat,gateway,claude} && sudo pkgutil --forget dev.jev.code".into(),
         "msi" => "Settings > Apps > jev-code > Uninstall".into(),
         other => format!("your package manager (the .{other} package)"),
     }
@@ -64,9 +61,9 @@ pub fn plan_at(dir: &Path, package: Option<String>, mods_dir: Option<PathBuf>) -
         return Ok(Plan { dir: dir.to_path_buf(), files: Vec::new(), mods: None, package: Some(kind) });
     }
     let platform = release_update::Platform::detect()
-        .ok_or_else(|| format!("there is no jev-code build for {}-{}", std::env::consts::OS, std::env::consts::ARCH))?;
+        .ok_or_else(|| format!("there is no Kael build for {}-{}", std::env::consts::OS, std::env::consts::ARCH))?;
     let mut files = Vec::new();
-    for name in platform.files() {
+    for name in platform.files().into_iter().chain(platform.old_files()) {
         for candidate in [name.clone(), format!(".{name}.new"), format!(".{name}.old")] {
             let path = dir.join(candidate);
             if std::fs::symlink_metadata(&path).is_ok() {
@@ -74,14 +71,10 @@ pub fn plan_at(dir: &Path, package: Option<String>, mods_dir: Option<PathBuf>) -
             }
         }
     }
-    let kael = dir.join(KAEL_LINK);
-    if std::fs::symlink_metadata(&kael).is_ok_and(|m| m.file_type().is_symlink()) {
-        files.push(kael);
-    }
     let mods = mods_dir.map(|d| d.join("jev-orchestrate")).filter(|p| std::fs::symlink_metadata(p).is_ok());
     if files.is_empty() && mods.is_none() {
         return Err(format!(
-            "no installed jev-code programs were found in {}; run /uninstall from the installed jev-code, or run scripts/install.sh --uninstall",
+            "no installed Kael programs were found in {}; run /uninstall from the installed kael, or run scripts/install.sh --uninstall",
             dir.display()
         ));
     }
@@ -92,7 +85,7 @@ pub fn plan_at(dir: &Path, package: Option<String>, mods_dir: Option<PathBuf>) -
 /// named in [`Outcome::running_left`].
 pub fn apply(plan: &Plan) -> Result<Outcome, String> {
     if let Some(kind) = &plan.package {
-        return Err(format!("this jev-code came from the .{kind} package; remove it with: {}", package_command(kind)));
+        return Err(format!("this copy of Kael came from the .{kind} package; remove it with: {}", package_command(kind)));
     }
     let running = std::env::current_exe().ok();
     let mut outcome = Outcome { removed: Vec::new(), mods_removed: false, running_left: None };
@@ -180,31 +173,30 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_kael_link_is_removed_but_a_real_kael_file_is_not() {
-        let dir = scratch("kael");
-        let names = release_update::Platform::detect().unwrap().files();
-        for name in &names {
-            std::fs::write(dir.join(name), b"x").unwrap();
+    fn the_older_names_go_too_whether_links_or_files() {
+        let dir = scratch("old");
+        let platform = release_update::Platform::detect().unwrap();
+        for name in platform.files() {
+            std::fs::write(dir.join(&name), b"x").unwrap();
         }
-        std::os::unix::fs::symlink("jev-code", dir.join("kael")).unwrap();
+        for (old, new) in platform.old_files().iter().zip(platform.files()) {
+            std::os::unix::fs::symlink(new, dir.join(old)).unwrap();
+        }
         let plan = plan_at(&dir, None, None).unwrap();
-        assert!(plan.files.contains(&dir.join("kael")), "the link install.sh made is ours");
+        assert_eq!(plan.files.len(), 2 * release_update::PROGRAMS.len());
         apply(&plan).unwrap();
-        assert!(std::fs::symlink_metadata(dir.join("kael")).is_err());
+        assert!(std::fs::symlink_metadata(dir.join("jev-code")).is_err() && std::fs::symlink_metadata(dir.join("kael")).is_err());
 
-        for name in &names {
-            std::fs::write(dir.join(name), b"x").unwrap();
-        }
-        std::fs::write(dir.join("kael"), b"someone else's program").unwrap();
+        std::fs::write(dir.join("jev-code"), b"an install of 1.58").unwrap();
         let plan = plan_at(&dir, None, None).unwrap();
-        assert!(!plan.files.contains(&dir.join("kael")), "a real file named kael is not ours");
+        assert_eq!(plan.files, vec![dir.join("jev-code")], "an older install alone is still found");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_folder_with_no_programs_is_refused() {
         let dir = scratch("empty");
-        assert!(plan_at(&dir, None, None).unwrap_err().contains("no installed jev-code"));
+        assert!(plan_at(&dir, None, None).unwrap_err().contains("no installed Kael"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

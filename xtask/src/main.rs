@@ -39,7 +39,7 @@ const COMMANDS: &[Command] = &[
     Command { name: "parity", about: "compare the working tree's binaries with a revision", run: parity::main },
     Command { name: "pty", about: "the terminal UX suite: jev-code over a real pseudo-terminal", run: pty_ux::main },
     Command { name: "drive", about: "drive jev-code's TUI over a real PTY and print the screen", run: drive::main },
-    Command { name: "acp-test", about: "drive the real jev-acp binary as an editor would", run: acp_test::main },
+    Command { name: "acp-test", about: "drive the real kael-acp binary as an editor would", run: acp_test::main },
     Command { name: "bench", about: "the audit log's quality metrics", run: bench::main },
     Command { name: "baseline", about: "run a fixed task set on fixed providers and record it", run: baseline::main },
     Command { name: "orch-report", about: "does orchestrate mode save money", run: orch_report::main },

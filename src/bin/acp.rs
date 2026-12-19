@@ -1,4 +1,4 @@
-//! `jev-acp`: jev as an Agent Client Protocol agent on stdin and stdout.
+//! `kael-acp`: Kael as an Agent Client Protocol agent on stdin and stdout.
 
 #[tokio::main]
 async fn main() {

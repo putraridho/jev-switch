@@ -99,7 +99,7 @@ if [ "$pty" = 1 ]; then
     # The gate never trusts the pass cache: it does not see changes to the suite's own helpers.
     JEV_PTY_FRESH=1 cargo xtask pty
     echo '==> ACP agent test'
-    cargo build --bin jev-acp
+    cargo build --bin kael-acp
     cargo xtask acp-test
 else
     echo '==> Terminal UX tests: engine unchanged, skipped'

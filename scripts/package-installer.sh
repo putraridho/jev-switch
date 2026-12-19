@@ -14,6 +14,9 @@
 #                                productbuild (Xcode command line tools).
 # Windows installers are built by scripts/package-msi.ps1.
 #
+# The programs are kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude, and
+# each older jev-* name is a link to its program, so scripts from before the rename keep working.
+#
 # Each package also installs <prefix>/share/jev-router/package naming its kind, so `/update`
 # leaves a package-owned copy to the package manager (crates/tui/src/app/release_update.rs).
 #
@@ -37,7 +40,8 @@ version="${version//-/\~}"
 summary="Terminal coding agent that routes each turn across Claude, Codex, Gemini, Grok and DeepSeek"
 homepage="https://github.com/putraridho/jev-switch"
 maintainer="putraridho <putraridho@users.noreply.github.com>"
-programs=(jev-code jev-ask jev-delegate-mcp jev-chat jev-gateway jev-claude)
+programs=(kael kael-ask kael-delegate-mcp kael-chat kael-gateway kael-claude)
+old_programs=(jev-code jev-ask jev-delegate-mcp jev-chat jev-gateway jev-claude)
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -56,8 +60,10 @@ checksum() {
 stage() {
   local root="$1" prefix="$2" kind="$3"
   install -d "$root$prefix/bin" "$root$prefix/share/jev-router/mods" "$root$prefix/share/doc/jev-code"
-  for p in "${programs[@]}"; do
-    install -m755 "$src/$p" "$root$prefix/bin/$p"
+  local i
+  for i in "${!programs[@]}"; do
+    install -m755 "$src/${programs[$i]}" "$root$prefix/bin/${programs[$i]}"
+    ln -s "${programs[$i]}" "$root$prefix/bin/${old_programs[$i]}"
   done
   cp -R "$src/mods/jev-orchestrate" "$root$prefix/share/jev-router/mods/jev-orchestrate"
   printf '%s\n' "$kind" > "$root$prefix/share/jev-router/package"
@@ -76,7 +82,7 @@ EOF
 glibc_floor() {
   local f
   for f in "${programs[@]}"; do
-    [ "$f" = jev-claude ] && continue
+    [ "$f" = kael-claude ] && continue
     objdump -T "$src/$f" 2>/dev/null | grep -o 'GLIBC_[0-9][0-9.]*' || true
   done | sed 's/GLIBC_//' | sort -uV | tail -n 1
 }
@@ -100,16 +106,16 @@ Section: devel
 Priority: optional
 Homepage: $homepage
 Description: $summary
- jev-code picks a provider CLI (claude, codex, agy, grok) or API per task, fails over when
- one hits its limit, and can hand a big task to a planner that splits it across workers.
- Also installs jev-claude (Claude Code behind a per-turn model-switching gateway) and the
- jev-orchestrate mod it loads.
+ Kael (the kael command) picks a provider CLI (claude, codex, agy, grok) or API per task,
+ fails over when one hits its limit, and can hand a big task to a planner that splits it
+ across workers. Also installs kael-claude (Claude Code behind a per-turn model-switching
+ gateway) and the jev-orchestrate mod it loads. The older jev-* program names still work.
 EOF
-  # A running jev-gateway keeps the old binary; stopping it lets the next jev-claude start the new.
+  # A running gateway keeps the old binary; stopping it lets the next kael-claude start the new.
   cat > "$root/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = configure ]; then pkill -x jev-gateway 2>/dev/null || true; fi
+if [ "$1" = configure ]; then pkill -x kael-gateway 2>/dev/null || true; pkill -x jev-gateway 2>/dev/null || true; fi
 exit 0
 EOF
   chmod 755 "$root/DEBIAN/postinst"
@@ -143,24 +149,31 @@ Requires:       tar
 Recommends:     git
 
 %description
-jev-code picks a provider CLI (claude, codex, agy, grok) or API per task, fails over when one
-hits its limit, and can hand a big task to a planner that splits it across workers. Also
-installs jev-claude (Claude Code behind a per-turn model-switching gateway) and the
-jev-orchestrate mod it loads.
+Kael (the kael command) picks a provider CLI (claude, codex, agy, grok) or API per task, fails
+over when one hits its limit, and can hand a big task to a planner that splits it across
+workers. Also installs kael-claude (Claude Code behind a per-turn model-switching gateway) and
+the jev-orchestrate mod it loads. The older jev-* program names still work.
 
 %install
 cp -a "$top/root/." "%{buildroot}/"
 
 %post
+pkill -x kael-gateway 2>/dev/null || true
 pkill -x jev-gateway 2>/dev/null || true
 
 %files
-%attr(0755,root,root) /usr/bin/jev-code
-%attr(0755,root,root) /usr/bin/jev-ask
-%attr(0755,root,root) /usr/bin/jev-delegate-mcp
-%attr(0755,root,root) /usr/bin/jev-chat
-%attr(0755,root,root) /usr/bin/jev-gateway
-%attr(0755,root,root) /usr/bin/jev-claude
+%attr(0755,root,root) /usr/bin/kael
+%attr(0755,root,root) /usr/bin/kael-ask
+%attr(0755,root,root) /usr/bin/kael-delegate-mcp
+%attr(0755,root,root) /usr/bin/kael-chat
+%attr(0755,root,root) /usr/bin/kael-gateway
+%attr(0755,root,root) /usr/bin/kael-claude
+/usr/bin/jev-code
+/usr/bin/jev-ask
+/usr/bin/jev-delegate-mcp
+/usr/bin/jev-chat
+/usr/bin/jev-gateway
+/usr/bin/jev-claude
 /usr/share/jev-router
 %doc /usr/share/doc/jev-code
 EOF
@@ -178,6 +191,7 @@ build_pkg() {
   install -d "$scripts" "$work/pkg/resources"
   cat > "$scripts/postinstall" <<'EOF'
 #!/bin/sh
+pkill -x kael-gateway 2>/dev/null || true
 pkill -x jev-gateway 2>/dev/null || true
 exit 0
 EOF
@@ -186,9 +200,10 @@ EOF
     --scripts "$scripts" --ownership recommended "$work/pkg/jev-code-component.pkg"
   cat > "$work/pkg/resources/conclusion.html" <<'EOF'
 <html><body style="font-family: -apple-system, sans-serif">
-<p>jev-code, jev-claude and their helpers are installed in <code>/usr/local/bin</code>.</p>
-<p>Next: run <code>jev-code</code> in Terminal. It asks once for a Jev API key, which is optional;
-<code>jev-code key</code> adds or changes it later, and <code>jev-code doctor</code> checks the setup.</p>
+<p>kael, kael-claude and their helpers are installed in <code>/usr/local/bin</code>, each also
+under its older jev-* name.</p>
+<p>Next: run <code>kael</code> in Terminal. It asks once for a Jev API key, which is optional;
+<code>kael key</code> adds or changes it later, and <code>kael doctor</code> checks the setup.</p>
 <p>To update later, install the newer .pkg from the releases page.</p>
 </body></html>
 EOF

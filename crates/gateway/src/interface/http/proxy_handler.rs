@@ -34,7 +34,7 @@ pub(super) async fn proxy(State(app): State<Arc<App>>, req: Request) -> Response
     match forward(&app, req).await {
         Ok(r) => r,
         Err(e) => {
-            let body = json!({"type": "error", "error": {"type": "api_error", "message": format!("jev-gateway: {e:#}")}});
+            let body = json!({"type": "error", "error": {"type": "api_error", "message": format!("kael-gateway: {e:#}")}});
             Response::builder()
                 .status(StatusCode::BAD_GATEWAY)
                 .header("content-type", "application/json")

@@ -205,7 +205,7 @@ pub fn apply(dir: &Path, pull: bool, on_line: &mut dyn FnMut(&str)) -> Result<St
 
 /// What installing does besides replacing the programs, said before the question.
 pub const INSTALL_NOTE: &str =
-    "the release build takes a minute and cannot be stopped halfway; installing stops a running jev-gateway, so an open jev-claude needs a restart";
+    "the release build takes a minute and cannot be stopped halfway; installing stops a running kael-gateway, so an open kael-claude needs a restart";
 
 /// The lines that present a plan before asking.
 pub fn plan_text(plan: &Plan) -> Vec<String> {
@@ -295,7 +295,7 @@ pub enum Prepared {
 }
 
 /// What installing a release does besides replacing the programs, said before the question.
-pub const RELEASE_NOTE: &str = "no build is needed; installing stops a running jev-gateway, so an open jev-claude needs a restart";
+pub const RELEASE_NOTE: &str = "no build is needed; installing stops a running kael-gateway, so an open kael-claude needs a restart";
 
 /// Look at the source (the network, never a file of the install) and decide.
 pub fn prepare(source: &Source) -> Prepared {
@@ -369,7 +369,7 @@ mod tests {
     fn a_newer_release_is_offered_and_the_same_or_older_is_not() {
         let Prepared::Offer { lines, question, action } = prepare_release(Ok(release("1.14.0")), "1.13.3", None) else { panic!() };
         assert_eq!(lines[0], "jev-code 1.13.3 → 1.14.0");
-        assert!(lines.last().is_some_and(|l| l.contains("jev-gateway")) && question.contains("Download"), "{lines:?}");
+        assert!(lines.last().is_some_and(|l| l.contains("kael-gateway")) && question.contains("Download"), "{lines:?}");
         assert!(matches!(action, Action::Release(r) if r.version == "1.14.0"));
         assert!(matches!(prepare_release(Ok(release("1.13.3")), "1.13.3", None), Prepared::UpToDate(_)));
         assert!(matches!(prepare_release(Ok(release("1.12.0")), "1.13.3", None), Prepared::UpToDate(_)), "an older release is never an update");
@@ -454,7 +454,7 @@ mod tests {
         assert!(text.starts_with("jev-code 1.2.0 → 1.3.0: 3 new commits on origin/main"), "{text}");
         assert!(text.contains("  abc feat") && text.contains("… and 1 more"), "{text}");
         assert!(text.ends_with(&format!("({INSTALL_NOTE})")), "the gateway restart is said before asking: {text}");
-        assert!(!plan_text(&Plan::UpToDate { version: "1.2.0".into() }).join("\n").contains("jev-gateway"));
+        assert!(!plan_text(&Plan::UpToDate { version: "1.2.0".into() }).join("\n").contains("kael-gateway"));
     }
 
     #[test]

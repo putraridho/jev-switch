@@ -1,16 +1,19 @@
-# Install the newest jev-code release on Windows (no Rust needed): download, check the SHA-256,
+# Install the newest Kael release on Windows (no Rust needed): download, check the SHA-256,
 # install.
 #
 #   irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex
 #   .\install-release.ps1 [-Portable] [-Dest <folder>]
 #   .\install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]
 #
-# By default it runs the release's MSI for this Windows (64-bit or 32-bit): jev-code goes to
+# By default it runs the release's MSI for this Windows (64-bit or 32-bit): Kael goes to
 # Program Files\jev-code, which the MSI adds to PATH (Windows asks for administrator approval).
 # Update by running this script again, or by installing the newer MSI. With -Portable or -Dest,
 # or when the release has no MSI, it unpacks the zip into Dest instead (default
-# %USERPROFILE%\.local\bin, no administrator needed), and `jev-code update` (or /update inside
-# jev-code) keeps it current.
+# %USERPROFILE%\.local\bin, no administrator needed), and `kael update` (or /update inside
+# kael) keeps it current.
+#
+# The programs are kael, kael-ask, kael-delegate-mcp, kael-chat, kael-gateway and kael-claude.
+# The zip also carries each under its older jev-* name, as a copy, so those keep working.
 #
 # -Uninstall removes the MSI (asking for administrator approval) and the portable programs and
 # jev-orchestrate mod. With -Portable or -Dest it removes only the portable copy there. Your
@@ -23,7 +26,10 @@ if ($Dest) { $Portable = $true } else { $Dest = Join-Path $env:USERPROFILE '.loc
 
 $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
 $mods = Join-Path $dataRoot 'jev-router\mods'
-$portableFiles = 'jev-ask.exe', 'jev-delegate-mcp.exe', 'jev-chat.exe', 'jev-gateway.exe', 'jev-claude.ps1', 'jev-claude.cmd', 'jev-code.exe'
+# kael.exe last, so it is replaced last; then the older names, which only some releases carry.
+$programFiles = 'kael-ask.exe', 'kael-delegate-mcp.exe', 'kael-chat.exe', 'kael-gateway.exe', 'kael-claude.ps1', 'kael-claude.cmd', 'kael.exe'
+$oldFiles = 'jev-ask.exe', 'jev-delegate-mcp.exe', 'jev-chat.exe', 'jev-gateway.exe', 'jev-claude.ps1', 'jev-claude.cmd', 'jev-code.exe'
+$portableFiles = $programFiles + $oldFiles
 
 # The jev-code MSI entries Windows lists for this machine and user.
 function Get-JevEntries {
@@ -36,7 +42,7 @@ function Get-JevEntries {
 }
 
 if ($Uninstall) {
-    Stop-Process -Name 'jev-gateway' -ErrorAction SilentlyContinue
+    Stop-Process -Name 'kael-gateway', 'jev-gateway' -ErrorAction SilentlyContinue
     $status = 0
     if (-not $Portable) {
         foreach ($entry in Get-JevEntries) {
@@ -61,7 +67,7 @@ if ($Uninstall) {
     }
     Remove-Item (Join-Path $mods 'jev-orchestrate') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $mods 'jev-orchestrate.new') -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "removed the portable jev-code programs from $Dest and the jev-orchestrate mod from $mods"
+    Write-Host "removed the portable Kael programs from $Dest and the jev-orchestrate mod from $mods"
     Write-Host "kept your settings, API key, sessions and audit log ($env:USERPROFILE\.kael.env and $env:USERPROFILE\.local\state\kael, or the older .jev-router.env and state\jev-router)"
     exit $status
 }
@@ -73,7 +79,7 @@ $platform = switch ($arch) {
     'x86' { 'windows-i686' }
     # Windows 11 on ARM runs x64 programs.
     'ARM64' { 'windows-x86_64' }
-    default { throw "no prebuilt jev-code for Windows $arch" }
+    default { throw "no prebuilt Kael for Windows $arch" }
 }
 $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'jev-code-installer' }
 $tag = $latest.tag_name
@@ -97,9 +103,9 @@ function Get-Verified([string]$file) {
 
 try {
     if (-not $Portable -and $assets -contains "$name.msi" -and $assets -contains "$name.msi.sha256") {
-        Write-Host "downloading jev-code $tag for $platform (.msi)"
+        Write-Host "downloading Kael $tag for $platform (.msi)"
         $msi = Get-Verified "$name.msi"
-        Stop-Process -Name 'jev-gateway' -ErrorAction SilentlyContinue
+        Stop-Process -Name 'kael-gateway', 'jev-gateway' -ErrorAction SilentlyContinue
         $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$msi`"", '/passive', '/norestart' -Wait -PassThru
         # 3010: installed, a restart finishes it.
         if ($p.ExitCode -eq 1602) { throw 'the installation was cancelled; nothing was installed' }
@@ -107,26 +113,26 @@ try {
             throw "the MSI failed (msiexec exit code $($p.ExitCode)); run again with -Portable to install without administrator rights"
         }
         $dir = if ($platform -eq 'windows-i686' -and ${env:ProgramFiles(x86)}) { ${env:ProgramFiles(x86)} } else { $env:ProgramFiles }
-        Write-Host "installed jev-code $tag in $dir\jev-code and added it to PATH (open a new terminal to use it)"
-        # An earlier zip install would shadow the MSI's copy of the mod (jev-claude looks there first).
+        Write-Host "installed Kael $tag in $dir\jev-code and added it to PATH (open a new terminal to use it)"
+        # An earlier zip install would shadow the MSI's copy of the mod (kael-claude looks there first).
         $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
         $oldMod = Join-Path $dataRoot 'jev-router\mods\jev-orchestrate'
         if (Test-Path $oldMod) { Remove-Item $oldMod -Recurse -Force; Write-Host "removed the older jev-orchestrate mod copy in $oldMod" }
-        $old = Join-Path $env:USERPROFILE '.local\bin\jev-code.exe'
-        if (Test-Path $old) {
-            Write-Host "note: an older jev-code is in $(Split-Path $old) and may come first on PATH; remove it to use the installed one"
+        $old = @('kael.exe', 'jev-code.exe') | ForEach-Object { Join-Path $env:USERPROFILE ".local\bin\$_" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($old) {
+            Write-Host "note: an older portable copy is in $(Split-Path $old) and may come first on PATH; remove it with -Uninstall -Portable to use the installed one"
         }
-        Write-Host "next: run jev-code (it asks once for a Jev key, which is optional; jev-code key adds or changes it later), or jev-code doctor to check the setup"
+        Write-Host "next: run kael (it asks once for a Jev key, which is optional; kael key adds or changes it later), or kael doctor to check the setup"
         return
     }
     if (-not $Portable) { Write-Host "note: release $tag has no MSI for $platform; using the portable zip" }
 
-    Write-Host "downloading jev-code $tag for $platform"
+    Write-Host "downloading Kael $tag for $platform"
     $zip = Get-Verified "$name.zip"
     Expand-Archive -Path $zip -DestinationPath $work
     New-Item -ItemType Directory -Force -Path $Dest | Out-Null
-    $files = 'jev-ask.exe', 'jev-delegate-mcp.exe', 'jev-chat.exe', 'jev-gateway.exe', 'jev-claude.ps1', 'jev-claude.cmd', 'jev-code.exe'
-    foreach ($f in $files) {
+    $carried = @($oldFiles | Where-Object { Test-Path (Join-Path $work "$name\$_") -PathType Leaf })
+    foreach ($f in $programFiles + $carried) {
         $target = Join-Path $Dest $f
         $staged = Join-Path $Dest ".$f.new"
         $aside = Join-Path $Dest ".$f.old"
@@ -136,18 +142,23 @@ try {
         if (Test-Path $target) { Move-Item $target $aside -Force }
         Move-Item $staged $target -Force
     }
+    # An older name the release no longer carries would be a stale copy: move it aside.
+    foreach ($f in $oldFiles | Where-Object { $carried -notcontains $_ }) {
+        $target = Join-Path $Dest $f
+        if (Test-Path $target) { Move-Item $target (Join-Path $Dest ".$f.old") -Force -ErrorAction SilentlyContinue }
+    }
     $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }
     $mods = Join-Path $dataRoot 'jev-router\mods'
     New-Item -ItemType Directory -Force -Path $mods | Out-Null
     $mod = Join-Path $mods 'jev-orchestrate'
     if (Test-Path $mod) { Remove-Item $mod -Recurse -Force }
     Copy-Item (Join-Path $work "$name\mods\jev-orchestrate") $mod -Recurse
-    Stop-Process -Name 'jev-gateway' -ErrorAction SilentlyContinue
-    Write-Host "installed jev-code $tag in $Dest, and the jev-orchestrate mod in $mods"
+    Stop-Process -Name 'kael-gateway', 'jev-gateway' -ErrorAction SilentlyContinue
+    Write-Host "installed Kael $tag in $Dest, and the jev-orchestrate mod in $mods"
     if (($env:PATH -split ';') -notcontains $Dest) {
-        Write-Host "note: $Dest is not on your PATH; add it to run jev-code from anywhere"
+        Write-Host "note: $Dest is not on your PATH; add it to run kael from anywhere"
     }
-    Write-Host "next: run jev-code (it asks once for a Jev key, which is optional; jev-code key adds or changes it later), or jev-code doctor to check the setup"
+    Write-Host "next: run kael (it asks once for a Jev key, which is optional; kael key adds or changes it later), or kael doctor to check the setup"
 } finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }

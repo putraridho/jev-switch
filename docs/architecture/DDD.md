@@ -768,13 +768,13 @@ jev-router/
 `cargo build --release --bin code --bin ask --bin chat --bin gateway --bin delegate_mcp` at the
 repository root and installs `target/release/{code,ask,delegate_mcp,chat,gateway}` as
 `jev-code`, `jev-ask`, `jev-delegate-mcp`, `jev-chat`, `jev-gateway`, then copies
-`scripts/jev-claude` and `mods/jev-orchestrate`. None of that changes:
+`scripts/kael-claude` and `mods/jev-orchestrate`. None of that changes:
 
 | What the script relies on                                           | Why it still holds                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--bin <name>` at the root                                          | The root is a virtual workspace whose `default-members` are `crates/*`, so the command looks in every engine crate and finds the five targets in `crates/cli` (tried). Bin names are unique among them (check C1); a dashboard binary is never a default member |
 | `target/release/<name>`                                             | A workspace has one `target/` at its root                                                                                                                                                                                                                       |
-| `mods/`, `scripts/jev-claude`                                       | Not moved                                                                                                                                                                                                                                                       |
+| `mods/`, `scripts/kael-claude`                                       | Not moved                                                                                                                                                                                                                                                       |
 | `delegate_mcp` beside the running executable (`orchestrate.rs:151`) | Same file names, same folder                                                                                                                                                                                                                                    |
 
 `scripts/install.sh` is therefore not edited (`git diff ddd-base -- scripts/install.sh` is

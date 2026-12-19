@@ -20,22 +20,31 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/$name/mods" "$out"
 out="$(cd "$out" && pwd)"
+# Each program under its name and, as a plain copy, under its older jev-* name: the /update of
+# 1.58 and earlier installs only the old names and refuses an archive without them as files.
+# Newer updaters link the old names on Linux and macOS and keep the copies on Windows.
+programs="code:kael:jev-code ask:kael-ask:jev-ask delegate_mcp:kael-delegate-mcp:jev-delegate-mcp chat:kael-chat:jev-chat gateway:kael-gateway:jev-gateway"
 case "$platform" in
   windows-*)
-    for pair in code:jev-code ask:jev-ask delegate_mcp:jev-delegate-mcp chat:jev-chat gateway:jev-gateway; do
-      install -m755 "$bin/${pair%%:*}.exe" "$stage/$name/${pair##*:}.exe"
+    for p in $programs; do
+      from="${p%%:*}"; rest="${p#*:}"; new="${rest%%:*}"; old="${rest#*:}"
+      install -m755 "$bin/$from.exe" "$stage/$name/$new.exe"
+      install -m755 "$bin/$from.exe" "$stage/$name/$old.exe"
     done
-    install -m755 scripts/jev-claude.cmd "$stage/$name/jev-claude.cmd"
-    install -m755 scripts/jev-claude.ps1 "$stage/$name/jev-claude.ps1"
+    install -m755 scripts/kael-claude.cmd "$stage/$name/kael-claude.cmd"
+    install -m755 scripts/kael-claude.ps1 "$stage/$name/kael-claude.ps1"
+    sed 's/kael-claude\.ps1/jev-claude.ps1/' scripts/kael-claude.cmd > "$stage/$name/jev-claude.cmd"
+    install -m755 scripts/kael-claude.ps1 "$stage/$name/jev-claude.ps1"
     archive="$name.zip"
     ;;
   *)
-    install -m755 "$bin"/code "$stage/$name/jev-code"
-    install -m755 "$bin"/ask "$stage/$name/jev-ask"
-    install -m755 "$bin"/delegate_mcp "$stage/$name/jev-delegate-mcp"
-    install -m755 "$bin"/chat "$stage/$name/jev-chat"
-    install -m755 "$bin"/gateway "$stage/$name/jev-gateway"
-    install -m755 scripts/jev-claude "$stage/$name/jev-claude"
+    for p in $programs; do
+      from="${p%%:*}"; rest="${p#*:}"; new="${rest%%:*}"; old="${rest#*:}"
+      install -m755 "$bin/$from" "$stage/$name/$new"
+      install -m755 "$bin/$from" "$stage/$name/$old"
+    done
+    install -m755 scripts/kael-claude "$stage/$name/kael-claude"
+    install -m755 scripts/kael-claude "$stage/$name/jev-claude"
     archive="$name.tar.gz"
     ;;
 esac

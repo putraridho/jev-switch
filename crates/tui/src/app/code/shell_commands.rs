@@ -80,7 +80,7 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
         println!("  {}", crate::render::clean(&file.display().to_string()));
     }
     if let Some(mods) = &plan.mods {
-        println!("  {}", crate::render::clean(&format!("{} (the jev-claude mod)", mods.display())));
+        println!("  {}", crate::render::clean(&format!("{} (the kael-claude mod)", mods.display())));
     }
     println!("settings, API key, sessions and the audit log stay");
     if !yes {

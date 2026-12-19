@@ -103,7 +103,7 @@ path = "src/bin/code.rs"
 test = false
 
 [[bin]]
-name = "jev-acp"
+name = "kael-acp"
 path = "src/bin/acp.rs"
 # No tests of its own: no empty test harness to build on every `cargo test`.
 test = false

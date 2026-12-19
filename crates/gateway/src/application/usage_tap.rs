@@ -1,4 +1,4 @@
-//! Usage logging for jev-gateway, as JSON lines for later analysis.
+//! Usage logging for kael-gateway, as JSON lines for later analysis.
 //!
 //! - [`UsageTap`] watches one /v1/messages response as it streams to the client
 //!   (it only reads; the client gets the bytes unchanged) and writes a request
