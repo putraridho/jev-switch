@@ -16,6 +16,8 @@ type Setup = {
   messages?: { role: string; content: { type: string; text?: string }[] }[]
   /// The value of JEV_ORCH_DEFAULT in the environment.
   envDefault?: string
+  /// The value of KAEL_ORCH_DEFAULT in the environment.
+  kaelDefault?: string
   /// What the gateway's /kael/worker answers (default: no opinion).
   workerModel?: string | null
   workerRequests?: string[]
@@ -29,7 +31,9 @@ function engine(on: On, s: Setup = {}) {
   on('session.model', () => ({ value: s.model ?? 'kael[1m]' }))
   on('session.id', () => ({ value: 'sess-1' }))
   on('session.messages', () => ({ value: s.messages ?? [] }) as never)
-  on('env.get', (_, e) => ({ value: e.name === 'JEV_ORCH_DEFAULT' ? s.envDefault : 'http://127.0.0.1:18780' }))
+  on('env.get', (_, e) => ({
+    value: e.name === 'JEV_ORCH_DEFAULT' ? s.envDefault : e.name === 'KAEL_ORCH_DEFAULT' ? s.kaelDefault : 'http://127.0.0.1:18780',
+  }))
   on('ui.status', (_, e) => (s.statuses?.push(e), { value: undefined }))
   // The check's timeout: never fires unless the gateway hangs.
   on('clock.sleep', () => (s.gatewayHangs ? { value: undefined } : new Promise<never>(() => {})))
@@ -157,6 +161,12 @@ test('it starts off: no check, no brief, until /orchestrate on', async ($, on) =
 
 test('JEV_ORCH_DEFAULT=on starts a session with orchestrate mode on', async ($, on) => {
   engine(on, { trigger: true, envDefault: 'on' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect((await $.prompt.submit(typed(BIG))).context).toContain(BRIEF)
+})
+
+test('KAEL_ORCH_DEFAULT=on starts it too, and wins over JEV_ORCH_DEFAULT', async ($, on) => {
+  engine(on, { trigger: true, kaelDefault: 'on', envDefault: 'off' })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect((await $.prompt.submit(typed(BIG))).context).toContain(BRIEF)
 })
