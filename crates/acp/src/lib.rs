@@ -1,4 +1,4 @@
-//! Jev as an Agent Client Protocol (ACP) agent: an editor starts `jev-acp`, and each prompt
+//! Jev as an Agent Client Protocol (ACP) agent: an editor starts `kael-acp`, and each prompt
 //! it sends is routed and run by the same engine as `jev-code`, in the folder the editor
 //! names. No worktrees, no server, no orchestration: the editor owns the workspace.
 

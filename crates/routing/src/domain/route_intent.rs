@@ -97,7 +97,7 @@ impl RouteIntent {
         Self { session: session.asks().clone(), ..Self::default() }
     }
 
-    /// A message read on its own, with no session around it (jev-claude's gateway): what it
+    /// A message read on its own, with no session around it (kael-claude's gateway): what it
     /// asks for later turns holds for this one too.
     pub fn of_message(read: PromptRoute) -> Self {
         let mut session = SessionAsks::default();

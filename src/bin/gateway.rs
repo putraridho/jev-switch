@@ -1,4 +1,4 @@
-//! jev-gateway: a local Anthropic-format gateway that adds a "jev-code" model
+//! kael-gateway: a local Anthropic-format gateway that adds a "jev-code" model
 //! to the normal Claude Code interface.
 //!
 //! Claude Code points `ANTHROPIC_BASE_URL` here. Every request is forwarded to
@@ -12,7 +12,7 @@
 //! the conversation and compaction stay on the turn's model; subagents run on Sonnet. Three JSON-lines logs: routing decisions, one usage
 //! record per /v1/messages request, and one record per user turn (see docs/guide.md, "Usage log").
 //!
-//!   jev-gateway        (normally started by the `jev-claude` launcher)
+//!   kael-gateway       (normally started by the `kael-claude` launcher)
 //!
 //! Env: JEV_GATEWAY_ADDR (127.0.0.1:18780), JEV_GATEWAY_UPSTREAM
 //! (https://api.anthropic.com), CODE_STRONG_THRESHOLD (0.85), DOWNGRADE_AFTER (2),

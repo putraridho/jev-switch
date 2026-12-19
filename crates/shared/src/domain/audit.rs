@@ -35,7 +35,7 @@ pub enum Surface {
     /// The terminal agent, `jev-code`. Every line written before this field existed came from it.
     #[default]
     Tui,
-    /// `jev-acp`, inside an editor.
+    /// `kael-acp`, inside an editor.
     Acp,
 }
 

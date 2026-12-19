@@ -1,9 +1,9 @@
 //! Updating an installed release: download the newest GitHub release's tarball for this
 //! platform, check its SHA-256, and replace the installed programs.
 //!
-//! This is how a jev-code that was *downloaded* (built by the release workflow with
+//! This is how a copy of Kael that was *downloaded* (built by the release workflow with
 //! `JEV_RELEASE_BUILD` set, installed by `scripts/install-release.sh` or by an earlier
-//! `/update`) keeps itself current. A jev-code built from a checkout updates through
+//! `/update`) keeps itself current. A copy built from a checkout updates through
 //! [`crate::app::self_update`] instead, so people with local commits are never surprised.
 //!
 //! Nothing is built on the machine. Every program is first staged next to its final place and
@@ -15,6 +15,12 @@
 //! On Windows a running program's file cannot be overwritten but can be renamed, so each old file
 //! is renamed to `.<name>.old` and the new one renamed into its place; the leftovers are removed
 //! by the next update.
+//!
+//! The programs' older `jev-*` names ([`OLD_PROGRAMS`]) keep working: on Linux and macOS each is
+//! a link to its `kael` program, made after the programs are in place; on Windows, where a link
+//! needs administrator rights, each is a copy the archive carries. Releases also carry those
+//! copies for Linux and macOS, because the `/update` of 1.58 and earlier installs only the old
+//! names, and refuses an archive without them.
 //!
 //! A copy installed from a native package (`.deb`, `.rpm`, `.pkg`, `.msi`) belongs to the system's
 //! package manager: the package leaves a [`PACKAGE_MARKER`] naming its kind, and such a copy is
@@ -34,10 +40,13 @@ const API_ENV: &str = "JEV_RELEASE_API";
 /// Names the folder holding the installed programs, instead of the running binary's own.
 const DIR_ENV: &str = "JEV_INSTALL_DIR";
 
-/// The programs in a release. The archive holds exactly these (see [`Platform::files`]).
-pub const PROGRAMS: [&str; 6] = ["jev-code", "jev-ask", "jev-delegate-mcp", "jev-chat", "jev-gateway", "jev-claude"];
+/// The programs in a release (see [`Platform::files`]). The first is replaced last.
+pub const PROGRAMS: [&str; 6] = ["kael", "kael-ask", "kael-delegate-mcp", "kael-chat", "kael-gateway", "kael-claude"];
 
-/// The mod jev-claude loads, shipped beside the programs under `mods/`.
+/// The programs' older names, in the same order as [`PROGRAMS`]: each still runs its program.
+pub const OLD_PROGRAMS: [&str; 6] = ["jev-code", "jev-ask", "jev-delegate-mcp", "jev-chat", "jev-gateway", "jev-claude"];
+
+/// The mod kael-claude loads, shipped beside the programs under `mods/`.
 const MOD: &str = "jev-orchestrate";
 
 /// The file a native package installs to say it owns the programs; it holds the package's kind
@@ -128,13 +137,23 @@ impl Platform {
     }
 
     /// The files of a release as installed beside each other. On Windows the programs are
-    /// `.exe` and `jev-claude` is a `.cmd` that runs its PowerShell script.
+    /// `.exe` and `kael-claude` is a `.cmd` that runs its PowerShell script.
     pub fn files(self) -> Vec<String> {
+        self.file_names(&PROGRAMS)
+    }
+
+    /// The same files under the programs' older names ([`OLD_PROGRAMS`]).
+    pub fn old_files(self) -> Vec<String> {
+        self.file_names(&OLD_PROGRAMS)
+    }
+
+    fn file_names(self, programs: &[&str; 6]) -> Vec<String> {
+        let (launcher, binaries) = programs.split_last().expect("six programs");
         if !self.is_windows() {
-            return PROGRAMS.iter().map(|p| (*p).to_string()).collect();
+            return programs.iter().map(|p| (*p).to_string()).collect();
         }
-        let mut files: Vec<String> = PROGRAMS.iter().filter(|p| **p != "jev-claude").map(|p| format!("{p}.exe")).collect();
-        files.extend(["jev-claude.cmd".to_string(), "jev-claude.ps1".to_string()]);
+        let mut files: Vec<String> = binaries.iter().map(|p| format!("{p}.exe")).collect();
+        files.extend([format!("{launcher}.cmd"), format!("{launcher}.ps1")]);
         files
     }
 }
@@ -268,7 +287,7 @@ fn fetch(url: &str, dest: Option<&Path>, max_bytes: u64, allow: Allow) -> Result
 pub fn latest() -> Result<Release, String> {
     let platform = Platform::detect().ok_or_else(|| {
         format!(
-            "there is no prebuilt jev-code for {}-{}; build it from a checkout with scripts/install.sh",
+            "there is no prebuilt Kael for {}-{}; build it from a checkout with scripts/install.sh",
             std::env::consts::OS,
             std::env::consts::ARCH
         )
@@ -286,13 +305,13 @@ pub fn latest_from(api: &str, platform: Platform, allow: Allow) -> Result<Releas
 }
 
 /// The folder the programs are installed in: `JEV_INSTALL_DIR`, else where the running
-/// `jev-code` really lives (a symlink is followed, and an already-replaced binary still resolves
+/// Kael really lives (a symlink is followed, and an already-replaced binary still resolves
 /// its folder).
 pub fn install_dir() -> Result<PathBuf, String> {
     if let Some(dir) = jev_shared::infrastructure::env_file::lookup(DIR_ENV).filter(|d| !d.trim().is_empty()) {
         return Ok(PathBuf::from(dir.trim()));
     }
-    let exe = std::env::current_exe().map_err(|e| format!("cannot tell where jev-code is installed: {e}"))?;
+    let exe = std::env::current_exe().map_err(|e| format!("cannot tell where Kael is installed: {e}"))?;
     resolve_install_dir(&exe)
 }
 
@@ -302,7 +321,7 @@ pub fn install_dir() -> Result<PathBuf, String> {
 /// there, else canonicalise the parent folder directly.
 fn resolve_install_dir(exe: &Path) -> Result<PathBuf, String> {
     if let Ok(real) = exe.canonicalize() {
-        return real.parent().map(Path::to_path_buf).ok_or_else(|| "cannot tell where jev-code is installed".to_string());
+        return real.parent().map(Path::to_path_buf).ok_or_else(|| "cannot tell where Kael is installed".to_string());
     }
     if let (Some(parent), Some(name)) = (exe.parent(), exe.file_name().and_then(|n| n.to_str())) {
         if let Some(stripped) = name.strip_suffix(" (deleted)") {
@@ -313,8 +332,8 @@ fn resolve_install_dir(exe: &Path) -> Result<PathBuf, String> {
             }
         }
     }
-    let parent = exe.parent().ok_or_else(|| "cannot tell where jev-code is installed".to_string())?;
-    parent.canonicalize().map_err(|e| format!("cannot tell where jev-code is installed: {e}"))
+    let parent = exe.parent().ok_or_else(|| "cannot tell where Kael is installed".to_string())?;
+    parent.canonicalize().map_err(|e| format!("cannot tell where Kael is installed: {e}"))
 }
 
 /// Where a native package's [`PACKAGE_MARKER`] is for programs installed in `dir`.
@@ -334,12 +353,12 @@ pub fn package_kind(dir: &Path) -> Option<String> {
     (!kind.is_empty() && kind.len() <= 8 && kind.chars().all(|c| c.is_ascii_alphanumeric())).then(|| kind.to_ascii_lowercase())
 }
 
-/// The package kind the running jev-code was installed from, if a package installed it.
+/// The package kind the running Kael was installed from, if a package installed it.
 pub fn installed_package() -> Option<String> {
     install_dir().ok().as_deref().and_then(package_kind)
 }
 
-/// Where `jev-claude` loads the orchestrate mod from.
+/// Where `kael-claude` loads the orchestrate mod from.
 pub fn mods_dir() -> Option<PathBuf> {
     let data = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| Path::new(&h).join(".local/share")))?;
     Some(data.join("jev-router/mods"))
@@ -466,7 +485,7 @@ fn run_macos_installer(pkg: &Path) -> Result<(), String> {
 }
 
 /// Update a copy the macOS `.pkg` installed: download the new `.pkg`, check it, install it with
-/// Apple's `installer` (macOS asks for the password), then stop a running `jev-gateway`. Returns
+/// Apple's `installer` (macOS asks for the password), then stop a running gateway. Returns
 /// the version installed.
 pub fn apply_package(release: &Release, on_line: &mut dyn FnMut(&str)) -> Result<String, String> {
     let package = release.package.as_ref().ok_or_else(|| format!("release {} has no .pkg for this Mac", release.tag))?;
@@ -484,7 +503,8 @@ pub fn apply_package(release: &Release, on_line: &mut dyn FnMut(&str)) -> Result
 /// stopping the gateway. Everything is staged before anything is replaced.
 pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut dyn FnMut(&str)) -> Result<(), String> {
     let files = release.platform.files();
-    for file in &files {
+    let old_files = release.platform.old_files();
+    for file in files.iter().chain(&old_files) {
         let _ = std::fs::remove_file(dir.join(aside_name(file)));
     }
     let work = Workdir::create()?;
@@ -503,6 +523,9 @@ pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut
     if let Some(missing) = files.iter().find(|f| !is_plain_file(&root.join(f))) {
         return Err(format!("the release does not contain {missing}; nothing was changed"));
     }
+    let windows = release.platform.is_windows();
+    let carried: Vec<String> = if windows { old_files.iter().filter(|f| is_plain_file(&root.join(f))).cloned().collect() } else { Vec::new() };
+    let files: Vec<String> = files.into_iter().chain(carried.iter().cloned()).collect();
     let staged: Vec<PathBuf> = files.iter().map(|f| dir.join(staged_name(f))).collect();
     let discard = |staged: &[PathBuf]| staged.iter().for_each(|s| drop(std::fs::remove_file(s)));
     for (file, stage) in files.iter().zip(&staged) {
@@ -518,12 +541,47 @@ pub fn install(release: &Release, dir: &Path, mods: Option<&Path>, on_line: &mut
         }
         on_line(&format!("installed {file}"));
     }
+    if windows {
+        for old in old_files.iter().filter(|f| !carried.contains(f)) {
+            retire(&dir.join(old), &dir.join(aside_name(old))).map_err(|e| format!("the programs are installed, but the older {old} could not be removed: {e}"))?;
+        }
+    } else {
+        for (old, new) in OLD_PROGRAMS.iter().zip(PROGRAMS) {
+            link_old_name(dir, old, new).map_err(|e| format!("the programs are installed, but {old} could not be linked to {new}: {e}"))?;
+        }
+        on_line("the older jev-* names run the same programs");
+    }
     match (mods, root.join("mods").join(MOD)) {
         (Some(mods), shipped) if shipped.is_dir() => install_mod(&shipped, mods).map_err(|e| format!("the programs are installed, but the {MOD} mod could not be: {e}"))?,
         (None, _) => on_line("no data folder (HOME is not set): the orchestrate mod was left as it is"),
         (Some(_), _) => {}
     }
     Ok(())
+}
+
+/// Make `<dir>/<old>` a link to `new` (beside it), replacing whatever program was there, in one
+/// rename. Unix only: Windows keeps copies (see the module notes).
+#[cfg(unix)]
+fn link_old_name(dir: &Path, old: &str, new: &str) -> std::io::Result<()> {
+    let stage = dir.join(staged_name(old));
+    let _ = std::fs::remove_file(&stage);
+    std::os::unix::fs::symlink(new, &stage)?;
+    std::fs::rename(&stage, dir.join(old)).inspect_err(|_| drop(std::fs::remove_file(&stage)))
+}
+
+#[cfg(not(unix))]
+fn link_old_name(_dir: &Path, _old: &str, _new: &str) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Take an older copy out of the way when a release no longer carries it. A running program's
+/// file cannot be deleted on Windows, so it is renamed to its aside name, which the next update
+/// removes.
+fn retire(file: &Path, aside: &Path) -> std::io::Result<()> {
+    match std::fs::rename(file, aside) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 fn stage_program(from: &Path, stage: &Path) -> std::io::Result<()> {
@@ -548,22 +606,24 @@ fn install_mod(shipped: &Path, mods: &Path) -> std::io::Result<()> {
     std::fs::rename(&new, &current)
 }
 
-/// Stop a running `jev-gateway` so the next `jev-claude` starts the new one.
+/// Stop a running gateway, under either name, so the next `kael-claude` starts the new one.
 fn stop_gateway() {
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("taskkill");
-        c.args(["/F", "/IM", "jev-gateway.exe"]);
-        c
-    } else {
-        let mut c = Command::new("pkill");
-        c.args(["-x", "jev-gateway"]);
-        c
-    };
-    let _ = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    for name in ["kael-gateway", "jev-gateway"] {
+        let mut cmd = if cfg!(windows) {
+            let mut c = Command::new("taskkill");
+            c.args(["/F", "/IM", &format!("{name}.exe")]);
+            c
+        } else {
+            let mut c = Command::new("pkill");
+            c.args(["-x", name]);
+            c
+        };
+        let _ = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
 }
 
 /// Update the installed release: [`install`] into the real places, then stop a running
-/// `jev-gateway` so the next `jev-claude` starts the new one. Returns the version installed.
+/// gateway so the next `kael-claude` starts the new one. Returns the version installed.
 pub fn apply(release: &Release, on_line: &mut dyn FnMut(&str)) -> Result<String, String> {
     let dir = install_dir()?;
     install(release, &dir, mods_dir().as_deref(), on_line)?;
@@ -597,10 +657,14 @@ mod tests {
         assert_eq!(Platform::WindowsI686.files(), Platform::WindowsX86_64.files());
         assert_eq!(Platform::LinuxX86_64.archive(), Archive::TarGz);
         let files = Platform::WindowsX86_64.files();
-        assert_eq!(files.first().map(String::as_str), Some("jev-code.exe"), "jev-code is first, so it is replaced last");
-        assert!(files.contains(&"jev-gateway.exe".to_string()) && files.contains(&"jev-claude.cmd".to_string()) && files.contains(&"jev-claude.ps1".to_string()));
-        assert!(!files.contains(&"jev-claude".to_string()), "the bash launcher is not shipped to Windows");
+        assert_eq!(files.first().map(String::as_str), Some("kael.exe"), "kael is first, so it is replaced last");
+        assert!(files.contains(&"kael-gateway.exe".to_string()) && files.contains(&"kael-claude.cmd".to_string()) && files.contains(&"kael-claude.ps1".to_string()));
+        assert!(!files.contains(&"kael-claude".to_string()), "the bash launcher is not shipped to Windows");
+        let old = Platform::WindowsX86_64.old_files();
+        assert_eq!(old.first().map(String::as_str), Some("jev-code.exe"));
+        assert!(old.contains(&"jev-claude.cmd".to_string()) && old.contains(&"jev-claude.ps1".to_string()));
         assert_eq!(Platform::MacosAarch64.files().len(), PROGRAMS.len());
+        assert_eq!(Platform::LinuxX86_64.old_files(), OLD_PROGRAMS.map(String::from).to_vec());
         let json = api(
             "v1.14.0",
             &[("jev-code-v1.14.0-windows-x86_64.zip", "https://h/win.zip"), ("jev-code-v1.14.0-windows-x86_64.zip.sha256", "https://h/win.sha")],
@@ -686,7 +750,8 @@ mod tests {
     }
 
     /// A release built by hand and served from files: the whole download, verify, unpack and
-    /// replace path, with a bad checksum and a missing program refused before anything changes.
+    /// replace path over an install of 1.58 (the old names as files), with a bad checksum and a
+    /// missing program refused before anything changes.
     #[test]
     fn install_replaces_the_programs_and_refuses_a_bad_download() {
         let root = std::env::temp_dir().join(format!("jev-release-update-{}", std::process::id()));
@@ -698,9 +763,10 @@ mod tests {
         std::fs::create_dir_all(&serve).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(pack.join("mods").join(MOD).join("plugin.json"), "new").unwrap();
-        for p in PROGRAMS {
+        for (p, old) in PROGRAMS.iter().zip(OLD_PROGRAMS) {
             std::fs::write(pack.join(p), format!("new {p}")).unwrap();
-            std::fs::write(bin.join(p), format!("old {p}")).unwrap();
+            std::fs::write(pack.join(old), format!("copy of new {p}")).unwrap();
+            std::fs::write(bin.join(old), format!("old {old}")).unwrap();
         }
         let archive = serve.join(format!("{top}.tar.gz"));
         let ok = |cmd: &mut Command| assert!(cmd.stdin(Stdio::null()).status().unwrap().success());
@@ -727,22 +793,27 @@ mod tests {
 
         let mut lines = Vec::new();
         install(&release(&sum), &bin, Some(&mods), &mut |l| lines.push(l.to_string())).unwrap();
-        for p in PROGRAMS {
+        for (p, old) in PROGRAMS.iter().zip(OLD_PROGRAMS) {
             assert_eq!(std::fs::read_to_string(bin.join(p)).unwrap(), format!("new {p}"));
-            assert!(!bin.join(staged_name(p)).exists());
+            assert!(!bin.join(staged_name(p)).exists() && !bin.join(staged_name(old)).exists());
+            assert_eq!(std::fs::read_link(bin.join(old)).unwrap(), Path::new(p), "{old} now runs {p}");
+            assert_eq!(std::fs::read_to_string(bin.join(old)).unwrap(), format!("new {p}"));
         }
         #[cfg(unix)]
-        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(bin.join("jev-code")).unwrap().permissions()) & 0o111, 0o111);
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(bin.join("kael")).unwrap().permissions()) & 0o111, 0o111);
         assert_eq!(std::fs::read_to_string(mods.join(MOD).join("plugin.json")).unwrap(), "new");
-        assert!(lines.iter().any(|l| l == "installed jev-code"), "{lines:?}");
+        assert!(lines.iter().any(|l| l == "installed kael"), "{lines:?}");
 
-        std::fs::remove_file(pack.join("jev-chat")).unwrap();
-        std::fs::write(bin.join("jev-code"), "marker").unwrap();
+        install(&release(&sum), &bin, Some(&mods), &mut |_| {}).unwrap();
+        assert_eq!(std::fs::read_link(bin.join("jev-code")).unwrap(), Path::new("kael"), "a second update keeps the links");
+
+        std::fs::remove_file(pack.join("kael-chat")).unwrap();
+        std::fs::write(bin.join("kael"), "marker").unwrap();
         ok(Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(root.join("pack")).arg(top));
         std::fs::write(&sum, format!("{}  x\n", sha256_of(&archive).unwrap())).unwrap();
         let err = install(&release(&sum), &bin, Some(&mods), &mut |_| {}).unwrap_err();
-        assert!(err.contains("does not contain jev-chat"), "{err}");
-        assert_eq!(std::fs::read_to_string(bin.join("jev-code")).unwrap(), "marker");
+        assert!(err.contains("does not contain kael-chat"), "{err}");
+        assert_eq!(std::fs::read_to_string(bin.join("kael")).unwrap(), "marker");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -768,26 +839,26 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         let canonical_bin = bin.canonicalize().unwrap();
 
-        let exe = bin.join("jev-code");
+        let exe = bin.join("kael");
         std::fs::write(&exe, "v2").unwrap();
         assert_eq!(resolve_install_dir(&exe).unwrap(), canonical_bin);
 
-        let deleted = bin.join("jev-code (deleted)");
+        let deleted = bin.join("kael (deleted)");
         assert_eq!(resolve_install_dir(&deleted).unwrap(), canonical_bin);
 
         #[cfg(unix)]
         {
             let link_dir = root.join("links");
             std::fs::create_dir_all(&link_dir).unwrap();
-            let link = link_dir.join("jev-code");
+            let link = link_dir.join("kael");
             std::os::unix::fs::symlink(&exe, &link).unwrap();
             assert_eq!(resolve_install_dir(&link).unwrap(), canonical_bin);
-            assert_eq!(resolve_install_dir(&link_dir.join("jev-code (deleted)")).unwrap(), canonical_bin);
+            assert_eq!(resolve_install_dir(&link_dir.join("kael (deleted)")).unwrap(), canonical_bin);
         }
 
-        assert_eq!(resolve_install_dir(&bin.join(".jev-code.old (deleted)")).unwrap(), canonical_bin);
+        assert_eq!(resolve_install_dir(&bin.join(".kael.old (deleted)")).unwrap(), canonical_bin);
 
-        let missing = root.join("gone").join("jev-code (deleted)");
+        let missing = root.join("gone").join("kael (deleted)");
         assert!(resolve_install_dir(&missing).is_err());
 
         let _ = std::fs::remove_dir_all(&root);

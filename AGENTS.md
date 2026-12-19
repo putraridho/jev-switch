@@ -1,6 +1,6 @@
 # AGENTS.md
 
-jev-router: a Rust workspace (edition 2021, Rust 1.83+) with two products. `jev-code` is a terminal coding agent that routes each turn across provider CLIs (claude, codex, gemini/agy, grok, deepseek) with failover and orchestration. `jev-claude` (`scripts/jev-claude`) is Claude Code behind a local gateway that switches Haiku/Sonnet/Opus per turn.
+jev-router: a Rust workspace (edition 2021, Rust 1.83+) with two products. `jev-code` is a terminal coding agent that routes each turn across provider CLIs (claude, codex, gemini/agy, grok, deepseek) with failover and orchestration. `jev-claude` (`scripts/kael-claude`) is Claude Code behind a local gateway that switches Haiku/Sonnet/Opus per turn.
 
 ## Layout
 

@@ -76,7 +76,7 @@ impl TypeSafe {
     }
 
     /// Mask secrets (token shapes, `KEY=value` settings, bearer tokens, private keys) in every
-    /// text sent to Jev, for callers that send raw prompts (the jev-claude gateway).
+    /// text sent to Jev, for callers that send raw prompts (the kael-claude gateway).
     pub fn masking(mut self) -> Self {
         self.mask = true;
         self

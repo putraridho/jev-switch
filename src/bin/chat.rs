@@ -2,7 +2,7 @@
 //! answers with the FULL transcript (so memory survives switches), and the turn
 //! is appended. Set CHEAP_THRESHOLD to the value the `tune` sweep suggests.
 //!
-//!   jev-chat   (installed by scripts/install.sh; Claude runs via Claude Code)
+//!   kael-chat   (installed by scripts/install.sh; Claude runs via Claude Code)
 
 use std::io::{self, Write};
 
@@ -12,10 +12,10 @@ use jev_router::judgment::application::judge::Router;
 use jev_router::chat::domain::transcript::Transcript;
 use jev_router::judgment::infrastructure::typesafe_http::TypeSafe;
 
-const HELP: &str = "jev-chat: Q&A chat with per-turn model routing (Haiku for simple, Sonnet by default, Opus for hard or security questions)
+const HELP: &str = "kael-chat: Q&A chat with per-turn model routing (Haiku for simple, Sonnet by default, Opus for hard or security questions)
 
 USAGE:
-  jev-chat
+  kael-chat
 
 IN SESSION:
   /new          clear the conversation
@@ -44,7 +44,7 @@ async fn main() -> Result<()> {
                 return Ok(());
             }
             "-V" | "--version" => {
-                println!("jev-chat {}", env!("CARGO_PKG_VERSION"));
+                println!("kael-chat {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             other => anyhow::bail!("unknown argument {other} (try --help)"),
@@ -66,7 +66,7 @@ async fn main() -> Result<()> {
     let mut prev_model: Option<&'static str> = None;
 
     println!(
-        "jev-chat {} — haiku / sonnet / opus (cheap≥{} strong≥{}) · /new · /quit\n",
+        "kael-chat {} — haiku / sonnet / opus (cheap≥{} strong≥{}) · /new · /quit\n",
         env!("CARGO_PKG_VERSION"), threshold, strong
     );
     let _ = (MODEL_CHEAP, MODEL_STRONG);

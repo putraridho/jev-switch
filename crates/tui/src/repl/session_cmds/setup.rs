@@ -150,7 +150,7 @@ impl Repl {
         }
         if let Some(mods) = &plan.mods {
             let shown = tilde(mods, home.as_deref());
-            self.console.out(&format!("    {}", style.dim(&crate::render::clean(&format!("{shown} (the jev-claude mod)")))));
+            self.console.out(&format!("    {}", style.dim(&crate::render::clean(&format!("{shown} (the kael-claude mod)")))));
         }
         self.console.out(&format!("  {}", style.dim("settings, API key, sessions and the audit log stay")));
         let Some(confirm) = io.confirm.as_mut() else {

@@ -1,5 +1,5 @@
-//! `cargo xtask acp-test`: drive the real `jev-acp` binary as an editor would, with the PTY suite's
-//! fake claude and fake Jev (no network, no quota). Build the binary first: `cargo build --bin jev-acp`.
+//! `cargo xtask acp-test`: drive the real `kael-acp` binary as an editor would, with the PTY suite's
+//! fake claude and fake Jev (no network, no quota). Build the binary first: `cargo build --bin kael-acp`.
 
 use crate::pty_ux::fakes;
 
@@ -55,7 +55,7 @@ impl World {
         self.pid_file(name).split_whitespace().map(str::to_string).collect()
     }
 }
-/// An editor talking JSON-RPC to `jev-acp` over its stdin and stdout.
+/// An editor talking JSON-RPC to `kael-acp` over its stdin and stdout.
 struct Editor {
     proc: Child,
     stdin: Option<ChildStdin>,
@@ -115,7 +115,7 @@ impl Editor {
     }
 
     fn line(&self) -> Result<Value> {
-        let line = self.lines.recv_timeout(WAIT).context("no line from jev-acp within the wait")?;
+        let line = self.lines.recv_timeout(WAIT).context("no line from kael-acp within the wait")?;
         serde_json::from_str(&line).with_context(|| format!("stdout line is not JSON: {line}"))
     }
 
@@ -160,7 +160,7 @@ impl Editor {
             if let Some(status) = self.proc.try_wait()? {
                 return Ok(status.code());
             }
-            ensure!(started.elapsed() < WAIT, "jev-acp did not exit after its stdin closed");
+            ensure!(started.elapsed() < WAIT, "kael-acp did not exit after its stdin closed");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -250,7 +250,7 @@ fn acceptance_steps(editor: &mut Editor, world: &World) -> Result<()> {
     let text = said(&turn.updates);
     ensure!(turn.questions.is_empty() && text.contains("auto mode: tool requests run without asking"), "{text}");
     ensure!(text.contains("FAKE ALLOWED"), "{text}");
-    ensure!(editor.close()? == Some(0), "jev-acp did not exit 0");
+    ensure!(editor.close()? == Some(0), "kael-acp did not exit 0");
     Ok(())
 }
 
@@ -317,14 +317,14 @@ fn basics_steps(editor: &mut Editor, world: &World) -> Result<()> {
     let reply = editor.request("initialize", json!({"protocolVersion": 1}))?;
     ensure!(reply["result"]["protocolVersion"] == 1, "a bad line does not end the server");
 
-    ensure!(editor.close()? == Some(0), "jev-acp did not exit 0");
+    ensure!(editor.close()? == Some(0), "kael-acp did not exit 0");
     Ok(())
 }
 
 pub fn main(_args: &[String]) -> Result<i32> {
-    let binary = crate::util::root().join("target").join("debug").join("jev-acp");
+    let binary = crate::util::root().join("target").join("debug").join("kael-acp");
     if !binary.exists() {
-        bail!("{} is missing: run `cargo build --bin jev-acp` first", binary.display());
+        bail!("{} is missing: run `cargo build --bin kael-acp` first", binary.display());
     }
     let jev = fakes::start_jev().map_err(|e| anyhow::anyhow!("{e}"))?;
     basics(&binary, &jev.url())?;

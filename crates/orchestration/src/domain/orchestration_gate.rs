@@ -28,8 +28,10 @@ use jev_judgment::domain::thresholds::CODE_ORCH_TRIGGER_P;
 pub const MCP_NAME: &str = "jev";
 /// The binary that serves the delegate tool (`src/bin/delegate_mcp.rs`).
 pub const DELEGATE_BIN: &str = "delegate_mcp";
-/// The name `scripts/install.sh` gives it next to `jev-code`; [`Setup::detect`] finds both.
-pub const DELEGATE_BIN_INSTALLED: &str = "jev-delegate-mcp";
+/// The name the installers give it next to `kael`; [`Setup::detect`] finds every name.
+pub const DELEGATE_BIN_INSTALLED: &str = "kael-delegate-mcp";
+/// Its older installed name, which installs from before the rename still have.
+pub const DELEGATE_BIN_OLD: &str = "jev-delegate-mcp";
 
 /// Whether a prompt is orchestrated, as far as the numbers go.
 #[derive(Debug, PartialEq)]
@@ -141,7 +143,7 @@ pub fn choose_planner(
         return Outcome::Normal;
     }
     if !tool_ready {
-        return Outcome::Unavailable(format!("the {DELEGATE_BIN} binary was not found next to jev-code"));
+        return Outcome::Unavailable(format!("the {DELEGATE_BIN} binary was not found next to kael"));
     }
     if normal.tier == Tier::Top && mcp_providers.contains(&normal.provider) {
         return Outcome::Planner(normal);
@@ -262,11 +264,11 @@ impl Setup {
     }
 }
 
-/// The delegate binary next to `exe`: [`DELEGATE_BIN`] (where `cargo build` puts it)
-/// or [`DELEGATE_BIN_INSTALLED`] (where `scripts/install.sh` puts it), whichever `is_file`
-/// says exists.
+/// The delegate binary next to `exe`: [`DELEGATE_BIN`] (where `cargo build` puts it),
+/// [`DELEGATE_BIN_INSTALLED`] (where the installers put it) or [`DELEGATE_BIN_OLD`], the first
+/// that `is_file` says exists.
 pub fn beside(exe: &Path, is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
-    [DELEGATE_BIN, DELEGATE_BIN_INSTALLED].iter().map(|name| exe.with_file_name(name)).find(|p| is_file(p))
+    [DELEGATE_BIN, DELEGATE_BIN_INSTALLED, DELEGATE_BIN_OLD].iter().map(|name| exe.with_file_name(name)).find(|p| is_file(p))
 }
 
 /// The server entry for one planner. Its workers never use a model in `avoid`
@@ -479,11 +481,13 @@ mod tests {
     }
 
     #[test]
-    fn the_delegate_binary_is_found_beside_jev_code_under_either_name() {
+    fn the_delegate_binary_is_found_beside_kael_under_each_name() {
         let dir = std::env::temp_dir().join(format!("jev-orch-beside-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("jev-code");
+        let exe = dir.join("kael");
         assert_eq!(beside(&exe, &|p| p.is_file()), None, "nothing installed");
+        std::fs::write(dir.join(DELEGATE_BIN_OLD), "").unwrap();
+        assert_eq!(beside(&exe, &|p| p.is_file()), Some(dir.join(DELEGATE_BIN_OLD)), "an install from before the rename");
         std::fs::write(dir.join(DELEGATE_BIN_INSTALLED), "").unwrap();
         assert_eq!(beside(&exe, &|p| p.is_file()), Some(dir.join(DELEGATE_BIN_INSTALLED)), "the installed name");
         std::fs::write(dir.join(DELEGATE_BIN), "").unwrap();

@@ -114,7 +114,7 @@ fn request(method: &str, id: Id, line: &str, peer: &Peer, sessions: &Sessions, w
             Some(prompt) => start_prompt(id, prompt, peer, sessions, work),
             None => peer.fail(id, INVALID_PARAMS, "session/prompt needs a sessionId and a prompt"),
         },
-        other => peer.fail(id, METHOD_NOT_FOUND, format!("jev-acp does not support {other}")),
+        other => peer.fail(id, METHOD_NOT_FOUND, format!("kael-acp does not support {other}")),
     }
 }
 
@@ -137,7 +137,7 @@ fn open(id: Id, new: NewSession, peer: Peer, sessions: Sessions, work: &mut Join
     }
     if !new.mcp_servers.is_empty() {
         let names: Vec<&str> = new.mcp_servers.iter().map(|s| s.name.as_str()).collect();
-        eprintln!("jev-acp: the editor's MCP servers are not passed on yet: {}", names.join(", "));
+        eprintln!("kael-acp: the editor's MCP servers are not passed on yet: {}", names.join(", "));
     }
     work.spawn(async move {
         let built = build_desktop_engine(dir.clone(), Mode::Ask, false, Pin::Auto, true).await;

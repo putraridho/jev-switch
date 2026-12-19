@@ -1492,7 +1492,7 @@ docker compose run --rm dev scripts/check.sh
 - `src/bin/chat.rs` — interactive router REPL.
 - `src/bin/tune.rs` — threshold calibration (the sweep).
 - `src/bin/gateway.rs` — local gateway that adds the Jev Code model to Claude Code.
-- `scripts/jev-claude` — launcher: starts the gateway and opens Claude Code on Jev Code.
+- `scripts/kael-claude` — launcher: starts the gateway and opens Claude Code on Jev Code.
 - `src/bin/code.rs` — thin shell for the routed coding agent (arguments, terminal, the loop);
   `src/cli.rs` parses arguments, `src/repl.rs` runs commands and turns (Ctrl-C included),
   `src/console.rs` prints a turn and the live status line, `src/lineedit.rs` is the line editor
