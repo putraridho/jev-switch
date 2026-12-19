@@ -315,7 +315,8 @@ which system):
 The `.deb` and `.rpm` are the package `kael`, and installing one replaces the `jev-code` package
 of a release from before the rename; the Kael MSI likewise replaces the jev-code MSI and its
 `Program Files\jev-code`. Releases also carry `jev-code-vX.Y.Z-*` copies of the archive and the
-macOS `.pkg`, which only the `/update` of 1.58 and earlier uses.
+macOS `.pkg`, which only the `/update` of 1.58 and earlier uses. Releases up to 1.58.0 have only
+the `jev-code-vX.Y.Z-*` files, with the package `jev-code` and the `jev-code` command.
 
 Each installer carries all six programs; the packages put the orchestrate mod in
 `<prefix>/share/kael/mods` (beside the programs on Windows), where `kael-claude` finds it when
