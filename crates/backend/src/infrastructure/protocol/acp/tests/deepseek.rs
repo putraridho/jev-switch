@@ -137,7 +137,7 @@ fn a_non_end_turn_stop_is_a_failure() {
 
 fn delegate() -> crate::McpAttachment {
     crate::McpAttachment {
-        name: "jev".into(),
+        name: "kael".into(),
         command: "/usr/local/bin/delegate".into(),
         args: vec!["--dir".into(), "/repo".into()],
         config_path: "/tmp/x.json".into(),
@@ -153,7 +153,7 @@ fn an_attached_mcp_server_rides_in_session_new() {
     let sent = drain(&mut acp);
     assert_eq!(sent[0]["method"], "session/new");
     let servers = &sent[0]["params"]["mcpServers"];
-    assert_eq!(servers[0]["name"], "jev");
+    assert_eq!(servers[0]["name"], "kael");
     assert_eq!(servers[0]["command"], "/usr/local/bin/delegate");
     assert_eq!(servers[0]["args"][0], "--dir");
 }
@@ -166,7 +166,7 @@ fn mcp_servers_also_ride_in_session_resume() {
     acp.parse(&json!({"id":1,"result":{"protocolVersion":1}}));
     let sent = drain(&mut acp);
     assert_eq!(sent[0]["method"], "session/resume");
-    assert_eq!(sent[0]["params"]["mcpServers"][0]["name"], "jev");
+    assert_eq!(sent[0]["params"]["mcpServers"][0]["name"], "kael");
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn unresumable_session_falls_back_to_session_new() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["method"], "session/new");
     assert_eq!(sent[0]["params"]["cwd"], "/tmp");
-    assert_eq!(sent[0]["params"]["mcpServers"][0]["name"], "jev");
+    assert_eq!(sent[0]["params"]["mcpServers"][0]["name"], "kael");
 
     acp.parse(&json!({"id":2,"result":{"sessionId":"fresh-dsh-session"}}));
     let sent = drain(&mut acp);

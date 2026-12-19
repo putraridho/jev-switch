@@ -27,5 +27,5 @@
 ["app-server","--disable","goals"]
 {"id":1,"method":"initialize","params":{"clientInfo":{"name":"jev-code","title":"jev-code","version":"<version>"}}}
 {"method":"initialized"}
-{"id":2,"method":"thread/resume","params":{"approvalPolicy":"on-request","approvalsReviewer":"user","config":{"mcp_servers":{"jev":{"args":["--dir","/repo"],"command":"/bin/delegate_mcp","default_tools_approval_mode":"approve","tool_timeout_sec":3600}}},"cwd":"/tmp/proj","model":"gpt-x","sandbox":"workspace-write","threadId":"thread-1"}}
+{"id":2,"method":"thread/resume","params":{"approvalPolicy":"on-request","approvalsReviewer":"user","config":{"mcp_servers":{"kael":{"args":["--dir","/repo"],"command":"/bin/delegate_mcp","default_tools_approval_mode":"approve","tool_timeout_sec":3600}}},"cwd":"/tmp/proj","model":"gpt-x","sandbox":"workspace-write","threadId":"thread-1"}}
 {"id":3,"method":"turn/start","params":{"input":[{"text":"hi","text_elements":[],"type":"text"}],"threadId":"t"}}

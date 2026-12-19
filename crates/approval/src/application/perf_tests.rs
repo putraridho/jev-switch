@@ -14,7 +14,7 @@ fn best_of(runs: usize, mut f: impl FnMut()) -> Duration {
 
 /// 50 rules: bare tools, prefixes, exact commands and wildcards, as a `CODE_ALLOWED_TOOLS` list.
 fn fifty_rules() -> Vec<String> {
-    let mut list = String::from("Edit Write Read Grep Glob WebSearch mcp__jev__delegate ");
+    let mut list = String::from("Edit Write Read Grep Glob WebSearch mcp__kael__delegate ");
     for p in ["git status", "git diff", "git log", "cargo test", "cargo build", "cargo check", "cargo clippy", "npm test", "npm run lint", "ls", "cat", "head", "tail", "wc", "rg", "grep", "find", "pytest", "go test", "make"] {
         list.push_str(&format!("Bash({p}:*) "));
     }

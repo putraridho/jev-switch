@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG, MODEL_TOP};
 use crate::application::app_state::App;
 use crate::application::session_state::SessionState;
-use crate::domain::model_choice::{allowed_tier, asked_tier, ALIAS, TIERS};
+use crate::domain::model_choice::{allowed_tier, asked_tier, is_alias, TIERS};
 use crate::domain::orchestration_brief::strip_orchestrate_block;
 use crate::domain::prompt_text::{is_harness_message, user_words};
 use crate::infrastructure::orchestration_brief::is_orchestrated;
@@ -43,9 +43,9 @@ pub(super) struct Picked {
     pub(super) decision: Option<Value>,
 }
 
-/// The real model for a `jev-code` request, or None to forward it untouched.
+/// The real model for a `kael` (or `jev-code`) request, or None to forward it untouched.
 pub(super) async fn choose_model(app: &App, meta: &Meta, req: &Value) -> Option<Picked> {
-    if req.get("model")?.as_str()? != ALIAS {
+    if !is_alias(req.get("model")?.as_str()?) {
         return None;
     }
     let (class, session_id, prompt_id) = (meta.class.as_str(), meta.session.clone(), meta.prompt_id.clone());

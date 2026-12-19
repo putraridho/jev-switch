@@ -214,7 +214,7 @@ unless `JEV_ORCH_DEFAULT` is on.
 | `JEV_GATEWAY_ALLOW_REMOTE` | `0` | Only `1` permits a non-loopback bind. Keep it off unless exposure is intentional. |
 | `JEV_GATEWAY_MAX_INFLIGHT` | `32` | Most requests in flight at once. |
 | `JEV_GATEWAY_UPSTREAM` | `https://api.anthropic.com` | Where the gateway forwards requests. |
-| `JEV_DELEGATE` | `on` | `off` starts `jev-claude` without the delegate tool (the MCP server `jev`). |
+| `JEV_DELEGATE` | `on` | `off` starts `jev-claude` without the delegate tool (the MCP server `kael`). |
 | `JEV_ORCH` | `on` | Orchestrate mode in the gateway. `off` disables it. |
 | `JEV_ORCH_DEFAULT` | `off` | `on` starts a `jev-claude` session with orchestrate mode on. |
 | `ORCH_TRIGGER_P` | `0.70` | The gateway orchestrates a prompt Jev scores multi-part at this cutoff or above. |

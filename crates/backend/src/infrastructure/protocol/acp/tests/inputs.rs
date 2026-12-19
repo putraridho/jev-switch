@@ -10,13 +10,13 @@ fn png(dir: &std::path::Path) -> std::path::PathBuf {
 fn prompt_after(caps: Value, req: &TurnRequest, mcp: bool) -> Value {
     let mut acp = Acp::default();
     if mcp {
-        acp.attach_mcp(&crate::McpAttachment { name: "jev".into(), command: "/bin/delegate".into(), args: vec!["--x".into()], config_path: "/tmp/c.json".into() });
+        acp.attach_mcp(&crate::McpAttachment { name: "kael".into(), command: "/bin/delegate".into(), args: vec!["--x".into()], config_path: "/tmp/c.json".into() });
     }
     acp.start(req);
     acp.parse(&json!({"id":1,"result":{"protocolVersion":1,"agentCapabilities":caps}}));
     let opened: Value = serde_json::from_str(&acp.drain()[0]).unwrap();
     if mcp {
-        assert_eq!(opened["params"]["mcpServers"], json!([{"name":"jev","command":"/bin/delegate","args":["--x"],"env":[]}]), "the standard ACP stdio entry");
+        assert_eq!(opened["params"]["mcpServers"], json!([{"name":"kael","command":"/bin/delegate","args":["--x"],"env":[]}]), "the standard ACP stdio entry");
     }
     acp.parse(&json!({"id":2,"result":{"sessionId":"s","modes":{"availableModes":[{"id":"accept-edits"}]}}}));
     acp.drain();
@@ -60,7 +60,7 @@ fn an_image_that_cannot_be_sent_is_named_in_the_prompt() {
 #[test]
 fn an_agent_that_refuses_the_delegate_tool_opens_its_session_without_it_and_the_planner_is_told() {
     let mut acp = Acp::default();
-    acp.attach_mcp(&crate::McpAttachment { name: "jev".into(), command: "/bin/delegate".into(), args: vec![], config_path: "/tmp/c.json".into() });
+    acp.attach_mcp(&crate::McpAttachment { name: "kael".into(), command: "/bin/delegate".into(), args: vec![], config_path: "/tmp/c.json".into() });
     acp.start(&request(Mode::Auto, None));
     acp.parse(&json!({"id":1,"result":{"protocolVersion":1}}));
     let first: Value = serde_json::from_str(&acp.drain()[0]).unwrap();
@@ -78,7 +78,7 @@ fn an_agent_that_refuses_the_delegate_tool_opens_its_session_without_it_and_the_
     assert!(prompt["params"]["prompt"][0]["text"].as_str().unwrap().contains("do every part of the task yourself"));
     let failed = {
         let mut acp = Acp::default();
-        acp.attach_mcp(&crate::McpAttachment { name: "jev".into(), command: "/bin/delegate".into(), args: vec![], config_path: "/tmp/c.json".into() });
+        acp.attach_mcp(&crate::McpAttachment { name: "kael".into(), command: "/bin/delegate".into(), args: vec![], config_path: "/tmp/c.json".into() });
         acp.start(&request(Mode::Auto, None));
         acp.parse(&json!({"id":1,"result":{"protocolVersion":1}}));
         acp.parse(&json!({"id":2,"error":{"message":"Invalid params"}}));
@@ -102,21 +102,21 @@ fn a_session_without_mcp_never_retries_a_refused_session() {
 #[test]
 fn a_call_to_the_delegate_tool_is_judged_as_the_same_mcp_tool_whatever_the_agent_calls_it() {
     let mut acp = Acp::default();
-    acp.attach_mcp(&crate::McpAttachment { name: "jev".into(), command: "/bin/delegate".into(), args: vec![], config_path: "/tmp/c.json".into() });
+    acp.attach_mcp(&crate::McpAttachment { name: "kael".into(), command: "/bin/delegate".into(), args: vec![], config_path: "/tmp/c.json".into() });
     setup(&mut acp, Mode::Edit, None);
     for (name, title) in [
-        ("mcp__jev__delegate", ""),
-        ("jev__delegate", ""),
-        ("jev/delegate", ""),
-        ("mcp_jev_delegate", ""),
-        ("", "delegate (jev MCP Server)"),
+        ("mcp__kael__delegate", ""),
+        ("kael__delegate", ""),
+        ("kael/delegate", ""),
+        ("mcp_kael_delegate", ""),
+        ("", "delegate (kael MCP Server)"),
     ] {
         let ask = json!({"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s",
             "toolCall":{"toolCallId":"m","name":name,"title":title,"kind":"other","rawInput":{"brief":"b"}},
             "options":[{"optionId":"yes","kind":"allow_once"}]}});
         let events = acp.parse(&ask);
         let [Event::PermissionRequest(req)] = &events[..] else { panic!("{events:?}") };
-        assert_eq!(req.tool, "mcp__jev__delegate", "{name:?} {title:?}");
+        assert_eq!(req.tool, "mcp__kael__delegate", "{name:?} {title:?}");
     }
     let other = json!({"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"sessionId":"s",
         "toolCall":{"toolCallId":"n","name":"jevelin/delegate","kind":"other","rawInput":{"a":1}},"options":[]}});

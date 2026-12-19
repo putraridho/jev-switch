@@ -415,6 +415,7 @@ mod tests {
         assert!(is_jitera_claude(None, Some("jitera-small"), None));
         assert!(is_jitera_claude(None, None, Some(r#"{"model":"jitera[1m]"}"#)));
         assert!(is_jitera_claude(None, None, Some(r#"{"env":{"ANTHROPIC_BASE_URL":"https://controller.jitera.com"}}"#)));
+        assert!(!is_jitera_claude(None, None, Some(r#"{"model":"kael[1m]"}"#)));
         assert!(!is_jitera_claude(None, None, Some(r#"{"model":"jev-code[1m]"}"#)));
 
         assert!(is_jitera_codex(Some("model_provider = \"jitera\"\nmodel = \"gpt-6.1-sol\"\n")));

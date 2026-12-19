@@ -77,18 +77,18 @@ fn attached_mcp_config_is_passed_and_its_tools_allowed() {
     let i = a.iter().position(|x| x == "--mcp-config").expect("flag");
     assert_eq!(a[i + 1], "/state/mcp.json");
     let j = a.iter().position(|x| x == "--allowedTools").expect("server allowed");
-    assert_eq!(a[j + 1], "mcp__jev");
+    assert_eq!(a[j + 1], "mcp__kael");
     let mut b = ClaudeBackend { allowed_tools: Some("Bash(cargo *)".into()), ..backend() };
     b.attach_mcp(&attachment());
     let a = args(&b.command(&req(None)));
-    assert_eq!(a[a.iter().position(|x| x == "--allowedTools").unwrap() + 1], "Bash(cargo *) mcp__jev");
+    assert_eq!(a[a.iter().position(|x| x == "--allowedTools").unwrap() + 1], "Bash(cargo *) mcp__kael");
     for mode in [jev_approval::domain::mode::Mode::Ask, jev_approval::domain::mode::Mode::Plan] {
         let a = args(&b.command(&TurnRequest { mode, ..req(None) }));
         assert_eq!(a[a.iter().position(|x| x == "--allowedTools").unwrap() + 1], "Bash(cargo *)");
         assert_eq!(a.iter().any(|x| x == "--mcp-config"), mode == jev_approval::domain::mode::Mode::Ask);
     }
     let a = args(&b.command(&TurnRequest { mode: jev_approval::domain::mode::Mode::Auto, ..req(None) }));
-    assert_eq!(a[a.iter().position(|x| x == "--allowedTools").unwrap() + 1], "Bash(cargo *) mcp__jev");
+    assert_eq!(a[a.iter().position(|x| x == "--allowedTools").unwrap() + 1], "Bash(cargo *) mcp__kael");
     assert!(!args(&backend().command(&req(None))).iter().any(|x| x.contains("mcp")));
 }
 
@@ -241,7 +241,7 @@ fn mcp_tools_stay_allowed_beside_the_lean_set() {
     b.attach_mcp(&attachment());
     let a = args(&b.command(&req(None)));
     assert!(a.windows(2).any(|w| w[0] == "--tools" && !w[1].contains("mcp__")), "{a:?}");
-    assert!(a.windows(2).any(|w| w == ["--allowedTools", "mcp__jev"]), "{a:?}");
+    assert!(a.windows(2).any(|w| w == ["--allowedTools", "mcp__kael"]), "{a:?}");
 }
 
 #[test]

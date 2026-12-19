@@ -1,4 +1,4 @@
-// kael-orchestrate: orchestrate mode for Kael's "Jev Code" model.
+// kael-orchestrate: orchestrate mode for the "Kael" model that kael-claude adds to Claude Code.
 //
 // On each prompt, ask kael-gateway (POST /kael/orchestrate) whether the prompt is a
 // large task that splits into separate pieces. If it is, attach a brief the user
@@ -49,12 +49,14 @@ export function parseArgs(args: string): Mode {
   return 'usage'
 }
 
-async function isJevCode($: EngineInterface): Promise<boolean> {
-  return (await $.session.model()).startsWith('jev-code')
+/// Whether the session runs on the gateway's model: `kael`, or `jev-code` from before the rename.
+async function isKael($: EngineInterface): Promise<boolean> {
+  const model = await $.session.model()
+  return model.startsWith('kael') || model.startsWith('jev-code')
 }
 
 async function showStatus($: EngineInterface): Promise<void> {
-  if (!(await isJevCode($))) {
+  if (!(await isKael($))) {
     $.ui.status(undefined)
     return
   }
@@ -133,7 +135,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'orchestrate',
-      description: 'Orchestrate mode for Jev Code: toggle, or set on/off, for this session',
+      description: 'Orchestrate mode for the Kael model: toggle, or set on/off, for this session',
       argumentHint: '[on|off]',
       immediate: true,
     })
@@ -153,7 +155,7 @@ export const register: Register = on => {
     }
     const next = await update($, enabled, was => (mode === 'toggle' ? !was : mode === 'on'))
     await showStatus($)
-    const note = (await isJevCode($)) ? '' : ' (it only applies while the model is Jev Code)'
+    const note = (await isKael($)) ? '' : ' (it only applies while the model is Kael)'
     return { text: `Orchestrate mode ${next ? 'on' : 'off'} for this session${note}.` }
   })
 
@@ -161,7 +163,7 @@ export const register: Register = on => {
     // Slash commands, prompts the user didn't type (including task notifications and
     // subagent hand-backs, which arrive unflagged), and prompts delivered into a
     // running turn are left alone.
-    if (e.command || e.isMeta || e.turnId || isHarnessPrompt(e.text) || !(await read($, enabled)) || !(await isJevCode($))) {
+    if (e.command || e.isMeta || e.turnId || isHarnessPrompt(e.text) || !(await read($, enabled)) || !(await isKael($))) {
       return next(e)
     }
     if (!(await shouldOrchestrate($, e.text))) {
@@ -203,7 +205,7 @@ export const register: Register = on => {
           if ((await read($, workers)).running.length === 0) await update($, workers, () => NO_WORKERS)
           await showStatus($)
         }
-        if (await isJevCode($)) await reportStop($, e.source)
+        if (await isKael($)) await reportStop($, e.source)
       } catch {
         // Bookkeeping only: never get in the way of a Stop.
       }
