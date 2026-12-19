@@ -10,9 +10,11 @@
 //! Run from the repository on a machine with a Jev key (`kael key`):
 //!
 //! ```text
+//! cargo run -q -p kael-judgment --example jev_image_probe
 //! cargo run -q -p kael-judgment --example jev_image_probe -- shot1.png shot2.jpg
 //! ```
 //!
+//! With no images it uses the three sample screenshots in `examples/jev_image_probe_images`.
 //! The images and prompts are sent to TypeSafe with your key. Nothing names the files, and the
 //! key is never printed. `--yes` skips the question before sending.
 
@@ -34,8 +36,11 @@ const PROMO_USD_PER_M: f64 = 0.021;
 const SIDE: std::ops::RangeInclusive<u32> = 280..=1568;
 const PIXELS: std::ops::RangeInclusive<u64> = 78_400..=2_458_624;
 const BYTES_MOST: usize = 16 * 1024 * 1024;
-/// The two prompts asked of each image: one that leans on the image, one that describes it.
-const PROMPTS: [&str; 2] = ["fix this", "the layout in this screenshot breaks on small screens, fix it"];
+/// The sample screenshots used when no image is given: a failing test in a terminal, a phone
+/// page whose button overlaps its heading, and an architecture sketch with a question on it.
+const SAMPLES: [&str; 3] = ["failing-test.png", "broken-layout.png", "architecture.png"];
+/// The two prompts asked of each image, both leaning on it: a bare order and a question.
+const PROMPTS: [&str; 2] = ["fix this", "what is wrong here, and how should I fix it?"];
 
 /// One image that passed TypeSafe's limits.
 struct Image {
@@ -57,8 +62,8 @@ fn main() -> Result<()> {
     let yes = args.iter().any(|a| a == "--yes");
     args.retain(|a| a != "--yes");
     if args.is_empty() {
-        eprintln!("usage: cargo run -q -p kael-judgment --example jev_image_probe -- [--yes] <image.png|image.jpg> ...");
-        std::process::exit(2);
+        args = SAMPLES.iter().map(|name| format!("{}/examples/jev_image_probe_images/{name}", env!("CARGO_MANIFEST_DIR"))).collect();
+        println!("No images given, so the three sample screenshots are used: {}.", SAMPLES.join(", "));
     }
     if args.len() > IMAGES_MOST {
         bail!("at most {IMAGES_MOST} images, so the run stays at about 20 requests");
