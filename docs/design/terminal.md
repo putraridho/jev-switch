@@ -1,4 +1,4 @@
-# jev-code terminal: the look
+# Kael terminal: the look
 
 The terminal follows Flashboard's palette and a few shapes. The designs live in Lunagraph (Terminal folder:
 System, Chat, Orchestration, Models & usage, MCP & skills, Sessions & changes). Screenshots of every screen
@@ -15,7 +15,7 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   passes, `✓ exit 0`. Nothing else is coloured; structure comes from weight (bold verbs and speakers),
   italic-underlined paths and the `panel`/`raised` bands. Providers are named, never coloured.
 - **Rules carry structure.**
-  - Header: `JEV ── ~/folder ── branch ───────────── 14:02`.
+  - Header: `KAEL ── ~/folder ── branch ──────────── 14:02`.
   - Section titles are spaced capitals set into a faint rule: `TEAM ──────────── 2 LIVE`.
   - A menu or sheet opens with a short bright edge, then its title (strong) set into a faint rule with faint
     meta: `━━ MODEL ──────── now opus` (not a heavy rule across the width), details
@@ -71,7 +71,7 @@ are in `/home/claude/terminal-design/v2/*.png` (main screens) and `/home/claude/
   its turn ended); a provider cooling down is a full alert meter with `cools in 1h 12m`; the plan row is the
   turn's share (`+2% of codex 5h`) when a reading from before the turn exists.
 - **Marks** (never colour alone): `→` step (`→ route` for where a turn went), `⇉` handed to a worker, `»` a CLI's own native sub-agent
-  (not jev's tracked worker: no worktree, merge or cost tracking), `●` working, `▶` worker running,
+  (not Kael's tracked worker: no worktree, merge or cost tracking), `●` working, `▶` worker running,
   `◆` ready to review / needs you (`◆ waiting for you`), `✓` done, `✗` failed, `■` limit/stopped, `↻` retrying, `◌` needs login,
   `○` off, not checked or a note.
 - **Motion**: under a third of a second, only on change, whole cells only (colour steps empty → faint →
@@ -121,7 +121,7 @@ All are width-safe (cut to `width`, never wrap) and plain text with colour off.
 ## Must keep
 
 - No escape bytes under pipes, `-p`, `--no-color`, `NO_COLOR` (bold, italic and underline are SGR too: they
-  go with colour); respect `JEV_THEME` (light/dark/mono). Inline matches the full screen.
+  go with colour); respect `KAEL_THEME` (light/dark/mono). Inline matches the full screen.
 - Every row cut to the width given; nothing wraps.
 - Keyboard shortcuts never take keys the input box uses (Ctrl-A, B, C, D, E, F, H, J, K, L, R, U, W) or keys
   terminals send as others (Ctrl-M = Enter, Ctrl-I = Tab).

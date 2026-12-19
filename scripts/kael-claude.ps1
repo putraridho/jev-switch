@@ -4,7 +4,7 @@
 # including looking each program up under its older jev-* name too.
 $ErrorActionPreference = 'Stop'
 
-$addr = if ($env:JEV_GATEWAY_ADDR) { $env:JEV_GATEWAY_ADDR } else { '127.0.0.1:18780' }
+$addr = if ($env:KAEL_GATEWAY_ADDR) { $env:KAEL_GATEWAY_ADDR } elseif ($env:JEV_GATEWAY_ADDR) { $env:JEV_GATEWAY_ADDR } else { '127.0.0.1:18780' }
 $home_dir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
 $stateRoot = if ($env:XDG_STATE_HOME) { $env:XDG_STATE_HOME } else { Join-Path $home_dir '.local\state' }
 $state = Join-Path $stateRoot 'kael'
@@ -22,6 +22,7 @@ function Test-GatewayUp {
 }
 
 if (-not (Test-GatewayUp)) {
+    $env:KAEL_GATEWAY_ADDR = $addr
     $env:JEV_GATEWAY_ADDR = $addr
     $gateway = Get-Command kael-gateway -ErrorAction SilentlyContinue
     if (-not $gateway) { $gateway = Get-Command jev-gateway -ErrorAction SilentlyContinue }
@@ -45,12 +46,13 @@ $env:ANTHROPIC_CUSTOM_MODEL_OPTION = 'kael[1m]'
 $env:ANTHROPIC_CUSTOM_MODEL_OPTION_NAME = 'Kael'
 $env:ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION = 'Routes each turn: Sonnet, or Opus for hard and security work'
 
-# The delegate tool (MCP server `kael`), per project folder; JEV_DELEGATE=off skips it. Written with
+# The delegate tool (MCP server `kael`), per project folder; KAEL_DELEGATE=off (or JEV_DELEGATE=off) skips it. Written with
 # `=` so a prompt typed after `--mcp-config <file>` is not read as another config file.
 $mcp = @()
 $delegate = Get-Command kael-delegate-mcp -ErrorAction SilentlyContinue
 if (-not $delegate) { $delegate = Get-Command jev-delegate-mcp -ErrorAction SilentlyContinue }
-if (($env:JEV_DELEGATE -ne 'off') -and $delegate) {
+$delegateSetting = if ($env:KAEL_DELEGATE) { $env:KAEL_DELEGATE } else { $env:JEV_DELEGATE }
+if (($delegateSetting -ne 'off') -and $delegate) {
     $sha = [System.Security.Cryptography.SHA1]::Create()
     $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($PWD.Path))
     $key = (($bytes | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 12)
