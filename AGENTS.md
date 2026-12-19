@@ -1,12 +1,12 @@
 # AGENTS.md
 
-jev-router: a Rust workspace (edition 2021, Rust 1.83+) with two products. `jev-code` is a terminal coding agent that routes each turn across provider CLIs (claude, codex, gemini/agy, grok, deepseek) with failover and orchestration. `jev-claude` (`scripts/kael-claude`) is Claude Code behind a local gateway that switches Haiku/Sonnet/Opus per turn.
+Kael: a Rust workspace (edition 2021, Rust 1.83+) with two products. `kael` is a terminal coding agent that routes each turn across provider CLIs (claude, codex, gemini/agy, grok, deepseek) with failover and orchestration. `kael-claude` (`scripts/kael-claude`) is Claude Code behind a local gateway that switches Haiku/Sonnet/Opus per turn.
 
 ## Layout
 
-- `crates/<context>/`: one library crate per bounded context (`jev-shared`, `jev-catalog`, `jev-approval`, `jev-changes`, `jev-checks`, `jev-judgment`, `jev-backend`, `jev-routing`, `jev-providers`, `jev-session`, `jev-orchestration`, `jev-doctor`, `jev-chat`, `jev-turn`, `jev-gateway`, `jev-tui`, `jev-calibration`), each with `src/{domain,application,infrastructure,interface}/` and its `lib.rs` as the front door. A crate depends only on the contexts upstream of it in the context map. `crates/testkit` (`jev-testkit`) holds shared test helpers (`fixture!`, `golden!`, scratch dirs, git repos) as a dev-dependency.
+- `crates/<context>/`: one library crate per bounded context (`kael-shared`, `kael-catalog`, `kael-approval`, `kael-changes`, `kael-checks`, `kael-judgment`, `kael-backend`, `kael-routing`, `kael-providers`, `kael-session`, `kael-orchestration`, `kael-doctor`, `kael-chat`, `kael-turn`, `kael-gateway`, `kael-tui`, `kael-calibration`), each with `src/{domain,application,infrastructure,interface}/` and its `lib.rs` as the front door. A crate depends only on the contexts upstream of it in the context map. `crates/testkit` (`kael-testkit`) holds shared test helpers (`fixture!`, `golden!`, scratch dirs, git repos) as a dev-dependency.
 - Test helpers another crate's tests need are compiled under `#[cfg(any(test, feature = "testing"))]`; a crate's dev-dependencies turn on its upstream crates' `testing` feature.
-- The root package `jev-router` (`src/lib.rs`) is a facade (`pub use jev_<context> as <context>;`) plus the binaries in `src/bin/`: thin entry points. `code` = jev-code, `gateway` = jev-claude's gateway, `ask`, `chat`, `route`, `tune`, `orch_tune`, `delegate_mcp`.
+- The root package `kael` (`src/lib.rs`) is a facade (`pub use kael_<context> as <context>;`) plus the binaries in `src/bin/`: thin entry points. `code` = kael, `gateway` = kael-claude's gateway, `ask`, `chat`, `route`, `tune`, `orch_tune`, `delegate_mcp`.
 - `tests/`: integration tests (`architecture.rs`: the context map, the layer rule and domain purity; `perf_budget.rs`; `fixtures/`, `golden/`). Most tests are unit tests inside the crates.
 - `scripts/`: `install.sh`, `cached-test.sh`, `check.sh`, `land.sh` and the release shell scripts.
 - `xtask/`: the repository's own tooling in Rust, its own small Cargo workspace (not a root-workspace member), run as `cargo xtask <command>` (`cargo xtask help` lists them): `gate-scope`, `pty` (terminal UX suite), `drive`, `acp-test`, `budget`, `move-check`, `parity`, `comment-policy`, `feature-map`, `arch-ratchet`, `bench`, `baseline`, `orch-report`, `provider-eval`, `task-type-accuracy`. Each command's tests are unit tests in its module. The repository needs no Python.
@@ -26,9 +26,9 @@ scripts/cached-test.sh changed     # quick check: lib tests for files changed si
 scripts/cached-test.sh             # full cargo test (skipped if inputs unchanged since last pass)
 scripts/cached-test.sh pty [name]  # PTY UX scenarios against the real binary, fake model CLI (4 in parallel, ~1 min;
                                    # `JEV_PTY_JOBS=n` sets the width; scenarios that passed on this binary are skipped, `JEV_PTY_FRESH=1` reruns)
-cargo test -p jev-<context> <module>::  # one module of one context crate
+cargo test -p kael-<context> <module>::  # one module of one context crate
 ./scripts/install.sh               # builds the `local` profile and installs to ~/.local/bin
-cargo run --bin code               # run jev-code from source
+cargo run --bin code               # run kael from source
 ```
 
 - Use `changed` while iterating; run the full suite and `pty` only at the end.
@@ -83,14 +83,14 @@ All code must follow Domain-Driven Design. The architecture is in `docs/architec
 - Bins in `Cargo.toml` with no tests set `test = false`; keep it that way to avoid empty harnesses. No doc-tests (every crate sets `doctest = false`).
 - The version lives in two places in the root `Cargo.toml`, `[package]` and `[workspace.package]`; a release bumps both (a test checks they agree).
 - README is newcomer-only; put details in `docs/guide.md`.
-- Terminal output must stay clean under pipes, `-p`, `--no-color` and `NO_COLOR` (no escape bytes), and respect `JEV_THEME`.
+- Terminal output must stay clean under pipes, `-p`, `--no-color` and `NO_COLOR` (no escape bytes), and respect `KAEL_THEME` (or the older `JEV_THEME`).
 - Treat the transcript as the single canonical history sent to whichever provider a turn routes to.
 
 ## Gotchas
 
-- `scripts/install.sh` kills a running `jev-gateway` so it restarts on the new binary.
+- `scripts/install.sh` kills a running `kael-gateway` (or an older `kael-gateway`) so it restarts on the new binary.
 - Git-backed tests need a git identity (`git config user.email/name`).
 - Turn records (`TurnRecord`, `TurnReport`, `audit::Event::Turn`) are built as struct literals in many tests; adding a field means fixing each. New audit fields need `#[serde(default)]` so old `audit.jsonl` lines still read.
 - Runtime state, including the audit log, is in `~/.local/state/kael/` (`audit.jsonl`: per-turn model, time and tokens; `/bench` reads it).
-- The Grok CLI prefers a saved `grok login` (`~/.grok/auth.json`) over `XAI_API_KEY`, and a harness cannot change that (`GROK_CONFIG` refuses auth settings). With a key set and a login present, jev-code runs Grok with `GROK_HOME=~/.local/state/kael/grok-key-home`: a folder of symlinks to every `~/.grok` entry except `auth.json*`, re-synced before each turn (`crates/backend/src/infrastructure/grok/grok_cli/key_home.rs`). Never write a login or real files into that folder, and never edit the user's `~/.grok` to force the key.
+- The Grok CLI prefers a saved `grok login` (`~/.grok/auth.json`) over `XAI_API_KEY`, and a harness cannot change that (`GROK_CONFIG` refuses auth settings). With a key set and a login present, Kael runs Grok with `GROK_HOME=~/.local/state/kael/grok-key-home`: a folder of symlinks to every `~/.grok` entry except `auth.json*`, re-synced before each turn (`crates/backend/src/infrastructure/grok/grok_cli/key_home.rs`). Never write a login or real files into that folder, and never edit the user's `~/.grok` to force the key.
 - `NEXT.md` is a stale handoff note, not a spec; `.claude/` is gitignored.
