@@ -43,7 +43,7 @@ use theme::Theme;
 pub use activity::{doing, working_line};
 pub use chat::AnswerPreview;
 pub use worker_view::worker_log_text;
-pub use side_panel::{chat_width, has_panel};
+pub use side_panel::{chat_width, has_panel, panel_width};
 pub use overlay::page as sheet_page;
 pub use overlay::sheet_room;
 use activity::{sub_agents_rows, working_row, workers_rows};

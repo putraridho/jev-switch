@@ -55,6 +55,7 @@ pub(super) fn refresh(app: &mut App, repl: &Repl) {
     app.session_name = repl.engine.sessions.name().map(String::from);
     app.providers = provider_chips(repl);
     app.orchestrate = repl.engine.orchestrate();
+    app.panel_pick.clone_from(&repl.panel);
     app.last_turn.clone_from(&repl.last_summary);
     app.last_route = repl.console.last_route();
     app.context_tokens = repl.log.turns().iter().rev().find(|t| t.usage.is_some()).and_then(|t| t.usage?.context_tokens);
