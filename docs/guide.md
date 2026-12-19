@@ -324,11 +324,11 @@ there is no copy in your own data folder. There is no AppImage: Kael is a set of
 programs that already run from any folder, so the `.tar.gz` is the portable option.
 
 The install scripts pick the right file for you:
-`curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh`
+`curl -fsSL https://raw.githubusercontent.com/putraridho/kael/main/scripts/install-release.sh | sh`
 (Linux, macOS) installs the `.deb`, `.rpm` or `.pkg` with `sudo`; `sh install-release.sh --portable [dest]`
 unpacks the archive into `dest` (default `~/.local/bin`) without root instead, which is also what
 happens when no package fits or `sudo` is missing. On Windows,
-`irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex` runs the
+`irm https://raw.githubusercontent.com/putraridho/kael/main/scripts/install-release.ps1 | iex` runs the
 MSI for your Windows (asking for administrator approval); `-Portable` or `-Dest <folder>` unpacks the zip
 into `%USERPROFILE%\.local\bin` (or the folder) instead. Every download's SHA-256 is checked first.
 

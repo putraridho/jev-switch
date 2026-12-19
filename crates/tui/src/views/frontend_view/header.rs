@@ -14,7 +14,7 @@ const DOT: &str = " · ";
 const MIN_PLACE: usize = 8;
 
 /// The header row, threaded with rules: where you are on the left,
-/// `KAEL ── ~/Playground/jev-switch ── main ±3 ── “name” ──────`, and what the router has on the
+/// `KAEL ── ~/Playground/kael ── main ±3 ── “name” ──────`, and what the router has on the
 /// right, `auto · claude 32% · codex 71% · context 12%`.
 ///
 /// Narrow, the router's side drops its least important facts first (orchestrate, then the

@@ -4,6 +4,8 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for changelog formatting,
 
 ## Unreleased
 
+- **The repository is now putraridho/kael.** The install commands, `/update`, `kael --help` and every link name the new address. GitHub sends the old `putraridho/jev-switch` addresses on to it, so 1.59.0 and earlier keep finding new releases and the old install commands keep working.
+
 ## 1.59.0
 
 jev-code is now Kael, and the side panel puts what needs you first.

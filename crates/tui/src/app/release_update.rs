@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The GitHub repository the releases live in.
-pub const REPO: &str = "putraridho/jev-switch";
+pub const REPO: &str = "putraridho/kael";
 
 /// Names a different release API URL (`file://` allowed): for testing and mirrors.
 const API_ENV: &str = "JEV_RELEASE_API";

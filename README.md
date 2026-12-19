@@ -24,13 +24,13 @@ Kael has three parts, named after the orbs:
 **Kael** (also installs `kael-claude`), on Linux or macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh
+curl -fsSL https://raw.githubusercontent.com/putraridho/kael/main/scripts/install-release.sh | sh
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex
+irm https://raw.githubusercontent.com/putraridho/kael/main/scripts/install-release.ps1 | iex
 ```
 
 No Rust needed. Each script downloads the newest release, checks its SHA-256 and installs the

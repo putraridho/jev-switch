@@ -322,7 +322,7 @@ pub struct App {
     pub route: String,
     pub ctx: CompleteCtx,
     project: PathBuf,
-    /// The project folder as the header shows it: `~/Playground/jev-switch`.
+    /// The project folder as the header shows it: `~/Playground/kael`.
     pub place: String,
     tracked: Vec<String>,
     last_ctrl_c: Option<Instant>,
