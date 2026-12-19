@@ -116,7 +116,7 @@ async fn a_planner_talks_to_the_delegator_through_the_daemon() {
     let (_daemon, made) = start(&state, rule(never)).await;
     let answers = talk(&state, Some("c1"), &[rpc(1, "initialize", json!({ "protocolVersion": "2025-06-18" })), rpc(2, "tools/list", json!({})), tool(3, "delegate", json!({ "brief": "add the retry" }))]).await;
     assert_eq!(answers.len(), 3, "{answers:?}");
-    assert_eq!(answers[0]["result"]["serverInfo"]["name"], "jev-delegate");
+    assert_eq!(answers[0]["result"]["serverInfo"]["name"], "kael-delegate");
     assert!(answers[1]["result"]["tools"].as_array().is_some_and(|t| !t.is_empty()));
     let made = made.lock().unwrap();
     assert_eq!(made.len(), 1);

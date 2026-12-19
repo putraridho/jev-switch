@@ -70,7 +70,7 @@ fn time_start_up_loading() {
     write(&user.join("trusted-projects"), &(0..30).map(|i| format!("/elsewhere/{i}\tabc\tdef\n")).collect::<String>());
     for e in 0..20 {
         let ext = user.join("extensions").join(format!("ext-{e:02}"));
-        write(&ext.join("jev-extension.json"), "{}");
+        write(&ext.join("kael-extension.json"), "{}");
         for c in 0..3 {
             write(&ext.join(format!("commands/cmd-{e}-{c}.md")), &format!("---\ndescription: command {c}\n---\nDo thing {c} with $ARGUMENTS.\n"));
         }

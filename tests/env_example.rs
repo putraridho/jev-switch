@@ -4,7 +4,7 @@ use std::path::Path;
 use jev_router::backend::infrastructure::gemini::gemini_cli::auth::AUTH_ENV_VARS;
 use jev_router::backend::infrastructure::grok::grok_cli::API_KEY_ENV;
 
-const EXAMPLE: &str = include_str!("../.jev-router.env.example");
+const EXAMPLE: &str = include_str!("../.kael.env.example");
 const REFERENCE: &str = include_str!("../docs/configuration.md");
 
 /// The longest the example may grow: it holds what most people set, the rest is in the reference.

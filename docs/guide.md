@@ -570,7 +570,7 @@ gave them; one that was only cut from the first message is named properly the ne
 | `/compact [focus]`                                    | have the model summarise the conversation (read-only), then start a fresh session that gets the summary with your next message; frees the context window                                                                                                                                                                                                                  |
 | `/context`                                            | how full the last model's context window is, as tokens, a share and a meter                                                                                                                                                                                                                                                                                               |
 | `/copy`                                               | copy the last answer to the clipboard (`wl-copy`, `xclip`, `xsel`, `pbcopy`, else the terminal's OSC 52)                                                                                                                                                                                                                                                                  |
-| `/export [file]`                                      | save the conversation as Markdown (default `jev-session-<time>.md` in the project; never overwrites)                                                                                                                                                                                                                                                                      |
+| `/export [file]`                                      | save the conversation as Markdown (default `kael-session-<time>.md` in the project; never overwrites)                                                                                                                                                                                                                                                                      |
 | `/init`                                               | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions; it also turns on the built-in comment and feature-map checks by writing `.jev/checks` (run them yourself with `jev-code check comments` or `jev-code check feature-map`)                                                                                                                                                                                                                                                         |
 | `/memory`                                             | open the instructions file (`AGENTS.md`, `CLAUDE.md` or `GEMINI.md`) in the editor                                                                                                                                                                                                                                                                                        |
 | `/review [focus]`                                     | review the uncommitted changes for bugs, in plan mode (nothing is edited)                                                                                                                                                                                                                                                                                                 |
@@ -750,7 +750,7 @@ hidden). `/skill` is the front door to skills: bare, it lists them along with th
 writes a `.jev/skills/<name>/SKILL.md` to fill in; `/skill add [search]` installs one from the
 skills.sh registry. A project's `.claude/skills/` is read too.
 `jev-code ext list|install|update|remove|pack`
-manages extension folders with a SHA-256 for every file (`jev-extension.json`).
+manages extension folders with a SHA-256 for every file (`kael-extension.json`; a folder packed before the rename has `jev-extension.json`, which is read too).
 
 #### Settings and profiles
 
@@ -779,7 +779,7 @@ turns, 2h ago · /resume`); `-c` or `/resume` loads it and carries on in the sam
 
 Everything configurable is a `KEY=VALUE` line in `~/.jev-router.env` (or the
 file named by `JEV_ROUTER_ENV`) or an environment variable, which wins. You need nothing to start
-(the Jev key is optional). The example file [`.jev-router.env.example`](../.jev-router.env.example)
+(the Jev key is optional). The example file [`.kael.env.example`](../.kael.env.example)
 has the keys most people set: the Jev key and the other providers' keys. Routing, orchestration,
 the check after a turn and the permission mode are not settings: change them in a session with
 `/provider`, `/orchestrate`, `/verify` and `/mode`, and each choice is kept.
