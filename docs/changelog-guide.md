@@ -1,6 +1,6 @@
 # Changelog & Release Guide
 
-This document describes how to maintain [CHANGELOG.md](../CHANGELOG.md), write clean release notes, bump versions, and publish releases of Kael (`kael`, `kael-claude` and the rest) from the `jev-switch` repository.
+This document describes how to maintain [CHANGELOG.md](../CHANGELOG.md), write clean release notes, bump versions, and publish releases of Kael (`kael`, `kael-claude` and the rest) from the `kael` repository.
 
 ---
 

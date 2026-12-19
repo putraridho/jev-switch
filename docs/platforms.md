@@ -22,7 +22,7 @@ turn's process tree is stopped with `taskkill /T`, `HOME` falls back to `USERPRO
 CLIs are found as `name.exe` / `name.cmd`, and `/update` replaces a running program by renaming
 it aside.
 
-Install: `irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex`.
+Install: `irm https://raw.githubusercontent.com/putraridho/kael/main/scripts/install-release.ps1 | iex`.
 It runs the release's MSI for 64-bit or 32-bit Windows, which puts `kael.exe`, `kael-claude.cmd`
 and the rest (and the orchestrate mod) in `Program Files\Kael` and adds it to `PATH`; with
 `-Portable` it unpacks the zip into `%USERPROFILE%\.local\bin` instead, without administrator

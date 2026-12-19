@@ -44,7 +44,7 @@ archive="$dist/$name.tar.gz"
 version="${tag#v}"
 version="${version//-/\~}"
 summary="Terminal coding agent that routes each turn across Claude, Codex, Gemini, Grok and DeepSeek"
-homepage="https://github.com/putraridho/jev-switch"
+homepage="https://github.com/putraridho/kael"
 maintainer="putraridho <putraridho@users.noreply.github.com>"
 programs=(kael kael-ask kael-delegate-mcp kael-chat kael-gateway kael-claude)
 old_programs=(jev-code jev-ask jev-delegate-mcp jev-chat jev-gateway jev-claude)
@@ -79,7 +79,7 @@ stage() {
   cat > "$root$prefix/share/doc/kael/copyright" <<EOF
 Kael $tag (formerly jev-code)
 Source: $homepage
-Copyright: the jev-switch authors. All rights reserved; no open-source license is granted.
+Copyright: the Kael authors. All rights reserved; no open-source license is granted.
 EOF
   chmod 644 "$root$prefix/share/doc/kael/copyright"
 }

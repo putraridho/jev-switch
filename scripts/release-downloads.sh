@@ -10,7 +10,7 @@
 set -euo pipefail
 dist="${1:?usage: release-downloads.sh <dist-dir> <release-tag>}"
 tag="${2:?usage: release-downloads.sh <dist-dir> <release-tag>}"
-base="https://github.com/${GITHUB_REPOSITORY:-putraridho/jev-switch}/releases/download/$tag"
+base="https://github.com/${GITHUB_REPOSITORY:-putraridho/kael}/releases/download/$tag"
 
 # "<order>|<system>|<arch order>|<architecture>|<kind>" for a file name, or nothing for a file not listed.
 classify() {

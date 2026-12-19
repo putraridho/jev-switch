@@ -1,7 +1,7 @@
 # Install the newest Kael release on Windows (no Rust needed): download, check the SHA-256,
 # install.
 #
-#   irm https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.ps1 | iex
+#   irm https://raw.githubusercontent.com/putraridho/kael/main/scripts/install-release.ps1 | iex
 #   .\install-release.ps1 [-Portable] [-Dest <folder>]
 #   .\install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]
 #
@@ -24,7 +24,7 @@
 param([string]$Dest, [switch]$Portable, [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$repo = 'putraridho/jev-switch'
+$repo = 'putraridho/kael'
 if ($Dest) { $Portable = $true } else { $Dest = Join-Path $env:USERPROFILE '.local\bin' }
 
 $dataRoot = if ($env:XDG_DATA_HOME) { $env:XDG_DATA_HOME } else { Join-Path $env:USERPROFILE '.local\share' }

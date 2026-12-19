@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the newest Kael release (no Rust needed): download, check the SHA-256, install.
 #
-#   curl -fsSL https://raw.githubusercontent.com/putraridho/jev-switch/main/scripts/install-release.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/putraridho/kael/main/scripts/install-release.sh | sh
 #   sh install-release.sh [--portable] [dest]
 #   sh install-release.sh --uninstall [--portable] [dest]
 #
@@ -22,7 +22,7 @@
 # and the kael-orchestrate mod. With --portable it removes only the portable copy. Your settings,
 # API key, sessions and audit log are left alone.
 set -eu
-repo="putraridho/jev-switch"
+repo="putraridho/kael"
 programs="kael kael-ask kael-delegate-mcp kael-chat kael-gateway kael-claude"
 old_programs="jev-code jev-ask jev-delegate-mcp jev-chat jev-gateway jev-claude"
 mode=install

@@ -355,7 +355,7 @@ ENVIRONMENT (each may also be a KEY=VALUE line in ~/.kael.env):
   JEV_INLINE                 1 keeps the conversation in the terminal's scrollback, no side panel
                              (easier for screen readers)
 Every setting, with its default:
-  https://github.com/putraridho/jev-switch/blob/main/docs/configuration.md
+  https://github.com/putraridho/kael/blob/main/docs/configuration.md
 
 In the default edit mode, file edits are applied without asking (commands still ask), so
 use it inside a git repo; /undo puts back what the last turn changed.";

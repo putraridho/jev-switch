@@ -1,7 +1,7 @@
 # Linux development environment. See "Develop in Docker" in docs/guide.md.
 
 x-dev: &dev
-  image: jev-switch-dev
+  image: kael-dev
   # Only `dev` builds the image; the others reuse it rather than racing to build it too.
   pull_policy: never
   init: true
