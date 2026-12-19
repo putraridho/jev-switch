@@ -44,7 +44,7 @@ pub(super) fn gutter_setting(value: Option<&str>) -> bool {
 /// running a quiet dot: only the other verify notes (failed, not checked, retrying) keep the
 /// warning mark.
 pub fn note_line(line: &str, style: Style) -> String {
-    let line = jev_shared::domain::text::one_line(line);
+    let line = kael_shared::domain::text::one_line(line);
     let line = line.as_str();
     let parts = line.strip_prefix('[').and_then(|r| r.split_once("] "));
     let text = match parts {
@@ -68,7 +68,7 @@ pub(super) fn steerable_text(text: &str) -> bool {
 
 /// `↳ message (taken into the running turn)`: a queued message the model has now.
 pub(super) fn steered_line(text: &str, style: Style) -> String {
-    let shown = jev_shared::domain::text::one_line(text.lines().next().unwrap_or_default());
+    let shown = kael_shared::domain::text::one_line(text.lines().next().unwrap_or_default());
     let more = if text.lines().count() > 1 { " …" } else { "" };
     format!("  {} {}{more} {}", uifmt::look::Look::new(style).ink("↳"), shown, style.dim("(taken into the running turn)"))
 }

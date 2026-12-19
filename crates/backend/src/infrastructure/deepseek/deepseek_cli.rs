@@ -6,7 +6,7 @@
 //! the reasoning effort are `session/set_config_option` requests (see [`Acp::parse_deepseek`]).
 //!
 //! The `claude` CLI pointed at `https://api.deepseek.com/anthropic` remains the fallback on a
-//! machine without `dsh` (see [`jev_backend::infrastructure::select::deepseek_env`]); the
+//! machine without `dsh` (see [`kael_backend::infrastructure::select::deepseek_env`]); the
 //! factory chooses between them with [`choose_deepseek_flavor`].
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -26,7 +26,7 @@ pub const API_KEY_ENV: &str = "DEEPSEEK_API_KEY";
 pub struct DeepSeekBackend {
     pub bin: String,
     acp: Mutex<Acp>,
-    /// Variables the child needs that may live only in `~/.jev-router.env` (the API key),
+    /// Variables the child needs that may live only in `~/.kael.env` (the API key),
     /// which the child process would not otherwise see.
     extra_env: Vec<(String, String)>,
 }
@@ -44,7 +44,7 @@ impl DeepSeekBackend {
 
     /// The DeepSeek Harness; the binary is `DSH_BIN` else `dsh`.
     pub fn dsh() -> Self {
-        Self::new(jev_shared::infrastructure::env_file::lookup("DSH_BIN").unwrap_or_else(|| "dsh".into()))
+        Self::new(kael_shared::infrastructure::env_file::lookup("DSH_BIN").unwrap_or_else(|| "dsh".into()))
     }
 
     /// A poisoned lock only means an earlier parse panicked; `start` resets the state.
@@ -53,7 +53,7 @@ impl DeepSeekBackend {
     }
 }
 
-/// `DEEPSEEK_API_KEY` when it is set in the environment OR in `~/.jev-router.env`, so a key
+/// `DEEPSEEK_API_KEY` when it is set in the environment OR in `~/.kael.env`, so a key
 /// kept only in that file still reaches the CLI (and the probe agrees).
 pub fn auth_env(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     lookup(API_KEY_ENV).filter(|v| !v.trim().is_empty()).map(|v| (API_KEY_ENV.to_string(), v)).into_iter().collect()

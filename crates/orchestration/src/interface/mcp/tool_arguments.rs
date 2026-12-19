@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use jev_backend::{Effort, ProviderId};
+use kael_backend::{Effort, ProviderId};
 
 use super::json_rpc::Server;
 use crate::domain::delegation::DelegateRequest;

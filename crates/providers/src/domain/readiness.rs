@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use jev_backend::{ErrorKind, ProviderId};
+use kael_backend::{ErrorKind, ProviderId};
 
 use super::availability::{Availability, State};
 use super::login_hints::{install_hint, login_instruction};

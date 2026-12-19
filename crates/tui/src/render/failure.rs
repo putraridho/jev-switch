@@ -1,7 +1,7 @@
 //! Failures in words: the inline failover note, the fatal error block, and the message
 //! for a turn nothing could take. The wording of each failure kind lives in one place.
 
-use jev_backend::{ErrorKind, ProviderId};
+use kael_backend::{ErrorKind, ProviderId};
 
 use crate::render::look::{rule, Look, GUTTER};
 use crate::render::provider_view::{AvailRow, ProviderStatus};
@@ -28,10 +28,10 @@ fn reset_label(resets_at: Option<&str>) -> Option<String> {
     (!r.is_empty() && !r.chars().all(|c| c.is_ascii_digit())).then_some(r)
 }
 
-/// How to log in to `provider`, from the one table in [`jev_doctor::domain::diagnose::provider_checks`].
+/// How to log in to `provider`, from the one table in [`kael_doctor::domain::diagnose::provider_checks`].
 fn login_hint(provider: &str) -> String {
     match provider.parse::<ProviderId>() {
-        Ok(p) => jev_providers::domain::login_hints::login_instruction(p),
+        Ok(p) => kael_providers::domain::login_hints::login_instruction(p),
         Err(_) => format!("log in to {provider}"),
     }
 }
@@ -192,11 +192,11 @@ fn folder_gone_text() -> KindText {
         inline: "the working folder was moved or deleted".into(),
         hint: None,
         block_title: "The working folder is gone",
-        steps: vec!["Put the folder back, or start jev-code again in a folder that exists".into()],
+        steps: vec!["Put the folder back, or start Kael again in a folder that exists".into()],
     }
 }
 
-fn blocked_text(provider: &str, by: jev_backend::BlockedBy) -> KindText {
+fn blocked_text(provider: &str, by: kael_backend::BlockedBy) -> KindText {
     KindText {
         inline: format!("{provider} couldn't do it ({})", by.label()),
         hint: None,
@@ -210,7 +210,7 @@ fn other_text(provider: &str, model: &str) -> KindText {
         inline: format!("{provider}:{model} failed"),
         hint: None,
         block_title: "The turn failed",
-        steps: vec!["Send it again".into(), "If it keeps failing, check the setup: `jev-code doctor`".into()],
+        steps: vec!["Send it again".into(), "If it keeps failing, check the setup: `kael doctor`".into()],
     }
 }
 
@@ -402,7 +402,7 @@ pub fn problem_block(title: &str, details: &[String], steps: &[String], style: S
 
 /// Why nothing could run, plainly, and the fix: the models this turn tried and why each failed
 /// (`tried`, empty when nothing was tried), which providers are ready, why each other one is
-/// not, and the commands that help (`/providers`, `jev-code doctor`).
+/// not, and the commands that help (`/providers`, `kael doctor`).
 pub fn no_route_message(task: &str, tried: &[String], rows: &[AvailRow], style: Style) -> String {
     let title = match (tried.is_empty(), task.trim().is_empty()) {
         (false, _) => "No model could finish this turn".to_string(),
@@ -450,7 +450,7 @@ pub fn no_route_message(task: &str, tried: &[String], rows: &[AvailRow], style: 
     if fixable {
         steps.push("Then run `/providers refresh` and send it again".to_string());
     }
-    steps.push("Check the whole setup: `jev-code doctor`".to_string());
+    steps.push("Check the whole setup: `kael doctor`".to_string());
     block(&title, &details, &steps, style)
 }
 
@@ -459,20 +459,20 @@ mod tests {
     use super::*;
     use crate::render::{strip_ansi, display_width};
     use crate::render::test_facts::*;
-    use jev_doctor::domain::diagnose::provider_checks::login_steps;
-    use jev_providers::domain::login_hints::{install_hint, login_command, login_instruction};
-    use jev_shared::ALL_PROVIDERS;
+    use kael_doctor::domain::diagnose::provider_checks::login_steps;
+    use kael_providers::domain::login_hints::{install_hint, login_command, login_instruction};
+    use kael_shared::ALL_PROVIDERS;
 
     #[test]
     fn doctor_steps_and_messages_use_the_same_login_command() {
         for p in ALL_PROVIDERS {
-            let steps = login_steps(p, "~/.jev-router.env").join("\n");
+            let steps = login_steps(p, "~/.kael.env").join("\n");
             let sentence = login_instruction(p);
             match login_command(p) {
                 Some(cmd) => {
                     assert!(steps.contains(cmd), "{p}: {steps}");
                     assert!(sentence.contains(&format!("`{cmd}`")), "{p}: {sentence}");
-                    assert_eq!(crate::render::next_steps_for(&jev_backend::ErrorKind::Auth, p.as_str())[0].to_lowercase(), sentence.to_lowercase());
+                    assert_eq!(crate::render::next_steps_for(&kael_backend::ErrorKind::Auth, p.as_str())[0].to_lowercase(), sentence.to_lowercase());
                 }
                 None => {
                     assert!(steps.contains("DEEPSEEK_API_KEY") && sentence.contains("DEEPSEEK_API_KEY"));
@@ -495,7 +495,7 @@ mod tests {
             (ErrorKind::NotEntitled, "claude", "opus", to, false, "✗ claude:opus is not on your plan → trying codex · gpt-6.1-sol"),
             (ErrorKind::Auth, "codex", "gpt", None, false, "◌ codex needs a login: run `codex login`"),
             (ErrorKind::Auth, "claude", "x", Some(("codex", "g")), false, "◌ claude needs a login: run `claude auth login` → trying codex · g"),
-            (ErrorKind::Auth, "deepseek", "x", None, false, "◌ deepseek needs a valid API key: add `DEEPSEEK_API_KEY` to ~/.jev-router.env"),
+            (ErrorKind::Auth, "deepseek", "x", None, false, "◌ deepseek needs a valid API key: add `DEEPSEEK_API_KEY` to ~/.kael.env"),
             (ErrorKind::Empty, "codex", "gpt", to, false, "✗ codex:gpt gave an empty answer → trying codex · gpt-6.1-sol"),
             (ErrorKind::Stalled, "codex", "gpt", to, false, "✗ codex:gpt stopped answering → trying codex · gpt-6.1-sol"),
             (ErrorKind::UnusableHere, "codex", "gpt", Some(("claude", "sonnet")), false, "✗ codex can't run in this directory: it needs a git repository here (run `git init`, or work in a repo) → trying claude · sonnet"),
@@ -597,14 +597,14 @@ mod tests {
         let s = no_route_message("feature", &[], &rows(), OFF);
         assert_eq!(
             s,
-            "✗ Nothing can take this feature turn\n  No provider is ready to run it.\n  claude: cooling down after a usage limit (2h 10m left)\n  codex: not logged in\n  gemini: not installed\n  deepseek: no API key\n  grok: could not be checked\n  Try:\n    • See why each one can't run: `/providers`\n    • Wait for claude's limit to reset, or use another provider\n    • Run `codex login`\n    • Add `DEEPSEEK_API_KEY` to ~/.jev-router.env\n    • Then run `/providers refresh` and send it again\n    • Check the whole setup: `jev-code doctor`"
+            "✗ Nothing can take this feature turn\n  No provider is ready to run it.\n  claude: cooling down after a usage limit (2h 10m left)\n  codex: not logged in\n  gemini: not installed\n  deepseek: no API key\n  grok: could not be checked\n  Try:\n    • See why each one can't run: `/providers`\n    • Wait for claude's limit to reset, or use another provider\n    • Run `codex login`\n    • Add `DEEPSEEK_API_KEY` to ~/.kael.env\n    • Then run `/providers refresh` and send it again\n    • Check the whole setup: `kael doctor`"
         );
         let sec = no_route_message("security", &[], &rows(), OFF);
         assert!(sec.contains("Security work never goes to deepseek or grok."));
         assert!(!s.contains("Security work"));
         let none = no_route_message("", &[], &[], OFF);
         assert!(none.starts_with("✗ Nothing can take this turn\n  No provider is ready"));
-        assert!(none.contains("/providers") && none.contains("jev-code doctor"));
+        assert!(none.contains("/providers") && none.contains("kael doctor"));
         let ready = vec![AvailRow::new("codex", ProviderStatus::Ready)];
         assert!(no_route_message("docs", &[], &ready, OFF).contains("Ready now, but none could take it: codex"));
         let tried = ["claude claude-opus-5-5 (network)".to_string(), "codex gpt-6.1-sol (limit)".to_string()];

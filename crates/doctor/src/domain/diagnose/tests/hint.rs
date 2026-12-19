@@ -38,7 +38,7 @@ fn hint_gives_the_exact_fix_for_each_login() {
     let hint = first_run_hint(&all([NotLoggedIn, NoKey, NotLoggedIn, NotInstalled, NotInstalled])).unwrap();
     assert!(hint.contains("claude is installed but not logged in: claude auth login"), "{hint}");
     assert!(hint.contains("codex is installed but not logged in: codex login"), "{hint}");
-    assert!(hint.contains("deepseek has no API key: Add DEEPSEEK_API_KEY=<key> to ~/.jev-router.env"), "{hint}");
+    assert!(hint.contains("deepseek has no API key: Add DEEPSEEK_API_KEY=<key> to ~/.kael.env"), "{hint}");
     assert!(hint.starts_with("No provider is ready yet"));
 }
 

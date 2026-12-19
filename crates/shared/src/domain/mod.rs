@@ -17,3 +17,4 @@ pub mod token_usage;
 pub mod trial;
 pub mod utc;
 pub mod wording;
+pub mod kael_names;

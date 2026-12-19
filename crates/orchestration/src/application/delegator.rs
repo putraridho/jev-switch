@@ -7,7 +7,7 @@
 //! tool has no model parameter and [`DelegateRequest`] has no model field, so anything a
 //! planner says about models cannot reach this code. Code only
 //! 1. filters to the models that are really usable (logged in, not cooling down, billing
-//!    allowed: [`jev_providers::application::provider_registry::Runtime`], [`jev_catalog::domain::model_table::Usable`]),
+//!    allowed: [`kael_providers::application::provider_registry::Runtime`], [`kael_catalog::domain::model_table::Usable`]),
 //! 2. applies hard safety rules ([`pick_worker`]: never Top tier, never Fable/Astra/
 //!    Carbon, security work never to DeepSeek/Grok, code-writing work never below
 //!    Everyday), and
@@ -73,14 +73,14 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 
-use jev_backend::{BackendFactory, ProviderId};
-use jev_catalog::domain::model_table::ModelSpec;
+use kael_backend::{BackendFactory, ProviderId};
+use kael_catalog::domain::model_table::ModelSpec;
 use crate::domain::brief_signals::BriefSignals;
 use crate::domain::delegation::DelegateRequest;
 use crate::domain::worker::{Owner, Saved, Worker};
 use crate::domain::worker_part::Part;
 use crate::domain::worker_pick::{available_models, pick_worker_for, render_available_models, WorkerPickError, WorkerView};
-use jev_providers::application::provider_registry::Runtime;
+use kael_providers::application::provider_registry::Runtime;
 
 use super::ports::{Adapters, BoxFut, Checks, DelegateApi, DelegationLog, Judge, Liveness, Pilot, Records, Scanner, WorkerPolicy, Worktrees};
 use background::Task;
@@ -110,7 +110,7 @@ pub struct Delegator {
     /// The registry. Never held across IO or an await.
     live: Mutex<HashMap<String, Worker>>,
     records: Option<Arc<dyn Records>>,
-    /// The person's line to each running worker from jev-code; `None` runs workers alone.
+    /// The person's line to each running worker from Kael; `None` runs workers alone.
     pilot: Option<Arc<dyn Pilot>>,
     /// How long a worker's question to the person stands once nobody watches it.
     pilot_grace: Duration,
@@ -289,7 +289,7 @@ impl Delegator {
         self
     }
 
-    /// Let the person steer, stop and restart running workers from jev-code, and answer the
+    /// Let the person steer, stop and restart running workers from Kael, and answer the
     /// tool calls a worker's rules would refuse while they watch it.
     pub fn with_pilot(mut self, pilot: Arc<dyn Pilot>) -> Self {
         self.pilot = Some(pilot);

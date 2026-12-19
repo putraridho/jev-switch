@@ -114,7 +114,7 @@ fn read_one(dir: &Path, name: &str) -> Result<PanelDef, String> {
 }
 
 /// The program to start: a relative path that names a folder (`./panel.sh`, `bin/panel`) is
-/// taken from the panel's folder, so the panel runs the same from wherever jev-code started;
+/// taken from the panel's folder, so the panel runs the same from wherever Kael started;
 /// a bare name (`python3`) is looked up on `PATH`.
 pub fn program(def: &PanelDef) -> PathBuf {
     let first = Path::new(&def.command[0]);

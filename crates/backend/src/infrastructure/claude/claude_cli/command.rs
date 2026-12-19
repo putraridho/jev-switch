@@ -11,8 +11,8 @@ pub(super) const NO_BACKGROUND_ENV: &str = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS
 
 impl ClaudeBackend {
     /// The user's tools plus the attached server when the mode permits auto-approval.
-    fn allowed_tools_arg(&self, mode: jev_approval::domain::mode::Mode) -> Option<String> {
-        let server = self.mcp_name.as_ref().filter(|_| self.mcp_config.is_some() && matches!(mode, jev_approval::domain::mode::Mode::Edit | jev_approval::domain::mode::Mode::Auto)).map(|n| format!("mcp__{n}"));
+    fn allowed_tools_arg(&self, mode: kael_approval::domain::mode::Mode) -> Option<String> {
+        let server = self.mcp_name.as_ref().filter(|_| self.mcp_config.is_some() && matches!(mode, kael_approval::domain::mode::Mode::Edit | kael_approval::domain::mode::Mode::Auto)).map(|n| format!("mcp__{n}"));
         match (&self.allowed_tools, server) {
             (Some(a), Some(s)) => Some(format!("{a} {s}")),
             (Some(a), None) => Some(a.clone()),
@@ -32,7 +32,7 @@ impl ClaudeBackend {
         if let Some(id) = &req.session_id {
             cmd.args(["--resume", id]);
         }
-        let sources = setting_sources(jev_approval::infrastructure::claude_settings_file::local_settings_trusted(&jev_shared::infrastructure::system_host::SystemHost, &req.dir), req.trust_project_settings);
+        let sources = setting_sources(kael_approval::infrastructure::claude_settings_file::local_settings_trusted(&kael_shared::infrastructure::system_host::SystemHost, &req.dir), req.trust_project_settings);
         cmd.args(["--setting-sources", sources, "--permission-mode", req.mode.claude_flag()]);
         if let Some(tools) = self.builtin_tools.arg(req.mode, self.questions) {
             cmd.args(["--tools", &tools]);
@@ -54,7 +54,7 @@ impl ClaudeBackend {
             }
             cmd.args(["--append-system-prompt", if self.questions { SESSION_NOTE_ASKING } else { SESSION_NOTE }]);
         }
-        if req.mode != jev_approval::domain::mode::Mode::Plan {
+        if req.mode != kael_approval::domain::mode::Mode::Plan {
             if let Some(config) = &self.mcp_config {
                 cmd.arg("--mcp-config").arg(config);
             }

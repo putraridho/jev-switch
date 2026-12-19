@@ -11,7 +11,7 @@ pub(super) fn jev_key_check(present: bool, env_path: &str) -> Check {
             "Jev key not set",
             Severity::Info,
             "Without Jev, local keyword rules judge each request on this machine: a lookup goes to the cheapest good-enough model, a change to the everyday one, a long failure report or review to the top one, a short follow-up stays put. Jev judges more precisely.",
-            vec![format!("Add JEV_API_KEY=... to {env_path}")],
+            vec![format!("Run `kael key` to add one (it checks the key with Jev first), or add JEV_API_KEY=... to {env_path}")],
         )
     }
 }

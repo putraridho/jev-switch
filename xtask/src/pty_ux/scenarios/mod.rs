@@ -5,6 +5,7 @@ mod ask_question;
 mod commands;
 mod info_commands;
 mod input_output;
+mod key_setup;
 mod panels;
 mod prelude;
 mod project_commands;
@@ -29,6 +30,7 @@ pub(super) fn all() -> Vec<Scenario> {
         project_commands::SCENARIOS,
         info_commands::SCENARIOS,
         ask_question::SCENARIOS,
+        key_setup::SCENARIOS,
     ]
     .concat()
 }

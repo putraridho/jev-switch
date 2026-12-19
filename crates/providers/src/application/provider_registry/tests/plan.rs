@@ -1,7 +1,7 @@
 //! Plan utilization readings and their persistence.
 
 use super::*;
-use jev_backend::PlanUsage;
+use kael_backend::PlanUsage;
 
 #[test]
 fn fixture_turns_keep_supplied_account_readings() {

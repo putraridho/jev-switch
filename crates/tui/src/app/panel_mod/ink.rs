@@ -1,4 +1,4 @@
-//! A panel's output made safe to draw: its lines of text, each run of it in one of jev's own
+//! A panel's output made safe to draw: its lines of text, each run of it in one of Kael's own
 //! roles. A panel may colour its text with SGR codes (bold, dim and the sixteen colours); each
 //! is mapped onto a role of the theme, so a panel looks like the rest of the screen on a dark
 //! or a light terminal and `NO_COLOR` still means no colour. Every other escape sequence and

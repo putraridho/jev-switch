@@ -10,7 +10,7 @@ const TEAM: &str = "#!/bin/sh\nIFS= read -r line\ncase \"$line\" in\n  *'\"versi
 const BROKEN: &str = "#!/bin/sh\nprintf 'boom\\n' >&2\nexit 3\n";
 
 fn write_panel(w: &World, name: &str, script: &str) -> R {
-    let dir = std::path::Path::new(&w.home).join(".config/jev-code/panels").join(name);
+    let dir = std::path::Path::new(&w.home).join(".config/kael/panels").join(name);
     let made = std::fs::create_dir_all(&dir)
         .and_then(|()| std::fs::write(dir.join("panel.json"), format!("{{\"command\": [\"./panel.sh\"], \"about\": \"the {name} panel\"}}")))
         .and_then(|()| std::fs::write(dir.join("panel.sh"), script))

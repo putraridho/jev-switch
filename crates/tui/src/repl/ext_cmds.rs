@@ -1,23 +1,23 @@
-//! The session side of [`jev_approval::application::extensions`]: `/extensions`, `/recipe`, `/hooks`, and the custom
+//! The session side of [`kael_approval::application::extensions`]: `/extensions`, `/recipe`, `/hooks`, and the custom
 //! commands, skills and recipes typed as `/<name> [arguments]`.
 
 use std::sync::Arc;
 
 use crate::repl::session::{Flow, Io, Repl};
-use jev_approval::application::extension_hooks as hooks;
-use jev_approval::application::extension_hooks::Hooks;
-use jev_approval::application::extension_library as library;
-use jev_approval::application::extension_library::{Invocation, Kind, Library};
-use jev_approval::application::extension_market as market;
+use kael_approval::application::extension_hooks as hooks;
+use kael_approval::application::extension_hooks::Hooks;
+use kael_approval::application::extension_library as library;
+use kael_approval::application::extension_library::{Invocation, Kind, Library};
+use kael_approval::application::extension_market as market;
 use crate::render::extension_view as view;
 use crate::views::skill_library::{Chosen, SkillItem, SkillLibrary};
 use crate::views::skill_registry::SkillRegistry;
 use crate::render::look::{menu_top, Look};
-use jev_backend::infrastructure::skills_registry;
-use jev_approval::application::extensions::{ExtCmd, Places};
+use kael_backend::infrastructure::skills_registry;
+use kael_approval::application::extensions::{ExtCmd, Places};
 use crate::app::layered_settings as layers;
-use jev_approval::domain::profile::Profile;
-use jev_session::domain::turn_status::TurnStatus;
+use kael_approval::domain::profile::Profile;
+use kael_session::domain::turn_status::TurnStatus;
 use crate::render::picker::{Choice, Picker};
 
 fn settings_picker(mode: &str, model: &str, routing: bool, orchestrate: bool) -> Picker {
@@ -119,7 +119,7 @@ impl Repl {
             ExtCmd::Recipes => self.page_out(&view::recipes_text(&Library::discover(&places, &crate::render::command_names()), style, width)),
             ExtCmd::RunRecipe { name, args } => {
                 let lib = Library::discover(&places, &crate::render::command_names());
-                match lib.find(&name).filter(|e| e.kind == jev_approval::application::extension_library::Kind::Recipe) {
+                match lib.find(&name).filter(|e| e.kind == kael_approval::application::extension_library::Kind::Recipe) {
                     Some(entry) => return self.run_invocation(entry.invoke(&args), io).await,
                     None => self.console.out(&failed(&format!("no recipe named {name}. {}", lk.faint("/recipe lists them")), &lk)),
                 }

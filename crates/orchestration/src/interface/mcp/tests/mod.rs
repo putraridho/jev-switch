@@ -49,7 +49,7 @@ impl super::daemon::Hosted for FakeApi {
 fn canned_result() -> DelegateResult {
     DelegateResult {
         worker_id: "w1".into(),
-        provider: Some(jev_backend::ProviderId::Codex),
+        provider: Some(kael_backend::ProviderId::Codex),
         model: Some("gpt-6.1-terra".into()),
         summary: "added the retry".into(),
         stats: vec![

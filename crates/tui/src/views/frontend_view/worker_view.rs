@@ -1,7 +1,7 @@
 //! A worker watched in the chat pane's place: who it is and how long it has run, then every
 //! step it has logged (tool calls, what they returned, its reasoning and what it wrote).
 
-use jev_orchestration::domain::worker_step::WorkerStep;
+use kael_orchestration::domain::worker_step::WorkerStep;
 
 use crate::app::screen_state::{App, WorkerView};
 use crate::render::look::{gutter, keys, titled, Line, Look, GUTTER};
@@ -76,7 +76,7 @@ fn neighbours(app: &App, at: Option<usize>) -> String {
 
 /// `running 0:51 · tests · 4 calls`: the worker's state, its part and the calls it made.
 fn status_line(chip: Option<&crate::app::screen_state::WorkerChip>, calls: usize) -> String {
-    use jev_orchestration::domain::worker_part::WorkerState;
+    use kael_orchestration::domain::worker_part::WorkerState;
     let calls = format!("{calls} {}", if calls == 1 { "call" } else { "calls" });
     let Some(c) = chip else { return format!("finished · {calls}") };
     let state = match c.status() {
@@ -112,7 +112,7 @@ fn worker_keys(app: &App, at: Option<usize>) -> Vec<(&'static str, &'static str)
 /// The tool call a running worker asks the person about, above the input box: what it wants
 /// to run and the two answers. While something is typed in the box, y and n type, so the card
 /// says to empty it first.
-fn question_rows(short: &str, q: &jev_orchestration::domain::worker_pilot::PilotQuestion, typing: bool, width: usize, lk: &Look) -> Vec<String> {
+fn question_rows(short: &str, q: &kael_orchestration::domain::worker_pilot::PilotQuestion, typing: bool, width: usize, lk: &Look) -> Vec<String> {
     let mut out = vec![titled(&lk.decide(&format!("{short} asks to run")), "", Line::SECTION, width, lk)];
     for l in wrap_to_width(&clean(&q.summary()), width.saturating_sub(2).max(10)).into_iter().take(4) {
         out.push(format!("  {}", lk.ink(&l)));
@@ -212,7 +212,7 @@ mod tests {
         let mut app = app_for_view();
         app.workers = vec![chip("w1")];
         let steps = vec![WorkerStep::You("use the old parser".into()), WorkerStep::Note("it has your message".into())];
-        let question = Some(jev_orchestration::domain::worker_pilot::PilotQuestion { number: 1, tool: "Bash".into(), detail: "rm -rf target".into() });
+        let question = Some(kael_orchestration::domain::worker_pilot::PilotQuestion { number: 1, tool: "Bash".into(), detail: "rm -rf target".into() });
         let view = WorkerView { id: "w1".into(), steps, scroll: 0, question, answered: None, stop_asked: None };
         let rows = worker_rows(&app, &view, 70, 14, Style::off());
         assert_eq!(rows.len(), 14);

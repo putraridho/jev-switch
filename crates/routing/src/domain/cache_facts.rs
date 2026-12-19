@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use jev_shared::{ ProviderId, Usage };
+use kael_shared::{ ProviderId, Usage };
 
 /// How long a provider documents keeping a prefix, when it does (Anthropic's ephemeral cache
 /// lasts 5 minutes and every hit refreshes it; the others publish similar windows). A prior.
@@ -254,7 +254,7 @@ impl CacheBook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_shared::Measurement;
+    use kael_shared::Measurement;
     use ProviderId::{ Claude, DeepSeek, Gemini };
 
     fn usage(input: u64, cached: u64) -> Usage {

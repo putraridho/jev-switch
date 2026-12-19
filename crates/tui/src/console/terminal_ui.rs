@@ -1,11 +1,11 @@
-//! The terminal output of one `jev-code` run: a [`Ui`] that prints a turn as it happens
+//! The terminal output of one `kael` run: a [`Ui`] that prints a turn as it happens
 //! (route, tool calls, notes, the answer), keeps a live status line under it while a model
 //! works, and serialises every byte through ONE mutex so lines never interleave with the
 //! status line (erase it, print, draw it again).
 //!
 //! All wording and styling comes from [`crate::render`]; this module only decides what goes
 //! where. Answers go to stdout, everything else (route, tools, notes, errors, the summary)
-//! goes to stderr, so `jev-code -p ... > answer.txt` captures exactly the answer. The
+//! goes to stderr, so `kael -p ... > answer.txt` captures exactly the answer. The
 //! writers are injected, so every behaviour is a unit test over byte buffers.
 
 mod approval_prompt;
@@ -30,17 +30,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use jev_backend::{self as backend, Decision, Event, PermissionRequest};
+use kael_backend::{self as backend, Decision, Event, PermissionRequest};
 use crate::console::front::{ApprovalAsk, Front, FrontMsg};
 use crate::input::line_editor as lineedit;
 use crate::input::line_editor::approval::AnswerKey;
-use jev_approval::domain::always_plan::{Offer, Settled};
-use jev_approval::domain::review::Review;
-use jev_approval::domain::{always_plan, review};
+use kael_approval::domain::always_plan::{Offer, Settled};
+use kael_approval::domain::review::Review;
+use kael_approval::domain::{always_plan, review};
 use crate::tty::terminal_guard as terminal;
 use crate::tty::terminal_guard::{Screen, StdScreen};
-use jev_turn::application::ports::{Answer, SteerFilter, Ui};
-use jev_turn::domain::failover::{Failover, NoRouteInfo};
+use kael_turn::application::ports::{Answer, SteerFilter, Ui};
+use kael_turn::domain::failover::{Failover, NoRouteInfo};
 use crate::render as uifmt;
 use crate::render::{FileChange, RouteFacts, Style, SummaryFacts};
 
@@ -80,7 +80,7 @@ pub struct ConsoleConfig {
 struct Pending {
     provider: String,
     model: String,
-    kind: jev_backend::ErrorKind,
+    kind: kael_backend::ErrorKind,
     discarded: bool,
 }
 

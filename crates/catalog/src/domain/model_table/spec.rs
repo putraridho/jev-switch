@@ -1,4 +1,4 @@
-use jev_shared::ProviderId;
+use kael_shared::ProviderId;
 
 /// Rough capability and price band. Ordered so `Light < Everyday < Top`, which lets
 /// [`pick`] tell when a fallback landed on a weaker model than the chain wanted.

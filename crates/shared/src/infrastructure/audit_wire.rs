@@ -415,7 +415,7 @@ impl From<EntryWire> for Entry {
 /// the line when they hold no escapes.
 ///
 /// `#[serde(flatten)]` over an internally tagged enum makes serde buffer each line into an
-/// intermediate tree and walk it twice; on a long audit log that was most of jev-code's
+/// intermediate tree and walk it twice; on a long audit log that was most of Kael's
 /// start-up. One flat pass reads the same lines into the same entries: a missing field a
 /// variant needs, an unknown event or a value of the wrong type still rejects the line.
 #[derive(Deserialize)]

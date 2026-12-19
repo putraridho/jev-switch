@@ -1,7 +1,7 @@
 //! Model pins, routing, orchestration and thinking toggles.
 
 use super::*;
-use jev_backend::ProviderId;
+use kael_backend::ProviderId;
 
 #[test]
 fn model_pins() {
@@ -41,7 +41,7 @@ fn routing_toggle() {
 
 #[test]
 fn verify_takes_off_auto_or_a_command() {
-    use jev_turn::domain::verify_mode::VerifyMode;
+    use kael_turn::domain::verify_mode::VerifyMode;
     assert_eq!(parse("/verify"), Command::Verify(None));
     assert_eq!(parse("/verify off"), Command::Verify(Some(VerifyMode::Off)));
     assert_eq!(parse("/verify auto"), Command::Verify(Some(VerifyMode::Auto)));

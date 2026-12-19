@@ -69,7 +69,7 @@ fn one_panel_is_found_by_name_and_only_by_a_safe_one() {
 
 #[test]
 fn a_program_named_by_a_path_runs_from_the_panel_folder() {
-    let dir = Path::new("/home/me/.config/jev-code/panels/team");
+    let dir = Path::new("/home/me/.config/kael/panels/team");
     assert_eq!(program(&def(dir, &["./panel.sh"])), dir.join("./panel.sh"));
     assert_eq!(program(&def(dir, &["bin/panel"])), dir.join("bin/panel"));
     assert_eq!(program(&def(dir, &["python3", "panel.py"])), Path::new("python3"));
@@ -239,7 +239,7 @@ mod running {
     }
 
     fn app() -> crate::app::screen_state::App {
-        crate::app::screen_state::App::new(Path::new("/nonexistent").into(), crate::input::history::History::default(), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new())
+        crate::app::screen_state::App::new(Path::new("/nonexistent").into(), crate::input::history::History::default(), kael_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new())
     }
 
     #[test]

@@ -1,6 +1,6 @@
-// jev-orchestrate: orchestrate mode for jev-router's "Jev Code" model.
+// kael-orchestrate: orchestrate mode for the "Kael" model that kael-claude adds to Claude Code.
 //
-// On each prompt, ask jev-gateway (POST /jev/orchestrate) whether the prompt is a
+// On each prompt, ask kael-gateway (POST /kael/orchestrate) whether the prompt is a
 // large task that splits into separate pieces. If it is, attach a brief the user
 // doesn't see: plan, delegate each step to a Sonnet subagent, review. The gateway
 // sees the brief's marker and runs the main thread on the planner model.
@@ -16,11 +16,11 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { isHarnessPrompt, recentContext } from './harness'
 
-const enabled = atom({ plugin: 'jev-orchestrate', key: 'enabled' } as const, false)
-const active = atom({ plugin: 'jev-orchestrate', key: 'active' } as const, false)
+const enabled = atom({ plugin: 'kael-orchestrate', key: 'enabled' } as const, false)
+const active = atom({ plugin: 'kael-orchestrate', key: 'active' } as const, false)
 /// Workers (subagents) the planner started during the orchestrated turn: ids still
 /// running, and how many have finished. Drives the status line.
-const workers = atom({ plugin: 'jev-orchestrate', key: 'workers' } as const, { running: [] as string[], done: 0 })
+const workers = atom({ plugin: 'kael-orchestrate', key: 'workers' } as const, { running: [] as string[], done: 0 })
 const NO_WORKERS = { running: [] as string[], done: 0 }
 
 export function statusText(active: boolean, running: number, done: number): string | undefined {
@@ -33,12 +33,12 @@ export function statusText(active: boolean, running: number, done: number): stri
 const DEFAULT_GATEWAY = 'http://127.0.0.1:18780'
 const CHECK_TIMEOUT_MS = 5000
 
-export const BRIEF = `<jev-orchestrate>
-Orchestrate mode (jev-router): you are running on the expensive planner model, so plan and review, and leave all file edits to cheaper subagents. Don't use Write, Edit or NotebookEdit yourself in this turn, however small the change.
+export const BRIEF = `<kael-orchestrate>
+Orchestrate mode (Kael): you are running on the expensive planner model, so plan and review, and leave all file edits to cheaper subagents. Don't use Write, Edit or NotebookEdit yourself in this turn, however small the change.
 1. Plan: read only what you need to split the work into self-contained steps, each one checkable on its own. If it is really one small step, that is a plan of one step.
 2. Delegate: one Agent call per step, so never bundle unrelated steps into one subagent. Give each a complete brief (the files involved, what to change, how to verify it, what to report back). Don't choose the worker's model: it is picked for you from the task. Run the steps in parallel: put every step that doesn't depend on another and edits different files into ONE message as several Agent calls, never one call per message. Only a step that needs another's result, or edits the same file, waits for it.
 3. Review: don't take a worker's report on trust. When the steps report back, check the result against the request yourself (read the diffs, run the tests or the build), send any step that fell short back out as a new Agent call with what was wrong, and only then report to the user. Look hardest at steps that touch security (auth, permissions, secrets, crypto, untrusted input): their workers may run on a cheaper model than yours, so read those diffs line by line.
-</jev-orchestrate>`
+</kael-orchestrate>`
 
 type Mode = 'toggle' | 'on' | 'off' | 'usage'
 
@@ -49,12 +49,14 @@ export function parseArgs(args: string): Mode {
   return 'usage'
 }
 
-async function isJevCode($: EngineInterface): Promise<boolean> {
-  return (await $.session.model()).startsWith('jev-code')
+/// Whether the session runs on the gateway's model: `kael`, or `jev-code` from before the rename.
+async function isKael($: EngineInterface): Promise<boolean> {
+  const model = await $.session.model()
+  return model.startsWith('kael') || model.startsWith('jev-code')
 }
 
 async function showStatus($: EngineInterface): Promise<void> {
-  if (!(await isJevCode($))) {
+  if (!(await isKael($))) {
     $.ui.status(undefined)
     return
   }
@@ -77,7 +79,7 @@ async function shouldOrchestrate($: EngineInterface, prompt: string): Promise<bo
   const check = (async () => {
     // The last answer rides along: a short prompt can only be judged against what it answers.
     const context = await $.session.messages({ as: 'api' }).then(recentContext, () => '')
-    const res = await $.http.fetch(`${await gatewayUrl($)}/jev/orchestrate`, {
+    const res = await $.http.fetch(`${await gatewayUrl($)}/kael/orchestrate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ prompt, context, session: await $.session.id() }),
@@ -98,7 +100,7 @@ async function shouldOrchestrate($: EngineInterface, prompt: string): Promise<bo
 /// undefined to leave the planner's choice (any error, timeout, or Jev unavailable).
 async function workerModel($: EngineInterface, prompt: string, toolUseId: string): Promise<string | undefined> {
   const ask = (async () => {
-    const res = await $.http.fetch(`${await gatewayUrl($)}/jev/worker`, {
+    const res = await $.http.fetch(`${await gatewayUrl($)}/kael/worker`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ prompt, session: await $.session.id(), tool_use_id: toolUseId }),
@@ -120,7 +122,7 @@ async function workerModel($: EngineInterface, prompt: string, toolUseId: string
 /// Fire and forget: a gateway that is down or slow changes nothing.
 async function reportStop($: EngineInterface, source: string | undefined): Promise<void> {
   const send = (async () => {
-    await $.http.fetch(`${await gatewayUrl($)}/jev/stop`, {
+    await $.http.fetch(`${await gatewayUrl($)}/kael/stop`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ session: await $.session.id(), source: source ?? 'user' }),
@@ -133,7 +135,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'orchestrate',
-      description: 'Orchestrate mode for Jev Code: toggle, or set on/off, for this session',
+      description: 'Orchestrate mode for the Kael model: toggle, or set on/off, for this session',
       argumentHint: '[on|off]',
       immediate: true,
     })
@@ -153,7 +155,7 @@ export const register: Register = on => {
     }
     const next = await update($, enabled, was => (mode === 'toggle' ? !was : mode === 'on'))
     await showStatus($)
-    const note = (await isJevCode($)) ? '' : ' (it only applies while the model is Jev Code)'
+    const note = (await isKael($)) ? '' : ' (it only applies while the model is Kael)'
     return { text: `Orchestrate mode ${next ? 'on' : 'off'} for this session${note}.` }
   })
 
@@ -161,7 +163,7 @@ export const register: Register = on => {
     // Slash commands, prompts the user didn't type (including task notifications and
     // subagent hand-backs, which arrive unflagged), and prompts delivered into a
     // running turn are left alone.
-    if (e.command || e.isMeta || e.turnId || isHarnessPrompt(e.text) || !(await read($, enabled)) || !(await isJevCode($))) {
+    if (e.command || e.isMeta || e.turnId || isHarnessPrompt(e.text) || !(await read($, enabled)) || !(await isKael($))) {
       return next(e)
     }
     if (!(await shouldOrchestrate($, e.text))) {
@@ -203,7 +205,7 @@ export const register: Register = on => {
           if ((await read($, workers)).running.length === 0) await update($, workers, () => NO_WORKERS)
           await showStatus($)
         }
-        if (await isJevCode($)) await reportStop($, e.source)
+        if (await isKael($)) await reportStop($, e.source)
       } catch {
         // Bookkeeping only: never get in the way of a Stop.
       }

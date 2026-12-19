@@ -95,7 +95,7 @@ pub(super) fn carry_out(
             }
             Action::Pilot { worker, message } => {
                 let sent = state_dir.ok_or_else(|| std::io::Error::other("no state directory")).and_then(|state| {
-                    jev_orchestration::infrastructure::worker_pilot_file::send(state, &worker, &message)
+                    kael_orchestration::infrastructure::worker_pilot_file::send(state, &worker, &message)
                 });
                 match sent {
                     Ok(()) => {}
@@ -114,7 +114,7 @@ pub(super) fn carry_out(
             }
             Action::Resume => {
                 if let Err(e) = keys_on() {
-                    eprintln!("jev-code: cannot take the terminal back: {e}");
+                    eprintln!("kael: cannot take the terminal back: {e}");
                     next.exit = Some(1);
                     return next;
                 }

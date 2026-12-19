@@ -1,12 +1,12 @@
 //! Telling this conversation's file changes from another conversation's in the same folder
-//! (see [`jev_shared::application::claimed_changes`]): what this one changed is written down
+//! (see [`kael_shared::application::claimed_changes`]): what this one changed is written down
 //! as it happens, and a turn leaves out what the others wrote down while it ran.
 
 use std::path::{Path, PathBuf};
 
-use jev_changes::domain::change_set::ChangeSummary;
-use jev_changes::domain::turn_activity::TurnActivity;
-use jev_shared::application::claimed_changes::{claim, claimed_since, FILE};
+use kael_changes::domain::change_set::ChangeSummary;
+use kael_changes::domain::turn_activity::TurnActivity;
+use kael_shared::application::claimed_changes::{claim, claimed_since, FILE};
 
 use super::Engine;
 

@@ -17,7 +17,7 @@ use crate::input::menu::{Menu, Then};
 use crate::console::front::{ApprovalAsk, FrontMsg};
 use crate::input::line_editor::approval::AnswerKey;
 use crate::input::line_editor::interrupt::INTERRUPT_WINDOW;
-use jev_approval::domain::mode::Mode;
+use kael_approval::domain::mode::Mode;
 use crate::render::CompleteCtx;
 use crate::input::keymap::{Keymap, UserAction};
 use crate::input::vim;
@@ -83,7 +83,7 @@ pub enum Action {
     Open(String),
     /// Send a running worker something from its view: a message, a stop, a restart or the
     /// answer to its question.
-    Pilot { worker: String, message: jev_orchestration::domain::worker_pilot::PilotMessage },
+    Pilot { worker: String, message: kael_orchestration::domain::worker_pilot::PilotMessage },
 }
 
 /// A worker watched in the chat pane's place (`/worker`, or a click on its id): every step
@@ -91,11 +91,11 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerView {
     pub id: String,
-    pub steps: Vec<jev_orchestration::domain::worker_step::WorkerStep>,
+    pub steps: Vec<kael_orchestration::domain::worker_step::WorkerStep>,
     /// Rows scrolled back from the newest step; 0 follows the worker.
     pub scroll: usize,
     /// The tool call the worker asks the person about, read again while it runs.
-    pub question: Option<jev_orchestration::domain::worker_pilot::PilotQuestion>,
+    pub question: Option<kael_orchestration::domain::worker_pilot::PilotQuestion>,
     /// The question last answered here, kept off the screen until the worker takes it away.
     pub answered: Option<u64>,
     /// When `/stop` was first typed here: a second one soon after stops the worker.
@@ -189,8 +189,8 @@ pub struct WorkerChip {
     pub tools: usize,
     pub activity: Option<String>,
     /// The part of the plan it carries (title empty when its record predates parts).
-    pub part: jev_orchestration::domain::worker_part::Part,
-    pub state: jev_orchestration::domain::worker_part::WorkerState,
+    pub part: kael_orchestration::domain::worker_part::Part,
+    pub state: kael_orchestration::domain::worker_part::WorkerState,
     /// Why a failed worker failed, in one line.
     pub failure: Option<String>,
     /// The files a finished worker changed (from the orchestration log).
@@ -257,8 +257,8 @@ impl WorkerChip {
     }
 
     /// Its state as drawn: a chip that is not running is never drawn as live.
-    pub fn status(&self) -> jev_orchestration::domain::worker_part::WorkerState {
-        use jev_orchestration::domain::worker_part::WorkerState;
+    pub fn status(&self) -> kael_orchestration::domain::worker_part::WorkerState {
+        use kael_orchestration::domain::worker_part::WorkerState;
         if !self.running && self.state.live() { WorkerState::Done } else { self.state }
     }
 
@@ -271,7 +271,7 @@ impl WorkerChip {
 pub use crate::render::text::short_worker_id;
 
 /// One agent of a CLI's own native multi-agent feature (Codex's `spawn_agent`), as the rows
-/// above the box show it, built fresh from this turn's [`jev_backend::Event::SubAgent`] steps
+/// above the box show it, built fresh from this turn's [`kael_backend::Event::SubAgent`] steps
 /// (not read from disk: unlike [`WorkerChip`], the CLI alone keeps this agent's own state,
 /// and jev remembers only what it was told this turn).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -281,11 +281,11 @@ pub struct SubAgentChip {
     pub nickname: Option<String>,
     pub model: Option<String>,
     pub prompt: Option<String>,
-    pub kind: jev_backend::SubAgentKind,
+    pub kind: kael_backend::SubAgentKind,
 }
 
 impl SubAgentChip {
-    pub fn from_step(step: &jev_backend::SubAgentStep) -> Self {
+    pub fn from_step(step: &kael_backend::SubAgentStep) -> Self {
         Self { agent_id: step.agent_id.clone(), nickname: step.nickname.clone(), model: step.model.clone(), prompt: step.prompt.clone(), kind: step.kind.clone() }
     }
 
@@ -415,7 +415,7 @@ pub struct App {
     /// The saved sessions as Agent View rows; `None` until the loop has read them.
     pub agent_saved: Option<Vec<crate::views::agent_view::Row>>,
     /// The question each asking worker waits on, so `1` and `2` in Agent View can answer it.
-    pub agent_questions: HashMap<String, jev_orchestration::domain::worker_pilot::PilotQuestion>,
+    pub agent_questions: HashMap<String, kael_orchestration::domain::worker_pilot::PilotQuestion>,
     /// The question last answered from Agent View for each worker, so it is not offered twice.
     pub agent_answered: HashMap<String, u64>,
     /// The latest step of the selected row, read when `Space` asked for it: (row key, text).

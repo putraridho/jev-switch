@@ -1,7 +1,7 @@
 //! Plan utilization and the DeepSeek balance: what each provider reports about how much
 //! of its allowance is used.
 
-use jev_backend::{PlanUsage, ProviderId};
+use kael_backend::{PlanUsage, ProviderId};
 
 use crate::domain::credit::{Credit, CreditReading};
 

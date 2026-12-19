@@ -1,4 +1,4 @@
-//! One `jev-code -p --output-format json` turn, and the report it prints.
+//! One `kael -p --output-format json` turn, and the report it prints.
 
 use serde::Deserialize;
 use std::path::Path;
@@ -9,7 +9,7 @@ use crate::baseline::run_timed;
 
 const TURN_TIMEOUT: Duration = Duration::from_secs(45 * 60);
 
-/// Every arm may use every tool in its scratch copy. Headless jev-code has no one to ask, so
+/// Every arm may use every tool in its scratch copy. Headless Kael has no one to ask, so
 /// without this Claude denies script-like shell commands at random; a pin that is denied enough
 /// fails over to automatic routing, and the arms stop measuring what they are named for.
 const ALLOWED_TOOLS: &str = "Bash Edit Write Read Glob Grep";
@@ -21,7 +21,7 @@ pub struct Usage {
     pub output_tokens: Option<u64>,
 }
 
-/// The fields of jev-code's `--output-format json` object this test reads.
+/// The fields of Kael's `--output-format json` object this test reads.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct Report {
     #[serde(default)]
@@ -37,12 +37,12 @@ pub struct Report {
     pub usage: Option<Usage>,
 }
 
-/// What the turn came to, and its wall time when jev-code did not report one.
+/// What the turn came to, and its wall time when Kael did not report one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Turn {
     pub report: Report,
     pub wall_ms: u64,
-    /// jev-code's progress lines (routes, failovers and why), kept beside the run's diff.
+    /// Kael's progress lines (routes, failovers and why), kept beside the run's diff.
     pub progress: String,
 }
 

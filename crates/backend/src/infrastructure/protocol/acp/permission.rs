@@ -37,8 +37,8 @@ impl Acp {
                 if raw.as_object().is_some_and(|o| !o.is_empty()) { raw.clone() } else { json!({ "title": call["title"] }) },
             ),
         };
-        let input = jev_approval::infrastructure::tool_input_wire::tool_input_from_json(&input);
-        let summary = jev_approval::domain::review::describe(&tool, &input);
+        let input = kael_approval::infrastructure::tool_input_wire::tool_input_from_json(&input);
+        let summary = kael_approval::domain::review::describe(&tool, &input);
         vec![Event::PermissionRequest(PermissionRequest { id, tool, input, summary, blocked_path: None })]
     }
 
@@ -67,8 +67,8 @@ impl Acp {
     /// A call to a tool of an MCP server this session mounted (the delegate tool), named
     /// `mcp__<server>__<tool>` as Claude and Codex name it, so the approver and its rules judge
     /// it the same whichever agent plans. ACP leaves an MCP tool's spelling to the agent, so the
-    /// usual ones are read: `mcp__jev__delegate`, `jev__delegate`, `jev/delegate`,
-    /// `jev.delegate`, `jev:delegate`, `mcp_jev_delegate` and `delegate (jev MCP Server)`.
+    /// usual ones are read: `mcp__kael__delegate`, `kael__delegate`, `kael/delegate`,
+    /// `kael.delegate`, `kael:delegate`, `mcp_kael_delegate` and `delegate (kael MCP Server)`.
     fn attached_tool_name(&self, call: &Value) -> Option<String> {
         if self.mcp_refused.is_some() {
             return None;

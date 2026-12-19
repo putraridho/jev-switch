@@ -6,7 +6,7 @@ use tokio::process::Command;
 
 use super::CodexBackend;
 use crate::TurnRequest;
-use jev_approval::domain::mode::Mode;
+use kael_approval::domain::mode::Mode;
 
 /// The only sandboxes this backend will ever pass on. Anything else, in particular
 /// `danger-full-access`, silently becomes [`DEFAULT_SANDBOX`]: a stray env value must

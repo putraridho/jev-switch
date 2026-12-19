@@ -31,7 +31,7 @@ pub fn list_text(found: &Found, current: Option<&str>, config: Option<&Path>) ->
 impl Repl {
     /// `/panel [name]`.
     pub(in crate::repl) fn panel(&mut self, name: Option<String>) {
-        let config = jev_approval::application::extensions::config_dir(|n| std::env::var(n).ok());
+        let config = kael_approval::application::extensions::config_dir(|n| std::env::var(n).ok());
         let Some(name) = name else {
             let found = config.as_deref().map(found::find).unwrap_or_default();
             self.console.out(&list_text(&found, self.panel.name.as_deref(), config.as_deref()));

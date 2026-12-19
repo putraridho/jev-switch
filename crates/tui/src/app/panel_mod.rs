@@ -142,7 +142,7 @@ pub fn feed(app: &mut crate::app::screen_state::App, cols: usize, rows: usize, s
         app.panel_missing = None;
         app.panel_mod = None;
         if let Some(name) = app.panel_pick.name.clone() {
-            match jev_approval::application::extensions::config_dir(|n| std::env::var(n).ok()) {
+            match kael_approval::application::extensions::config_dir(|n| std::env::var(n).ok()) {
                 Some(config) => match found::find_one(&config, &name) {
                     Ok(def) => app.panel_mod = Some(PanelMod::start(def)),
                     Err(why) => app.panel_missing = Some(format!("panel {name}: {why}")),
@@ -161,7 +161,7 @@ pub fn feed(app: &mut crate::app::screen_state::App, cols: usize, rows: usize, s
     }
     let width = crate::views::frontend_view::panel_width(cols);
     let height = if app.pane_rows > 0 { app.pane_rows } else { rows };
-    let snap = snapshot::snapshot(app, width, height, std::time::Instant::now(), jev_shared::infrastructure::jsonl_log::now_ms(), style.enabled);
+    let snap = snapshot::snapshot(app, width, height, std::time::Instant::now(), kael_shared::infrastructure::jsonl_log::now_ms(), style.enabled);
     if let Some(m) = app.panel_mod.as_mut() {
         m.feed(&snap);
     }

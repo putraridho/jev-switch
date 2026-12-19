@@ -1,8 +1,8 @@
-"""An example jev-code side panel: workers first, the one that asks you on top, then plans
+"""An example Kael side panel: workers first, the one that asks you on top, then plans
 and context.
 
-jev-code runs this with the panel's facts as one JSON object on stdin and shows what it
-prints. Copy the folder to ~/.config/jev-code/panels/workers-first and pick it with
+Kael runs this with the panel's facts as one JSON object on stdin and shows what it
+prints. Copy the folder to ~/.config/kael/panels/workers-first and pick it with
 `/panel workers-first`. Only the standard library is used.
 """
 

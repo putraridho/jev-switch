@@ -3,13 +3,13 @@
 
 use std::sync::Arc;
 
-use jev_approval::domain::mode::Mode;
-use jev_orchestration::application::ports::{Checks, QuickChecks};
-use jev_routing::domain::track_record::TrackRecords;
-use jev_session::domain::turn_status::TurnStatus;
-use jev_shared::domain::acceptance::{judge, rework_of, Evidence, Prior, Quality};
-use jev_shared::application::deferred::Deferred;
-use jev_shared::Usage;
+use kael_approval::domain::mode::Mode;
+use kael_orchestration::application::ports::{Checks, QuickChecks};
+use kael_routing::domain::track_record::TrackRecords;
+use kael_session::domain::turn_status::TurnStatus;
+use kael_shared::domain::acceptance::{judge, rework_of, Evidence, Prior, Quality};
+use kael_shared::application::deferred::Deferred;
+use kael_shared::Usage;
 use crate::application::cancel::Cancel;
 use crate::application::ports::Ui;
 use crate::application::turn_report::TurnReport;
@@ -66,9 +66,9 @@ pub(super) struct QualityState {
     /// A correction attributed to the preceding answered turn, persisted as rework.
     pub(super) corrected: bool,
     /// Minimum tier during a single bounded quality retry.
-    pub(super) retry_floor: Option<jev_catalog::domain::model_table::Tier>,
+    pub(super) retry_floor: Option<kael_catalog::domain::model_table::Tier>,
     pub(super) verify_ms: u64,
-    pub(super) rejected_attempts: Vec<jev_shared::domain::acceptance::RejectedAttempt>,
+    pub(super) rejected_attempts: Vec<kael_shared::domain::acceptance::RejectedAttempt>,
     /// The final answer already took its change snapshot and verification decision.
     pub(super) answer_checked: bool,
 }
@@ -209,7 +209,7 @@ impl Engine {
         let check = report.verification.as_ref().and_then(Verification::verdict);
         let acceptance = judge(&Evidence { answered: report.status == TurnStatus::Answered, changed_files: !files.is_empty(), check, tool_errors: self.quality.tool_errors });
         let rework = if self.quality.corrected {
-            jev_shared::domain::acceptance::Rework::AfterCorrection
+            kael_shared::domain::acceptance::Rework::AfterCorrection
         } else {
             rework_of(self.quality.prior.as_ref(), &files)
         };
@@ -222,7 +222,7 @@ impl Engine {
             spent_tokens: self.quality.spent,
             rejected_attempts: std::mem::take(&mut self.quality.rejected_attempts),
         };
-        self.quality.prior = Some(Prior { files, failed_check: matches!(check, Some(jev_shared::domain::audit::Verdict::Failed)), reverted: false });
+        self.quality.prior = Some(Prior { files, failed_check: matches!(check, Some(kael_shared::domain::audit::Verdict::Failed)), reverted: false });
         {
             let key = report.provider.zip(report.model.as_ref()).map(|(provider, model)| format!("{provider} · {model}")).unwrap_or_default();
             let dir = self.dir.display().to_string();

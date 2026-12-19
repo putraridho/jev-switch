@@ -46,7 +46,7 @@ async fn provider_initialization() {
 }
 
 /// Times 100k stdout lines (~20 MB) through the runner's reader, best of 5.
-/// `cargo test --release -p jev-backend process::child::tests::perf -- --ignored --nocapture`
+/// `cargo test --release -p kael-backend process::child::tests::perf -- --ignored --nocapture`
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore]
 async fn reading_a_large_stdout() {

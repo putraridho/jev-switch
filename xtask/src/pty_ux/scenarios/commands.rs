@@ -75,7 +75,7 @@ fn arguments_help_version_and_errors_never_panic(w: &World) -> R {
     }
     for flag in ["--version", "-V", "-v"] {
         let v = run_cli(w, &[flag])?;
-        if v.code != 0 || !v.stdout.starts_with("jev-code ") {
+        if v.code != 0 || !v.stdout.starts_with("kael ") {
             fail!("{flag}: {} {:?}", v.code, v.stdout);
         }
     }
@@ -126,7 +126,7 @@ fn continue_resumes_the_saved_session(w: &World) -> R {
 }
 
 fn header_names_session(p: &Pty) -> bool {
-    p.vt.screen().iter().any(|r| r.contains("\u{201c}parser fix\u{201d}") && r.starts_with("JEV \u{2500}\u{2500}"))
+    p.vt.screen().iter().any(|r| r.contains("\u{201c}parser fix\u{201d}") && r.starts_with("KAEL \u{2500}\u{2500}"))
 }
 
 fn rename_names_the_session_in_the_header_and_in_resume(w: &World) -> R {
@@ -239,7 +239,7 @@ fn skill_starts_lists_shows_and_completes_a_skill(w: &World) -> R {
     p.send("/skill new db query the database\r")?;
     p.expect("started skill /db", 10, "the new skill")?;
     wait_prompt(&mut p, 5, "the prompt")?;
-    if !exists(&path_in(&w.repo, ".jev/skills/db/SKILL.md")) {
+    if !exists(&path_in(&w.repo, ".kael/skills/db/SKILL.md")) {
         fail!("the skill file should be written in the project");
     }
     p.send("/skill\r")?;

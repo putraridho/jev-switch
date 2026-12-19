@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use jev_backend::infrastructure::gemini::gemini_cli::auth as gemini;
-use jev_backend::infrastructure::grok::grok_cli as grok;
-use jev_backend::{PlanUsage, ProviderId};
+use kael_backend::infrastructure::gemini::gemini_cli::auth as gemini;
+use kael_backend::infrastructure::grok::grok_cli as grok;
+use kael_backend::{PlanUsage, ProviderId};
 use crate::application::ports::{BoxFuture, ProviderHost};
 use crate::domain::availability::claude::decide_claude;
 use crate::domain::availability::codex::{decide_codex, parse_codex_login};
@@ -17,9 +17,9 @@ use crate::domain::availability::deepseek::decide_deepseek;
 use crate::domain::availability::gemini::{decide_gemini, GeminiFacts};
 use crate::domain::availability::grok::{decide_grok, with_listing, GrokFacts, GrokListing};
 use crate::domain::availability::{Availability, State};
-use jev_shared::application::host::Host;
-use jev_shared::infrastructure::env_file as envfile;
-use jev_shared::infrastructure::system_host::SystemHost;
+use kael_shared::application::host::Host;
+use kael_shared::infrastructure::env_file as envfile;
+use kael_shared::infrastructure::system_host::SystemHost;
 
 /// One provider's probe, with no time cap of its own: the caller says how long it may take.
 pub async fn probe_provider(provider: ProviderId) -> Availability {
@@ -48,7 +48,7 @@ async fn probe_codex() -> Availability {
     }
     let login_ok = run_capture("codex", &["login", "status"]).await.and_then(|c| parse_codex_login(c.ok, &c.text));
     let plan = read_home_file(".codex/auth.json").and_then(|t| codex_plan_from_auth(&t));
-    let models = read_home_file(".codex/models_cache.json").map(|t| jev_backend::infrastructure::codex::codex_cli::models::allowed_models_from_cache(&t));
+    let models = read_home_file(".codex/models_cache.json").map(|t| kael_backend::infrastructure::codex::codex_cli::models::allowed_models_from_cache(&t));
     decide_codex(installed, login_ok, plan.as_deref(), models)
 }
 
@@ -84,7 +84,7 @@ async fn probe_gemini() -> Availability {
     };
     let mut avail = decide_gemini(facts);
     if avail.state == State::Ready && facts.agy_installed && !cfg!(test) {
-        let env = jev_backend::infrastructure::select::gemini_env(&envfile::lookup);
+        let env = kael_backend::infrastructure::select::gemini_env(&envfile::lookup);
         avail.models = probe_agy_models(&env).await;
     }
     avail
@@ -132,7 +132,7 @@ async fn probe_agy_models(env: &[(String, String)]) -> Option<Vec<String>> {
     );
 
     let fetch = async {
-        stdin.write_all(jev_backend::infrastructure::protocol::acp::initialize_request().as_bytes()).await.ok()?;
+        stdin.write_all(kael_backend::infrastructure::protocol::acp::initialize_request().as_bytes()).await.ok()?;
         stdin.flush().await.ok()?;
         while let Ok(Some(line)) = lines.next_line().await {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
@@ -181,7 +181,7 @@ impl ProviderHost for SystemProbes {
     fn reported_windows(&self) -> crate::domain::window_book::WindowBook {
         let backend = self.fundings().identity(ProviderId::Codex);
         let windows =
-        jev_backend::infrastructure::codex::codex_plan::codex_home().map(|home| super::codex_models::windows_in(&home.join("models_cache.json"))).unwrap_or_default();
+        kael_backend::infrastructure::codex::codex_plan::codex_home().map(|home| super::codex_models::windows_in(&home.join("models_cache.json"))).unwrap_or_default();
         let mut book = crate::domain::window_book::WindowBook::default();
         for ((provider, model), tokens) in windows {
             book.record(provider, &model, &backend, tokens);
@@ -237,7 +237,7 @@ impl ProviderHost for SystemProbes {
     }
 
     fn latest_codex_plan(&self) -> Option<PlanUsage> {
-        jev_backend::infrastructure::codex::codex_plan::latest_plan().map(|(plan, _)| plan)
+        kael_backend::infrastructure::codex::codex_plan::latest_plan().map(|(plan, _)| plan)
     }
 
     fn fetch_codex_plan(&self) -> BoxFuture<Option<PlanUsage>> {
@@ -245,7 +245,7 @@ impl ProviderHost for SystemProbes {
             if cfg!(test) {
                 return None;
             }
-            jev_backend::infrastructure::codex::codex_plan::fetch("codex").await
+            kael_backend::infrastructure::codex::codex_plan::fetch("codex").await
         })
     }
 
@@ -255,7 +255,7 @@ impl ProviderHost for SystemProbes {
                 return None;
             }
             let bin = super::backend_factory::agy_bin_in_use()?;
-            jev_backend::infrastructure::gemini::agy_plan::fetch(&bin).await
+            kael_backend::infrastructure::gemini::agy_plan::fetch(&bin).await
         })
     }
 
@@ -275,7 +275,7 @@ impl ProviderHost for SystemProbes {
                 is_jitera_claude(base_url.as_deref(), model.as_deref(), settings.as_deref())
             }
             ProviderId::Codex => {
-                let config = jev_backend::infrastructure::codex::codex_plan::codex_home()
+                let config = kael_backend::infrastructure::codex::codex_plan::codex_home()
                     .and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok());
                 is_jitera_codex(config.as_deref())
             }
@@ -415,6 +415,7 @@ mod tests {
         assert!(is_jitera_claude(None, Some("jitera-small"), None));
         assert!(is_jitera_claude(None, None, Some(r#"{"model":"jitera[1m]"}"#)));
         assert!(is_jitera_claude(None, None, Some(r#"{"env":{"ANTHROPIC_BASE_URL":"https://controller.jitera.com"}}"#)));
+        assert!(!is_jitera_claude(None, None, Some(r#"{"model":"kael[1m]"}"#)));
         assert!(!is_jitera_claude(None, None, Some(r#"{"model":"jev-code[1m]"}"#)));
 
         assert!(is_jitera_codex(Some("model_provider = \"jitera\"\nmodel = \"gpt-6.1-sol\"\n")));

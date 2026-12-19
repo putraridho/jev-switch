@@ -155,7 +155,7 @@ fn away_word(a: Away) -> &'static str {
 }
 
 fn state_word(w: &WorkerChip) -> &'static str {
-    use jev_orchestration::domain::worker_part::WorkerState;
+    use kael_orchestration::domain::worker_part::WorkerState;
     match w.status() {
         WorkerState::Starting => "starting",
         WorkerState::Running => "running",
