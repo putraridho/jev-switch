@@ -195,8 +195,8 @@ pub struct WorkerChip {
     pub failure: Option<String>,
     /// The files a finished worker changed (from the orchestration log).
     pub files: Vec<String>,
-    /// A running worker's question waits for the person.
-    pub asks: bool,
+    /// The question a running worker waits on the person for.
+    pub asks: Option<Asked>,
     /// It worked on while nobody watched: started before this terminal took the
     /// conversation up (a resume, or a new terminal on it).
     pub away: Option<Away>,
@@ -211,6 +211,34 @@ pub struct TakenUp {
     /// When it was last saved before that, about when the person left it: a worker that
     /// finished earlier finished while they were still here.
     pub left_ms: Option<u64>,
+}
+
+/// A worker's question for the person, as the panel shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// The tool (`Bash`) and what it would do (`rm -rf target`).
+    pub tool: String,
+    pub detail: String,
+    /// How long, when it was read, until its rules answer no if nobody opens the worker.
+    pub answers_in_ms: Option<u64>,
+}
+
+/// A worker waiting on the person (see [`App::needs_you`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need<'a> {
+    /// It waits on the answer to a question.
+    Asks(&'a WorkerChip, &'a Asked),
+    /// It ran on, or finished, while the conversation was away, and has not been opened since.
+    Away(&'a WorkerChip, Away),
+}
+
+impl<'a> Need<'a> {
+    /// The worker that waits.
+    pub fn worker(&self) -> &'a WorkerChip {
+        match self {
+            Need::Asks(w, _) | Need::Away(w, _) => w,
+        }
+    }
 }
 
 /// What a worker did while the conversation was away (see [`WorkerChip::away`]).
@@ -396,6 +424,17 @@ pub struct App {
     pub last_turn: Option<crate::render::SummaryFacts>,
     pub last_route: Option<crate::render::RouteFacts>,
     pub context_tokens: Option<u64>,
+    /// The panel picked with `/panel` (from the session), the pick the running panel was
+    /// started for, the running panel, and why the picked one could not start.
+    pub panel_pick: crate::app::panel_mod::PanelPick,
+    pub panel_applied: Option<crate::app::panel_mod::PanelPick>,
+    pub panel_mod: Option<crate::app::panel_mod::PanelMod>,
+    pub panel_missing: Option<String>,
+    /// The percent of the context window at which the conversation compacts itself before a
+    /// message (`JEV_AUTOCOMPACT`), or `None` when that is off.
+    pub compact_at: Option<u8>,
+    /// The next message is sent only after the conversation compacts itself.
+    pub compacts_next: bool,
     /// A report or setting sheet open over the full screen; Esc closes it.
     pub sheet: Option<OpenSheet>,
     /// An interactive view a command opened over the full screen, and when it appeared.
@@ -479,6 +518,22 @@ impl App {
         self.taken_up.as_ref().is_some_and(|t| t.key == key)
     }
 
+    /// The workers waiting on the person, most pressing first: those with a question (the one
+    /// whose rules answer soonest first), then those that ran on or finished while the
+    /// conversation was away. The worker being watched is not among them: its view already
+    /// shows its question. `ctrl t` opens the first.
+    pub fn needs_you(&self) -> Vec<Need<'_>> {
+        let watched = self.worker_view.as_ref().map(|v| v.id.as_str());
+        let others = || self.workers.iter().filter(move |w| Some(w.id.as_str()) != watched);
+        let mut asking: Vec<Need<'_>> = others().filter(|w| w.running).filter_map(|w| w.asks.as_ref().map(|q| Need::Asks(w, q))).collect();
+        asking.sort_by_key(|n| match n {
+            Need::Asks(_, q) => q.answers_in_ms.unwrap_or(u64::MAX),
+            Need::Away(..) => u64::MAX,
+        });
+        let away = others().filter(|w| !(w.running && w.asks.is_some())).filter_map(|w| w.away.map(|a| Need::Away(w, a)));
+        asking.into_iter().chain(away).collect()
+    }
+
     /// Take the workers as read at `now`, noting when each became ready to review. Workers
     /// that are gone or running again are forgotten, so a later change blinks again.
     pub fn set_workers(&mut self, mut workers: Vec<WorkerChip>, now: Instant) {
@@ -554,6 +609,12 @@ impl App {
             last_turn: None,
             last_route: None,
             context_tokens: None,
+            panel_pick: crate::app::panel_mod::PanelPick::default(),
+            panel_applied: None,
+            panel_mod: None,
+            panel_missing: None,
+            compact_at: Some(kael_session::domain::context_intelligence::DEFAULT_AT),
+            compacts_next: false,
             sheet: None,
             view: None,
             turn_started_ms: None,
@@ -618,6 +679,7 @@ impl App {
     pub fn needs_ticks(&self) -> bool {
         self.moments.busy()
             || self.working.is_some() || self.notice.is_some() || self.scroll_pending != 0 || self.workers.iter().any(|w| w.running) || self.worker_view.is_some()
+            || self.panel_mod.as_ref().is_some_and(crate::app::panel_mod::PanelMod::waiting)
     }
 
     /// Something moves between frames at `now` (a turn's meter, a notice, an eased scroll, a

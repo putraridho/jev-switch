@@ -63,6 +63,14 @@ fn orchestrate_toggle() {
 }
 
 #[test]
+fn panel_takes_one_name() {
+    assert_eq!(parse("/panel"), Command::Panel(None));
+    assert_eq!(parse("/panel team"), Command::Panel(Some("team".into())));
+    assert_eq!(parse("/panel default"), Command::Panel(Some("default".into())));
+    assert!(matches!(parse("/panel team extra"), Command::Invalid(m) if m.contains("/panel")));
+}
+
+#[test]
 fn thinking_toggle() {
     assert_eq!(parse("/thinking on"), Command::SetThinking(true));
     assert_eq!(parse("/thinking off"), Command::SetThinking(false));

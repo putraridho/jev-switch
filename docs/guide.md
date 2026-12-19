@@ -82,11 +82,12 @@ without being routed, at most `KAEL_GATEWAY_MAX_INFLIGHT` (32) requests run at o
 non-loopback `KAEL_GATEWAY_ADDR` is refused unless `KAEL_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `kael-delegate-mcp` is installed, `kael-claude` also attaches it to Claude
-Code as the MCP server `kael` (`mcp__kael__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
+Code as the MCP server `kael` (`mcp__kael__list_models`, `delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
 hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity,
 Grok and DeepSeek); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `kael`
-(see "Orchestration across providers"; Jev picks the worker, the tool has no model parameter).
+(see "Orchestration across providers"; Kael picks every worker, and Claude cannot choose its
+provider or model). [The delegate server](delegate-server.md) lists every tool and input.
 Claude Code asks before each use like any MCP tool. The server's config is written to
 `<state dir>/mcp-delegate-claude-<folder hash>.json` (0600) at each start. `KAEL_DELEGATE=off`
 starts `kael-claude` without it.
@@ -446,12 +447,18 @@ wrote down while it ran, unless its own edit tools named them. Those files are s
 `N files changed outside this turn (another conversation in this folder)`, are not in
 `/diff`, and `/undo` never touches them. The record keeps the last day once it passes 256 KB.
 
-On a terminal 110 columns wide or more, a side panel of 34 columns sits right of the chat behind
-a dashed rule `┊`, in sections: THIS TURN (the model, the task and how sure the router was,
-time, tokens, cache, plan use), TEAM (the planner and each worker with its state and time),
-PLANS (each provider's plan window as a meter) and CONTEXT (how full the window is, with a
-`/compact` hint near the top). Narrower, it folds into one-line strips: the team above the chat,
-the plans below it. Meters are dots, filled in ink and empty as `○`: `●●●●●●○○○○` (with colour
+On a terminal 110 columns wide or more, a side panel sits right of the chat behind a dashed
+rule `┊`: 34 columns, and past 150 a column more for each three, up to 48. When anything waits
+on you it starts with NEEDS YOU: a worker's question, what it would run and how long until its
+rule answers it, workers that ran on or finished while you were away, and files two workers
+both changed (the box's `⚑ N need you` counts the same). Then come THIS TURN (the model, the
+task and how sure the router was, time, tokens, cache, plan use) or, while a planner has
+workers out, TEAM (the planner and each worker with its state and time), PLANS (each provider's
+plan window as a meter) and CONTEXT (how full the window is, and as it fills, that Kael
+compacts it at 90% or before your next message, or, with `KAEL_AUTOCOMPACT=off`, `/compact`).
+When rows run short the team gives way first; NEEDS YOU never does. Narrower, it folds into
+one-line strips: the team above the chat, with what needs you on a second row, and the plans
+below it. Meters are dots, filled in ink and empty as `○`: `●●●●●●○○○○` (with colour
 off the empty dots still read as `○`). Every state has a mark as well as a colour, so nothing
 is told by colour alone: `→` step, `⇉` handed to a worker, `●` working, `▶` worker running,
 `◆` ready to review or needs you, `✓` done, `✗` failed, `■` limit or stopped, `↻` retrying,
@@ -481,7 +488,8 @@ stopped it. Both work in any case. A line that starts with a path (`/src/main.rs
 a message; another `/` command goes back to the chat and runs there, and a mistyped one is kept
 in the box. A message can be 32 KB at most. A tool call the worker's rules would refuse is put
 to you while you watch (`w3 asks to run`, `y` allows it, `n` refuses it, with caps lock too);
-while it waits, the panel marks the worker `asks you` and Ctrl-T opens it. Once you leave the
+while it waits, the panel's NEEDS YOU card shows the question, what it runs and how long until
+the rule answers it (`? w3 asks · Bash … no in 0:24`), and Ctrl-T opens it. Once you leave the
 view for 30 seconds, the rule answers. Only workers whose CLI asks Kael about tool calls (Antigravity,
 and Grok over ACP) can ask; Claude Code and Codex workers decide inside their own CLI. The privacy policy and the secret scan apply to every message, as to a brief.
 A turn given a team shows the gate's score and the planner under its route row
@@ -742,7 +750,9 @@ bad command line). A one-shot starts a fresh conversation and leaves your saved 
 `-c` / `--continue` resumes the most recent saved session of the folder (in a session, or with `-p`).
 `-m`/`--model <target>` starts pinned (as `/model`), `--mode <mode>` starts in a permission mode (as `/mode`).
 `--no-color` or `NO_COLOR=1` turns colours and the live line off. A turn of 15 s or more rings
-the terminal bell when it ends (`KAEL_BELL=off` to silence it). `kael doctor` exits 1 when
+the terminal bell when it ends (`KAEL_BELL=off` to silence it). In a session the window title
+starts with `?` while anything waits on you (an approval, a question, a worker's question),
+and a new wait rings the bell once when you have not pressed a key for 15 s. `kael doctor` exits 1 when
 something is a Problem.
 
 `-p ... --output-format json` prints one JSON object on stdout
@@ -756,7 +766,9 @@ not stop the loop.
 Custom commands, skills and recipes are markdown files in `.kael/commands/`,
 `.kael/skills/` and `.kael/recipes/` (or the same folders in `~/.config/kael`): `$ARGUMENTS`
 and `$1` fill in, a `## step` heading per turn in a recipe. `/extensions`, `/recipe`, `/hooks`
-list them; hooks (`hooks.json`) run shell commands before and after tool calls and at turn end,
+list them; hooks (`hooks.json`) run shell commands before and after tool calls, at turn end, and when
+something new waits on you in a session (`needs_you`, with the tool and one line such as
+`w2: Bash rm -rf target` in its JSON, so `notify-send` can tell you while you are away),
 and a project's own hooks stay off until `/hooks trust`, which shows the exact commands it
 approves. The trust is for the file as it is then: any change to `.kael/hooks.json` (a pull, a
 branch switch, an agent's edit) turns the project's hooks off again until you trust it anew.
@@ -769,6 +781,41 @@ writes a `.kael/skills/<name>/SKILL.md` to fill in; `/skill add [search]` instal
 skills.sh registry. A project's `.claude/skills/` is read too.
 `kael ext list|install|update|remove|pack`
 manages extension folders with a SHA-256 for every file (`kael-extension.json`; a folder packed before the rename has `jev-extension.json`, which is read too).
+
+#### Your own side panel
+
+The side panel can be drawn by a program of yours instead. A panel is a folder
+`~/.config/kael/panels/<name>/` (under `$KAEL_CONFIG_DIR` or `$XDG_CONFIG_HOME` when
+set) with a `panel.json`:
+
+```json
+{ "command": ["python3", "panel.py"], "about": "Workers first, then plans and context" }
+```
+
+`/panel` lists your panels (and says what is wrong with a folder that is not one), `/panel <name>`
+picks one and `/panel default` goes back to the built-in panel; the pick is kept for the next
+session. The command runs with no shell, in the panel's folder (`./panel.sh` is taken from there),
+with `KAEL_PANEL` set to its name. It gets one JSON object on stdin with what the built-in panel
+knows (version 1; fields are only ever added): `width` and `height` of the panel, `now_ms`,
+`color`, `mode`, `needs_you` (`asks`, `away`, `shared_files`), the running `turn`, the
+`last_turn` (provider, model, seconds, tokens, files, why the router picked it), the `workers`
+(id, state, provider, model, part, seconds, tool calls, what it is doing, whether it asks),
+the `plans` (percent used, window, the other window, cooling, credit) and the `context`. What it
+prints is the panel: one line per line, cut to the panel's width and height. Bold, dim and the
+sixteen colours (SGR codes) are kept and drawn in the theme's own colours (red as failed, yellow
+as needs you, green as done, cyan, blue and magenta as secondary, grey as faint); every other
+escape and control character is dropped, so a panel cannot move the cursor, set the title or
+write a link, and `NO_COLOR` still means no colour. `docs/examples/panels/workers-first` is a
+small one in Python to start from.
+
+It runs when what it would be told changes (not for the clock alone), about once a second at
+most while something moves, and only while the side panel shows. A run that takes longer than a
+second is stopped with everything it started. When a run fails the built-in panel comes back
+with a line saying why; after three failures in a row the panel is not run again until you pick
+it again. A panel only shows things: whatever it prints, the NEEDS YOU card stays on top when
+something waits on you, and the box's `⚑ N need you` and the tab title keep their counts.
+Panels are yours alone: a project cannot bring one and `kael ext` does not install them,
+because, like a hook, a panel runs a program.
 
 #### Settings and profiles
 
@@ -972,6 +1019,20 @@ without supporting evidence. Plain continuations and sufficiently confident simp
 skip Jev (`KAEL_CASCADE=off` asks every time). Corrections, questions, images and security cues
 still go through Jev. [Evaluation and retraining](routing-evaluation.md) records the split,
 agreement measurements and remaining quality limits.
+
+A short prompt that points at an attached picture ("fix this", "what's wrong here?", at most
+12 words) sends Jev the first PNG or JPEG that can be made to fit with the routing question,
+since the ask may be written inside the picture. A picture with a side over 1568 pixels, such
+as a Retina screenshot, is scaled down to 1568 on its longer side, turned upright by its EXIF
+orientation and sent as a JPEG, as is one over 1 MiB, so the upload fits the routing wait.
+One under 280 pixels on a side, or so long and thin it would end up that way, is passed
+over. If Jev refuses the picture, it is asked again without it. Pictures are not sent when
+you have privacy rules (`privacy.rules`), since a picture cannot be checked for what those
+rules cover. On Jev 1.16 a picture moved a screenshot whose text asked a hard question to the
+strong model, while pictures with no question in them did not change the route. One picture
+adds about 2,400 input tokens to the judgment, and scaling one down takes about 0.2 seconds.
+A longer prompt is routed on its words alone; the model gets every picture, at full size,
+either way.
 
 #### Context windows and prompt caches are per backend
 
@@ -1256,7 +1317,7 @@ conversation whose planner started it (its saved session's name), and reloaded a
 by that conversation only. `/agents`, `/workflows` and the worker rows above the box list only
 this conversation's workers, so Kael in another terminal, even in the same folder, never
 shows or adopts them. Checkouts older than 24 hours and unlisted worker checkouts under `worktrees/` are removed at
-startup (only folders named like a worker's own, `w<tag>-<n>`) and `git worktree prune` runs. **Automatic worker selection by default, with optional explicit targeting:** omitting `provider`, `model`, and `effort` on `delegate` lets Jev choose the worker model automatically using hard rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs never go to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls read-only may use Light only if Jev agrees it does not edit), workers are spread across providers by plan usage and by workers already running, a provider whose plan window is fully used (as it last reported) is not a worker option until the window resets, and a worker that hits a limit, a login or an entitlement failure is retried once on the next pick. When the planner wants a specific harness or model (for example, a multi-model review), it can call `list_models` to see ready providers and pass optional `provider`, `model`, and/or `effort` (`low`, `medium`, `high`) on `delegate`; explicit targets still enforce readiness, spent-plan exclusion, and security rules. `wait` also accepts `any: true` to return as soon as at least one worker finishes instead of waiting for every running task. Planners can be claude, codex,
+startup (only folders named like a worker's own, `w<tag>-<n>`) and `git worktree prune` runs. **Kael picks every worker:** the planner never chooses a worker's provider or model, whichever client it is, and `delegate` refuses a call that names either. Kael picks using hard rules: workers are never Top tier and never Fable/Astra/Carbon, security briefs never go to DeepSeek or Grok, code-writing work never drops below Everyday (a brief the planner calls read-only may use Light only if Jev agrees it does not edit), workers are spread across providers by plan usage and by workers already running, a provider whose plan window is fully used (as it last reported) is not a worker option until the window resets, and a worker that hits a limit, a login or an entitlement failure is retried once on the next pick. The planner may pass `effort` (`low`, `medium`, `high`) on `delegate`, and `list_models` shows what Kael can pick from right now, for information only. `wait` also accepts `any: true` to return as soon as at least one worker finishes instead of waiting for every running task. Planners can be claude, codex,
 and deepseek: gemini and grok cannot take the tool yet, so they are never chosen as
 planner; with no planner available the turn runs normally and the
 `[route]` line says why. Every worker attempt is a row in `<state dir>/orchestration.jsonl`

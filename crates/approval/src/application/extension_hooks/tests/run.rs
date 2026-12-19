@@ -118,3 +118,18 @@ async fn the_async_helper_returns_the_refusal() {
     assert!(out.refused.unwrap().contains("refused by the hook"));
     assert!(refusal_for(&Arc::new(Hooks::none(&dir)), "Bash", "ls").await.is_none());
 }
+
+#[test]
+fn a_needs_you_hook_is_read_and_runs_for_its_tool() {
+    let dir = temp("needs-you");
+    #[cfg(not(windows))]
+    let run = format!("cat > {0}/stdin.json", dir.display());
+    #[cfg(windows)]
+    let run = format!("more > \"{0}\\stdin.json\"", dir.display());
+    let h = hooks_with(&dir, &serde_json::json!({"hooks":[{"event":"needs_you","tool":"Bash","run":run}]}).to_string());
+    assert_eq!(h.run(Event::NeedsYou, Some("Edit"), Some("w1: Edit a.rs")), Outcome::default());
+    assert!(!dir.join("stdin.json").exists(), "a hook for Bash does not run for an Edit");
+    assert_eq!(h.run(Event::NeedsYou, Some("Bash"), Some("w2: Bash rm -rf target")), Outcome::default());
+    let stdin = std::fs::read_to_string(dir.join("stdin.json")).unwrap();
+    assert!(stdin.contains(r#""event":"needs_you""#) && stdin.contains("w2: Bash rm -rf target"), "{stdin}");
+}
