@@ -26,14 +26,14 @@ fn a_status_2_pre_tool_hook_refuses_with_what_it_said() {
 fn the_event_arrives_as_json_on_stdin_and_in_the_environment() {
     let dir = temp("payload");
     #[cfg(not(windows))]
-    let run = format!("cat > {0}/stdin.json; echo \"$JEV_HOOK_EVENT:$JEV_HOOK_TOOL\" > {0}/env.txt", dir.display());
+    let run = format!("cat > {0}/stdin.json; echo \"$KAEL_HOOK_EVENT:$KAEL_HOOK_TOOL $JEV_HOOK_EVENT:$JEV_HOOK_TOOL\" > {0}/env.txt", dir.display());
     #[cfg(windows)]
-    let run = format!("more > \"{0}\\stdin.json\"& echo %JEV_HOOK_EVENT%:%JEV_HOOK_TOOL%> \"{0}\\env.txt\"", dir.display());
+    let run = format!("more > \"{0}\\stdin.json\"& echo %KAEL_HOOK_EVENT%:%KAEL_HOOK_TOOL% %JEV_HOOK_EVENT%:%JEV_HOOK_TOOL%> \"{0}\\env.txt\"", dir.display());
     let h = hooks_with(&dir, &serde_json::json!({"hooks":[{"event":"post_tool","run":run}]}).to_string());
     assert_eq!(h.run(Event::PostTool, Some("Edit"), Some("src/a.rs")), Outcome::default());
     let stdin = std::fs::read_to_string(dir.join("stdin.json")).unwrap();
     assert!(stdin.contains(r#""event":"post_tool""#) && stdin.contains(r#""tool":"Edit""#) && stdin.contains("src/a.rs"), "{stdin}");
-    assert_eq!(std::fs::read_to_string(dir.join("env.txt")).unwrap().trim(), "post_tool:Edit");
+    assert_eq!(std::fs::read_to_string(dir.join("env.txt")).unwrap().trim(), "post_tool:Edit post_tool:Edit");
 }
 
 #[test]

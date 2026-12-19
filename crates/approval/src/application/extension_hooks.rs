@@ -8,8 +8,9 @@
 //!   { "event": "needs_you", "run": "notify-send 'Kael needs you'" } ] }
 //! ```
 //!
-//! read from `<project>/.jev/hooks.json` and `<config>/hooks.json`. The event is sent to the
-//! command as one JSON object on stdin ([`Payload`]) and in `JEV_HOOK_EVENT` / `JEV_HOOK_TOOL`.
+//! read from `<project>/.kael/hooks.json` and `<config>/hooks.json`. The event is sent to the
+//! command as one JSON object on stdin ([`Payload`]) and in `KAEL_HOOK_EVENT` / `KAEL_HOOK_TOOL`
+//! (also under their older names, `JEV_HOOK_EVENT` / `JEV_HOOK_TOOL`).
 //! A `pre_tool` hook that exits with status 2 refuses the tool call: what it wrote on stderr is
 //! what the model is told. Any other failure is a warning and the call goes on.
 //!
