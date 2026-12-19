@@ -34,7 +34,7 @@ pub struct GrokBackend {
     pub bin: String,
     /// Prompt files of the current turn; one instance serves one turn.
     prompts: PromptFiles,
-    /// Variables the child needs that may live only in `~/.jev-router.env` (the API key),
+    /// Variables the child needs that may live only in `~/.kael.env` (the API key),
     /// which the child process would not otherwise see.
     extra_env: Vec<(String, String)>,
     /// `Some` when the turn runs over ACP (`grok agent stdio`, see [`GrokBackend::over_acp`]):
@@ -74,11 +74,11 @@ impl GrokBackend {
     /// Grok Build with the user's own login or `XAI_API_KEY`; the binary can be
     /// overridden with `GROK_BIN`.
     pub fn grok() -> Self {
-        Self::new(jev_shared::infrastructure::env_file::lookup("GROK_BIN").unwrap_or_else(|| "grok".into()))
+        Self::new(kael_shared::infrastructure::env_file::lookup("GROK_BIN").unwrap_or_else(|| "grok".into()))
     }
 }
 
-/// `XAI_API_KEY` when it is set in the environment OR in `~/.jev-router.env`, so a key
+/// `XAI_API_KEY` when it is set in the environment OR in `~/.kael.env`, so a key
 /// kept only in that file still reaches the CLI (and the probe agrees).
 pub fn auth_env(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     lookup(API_KEY_ENV).filter(|v| !v.trim().is_empty()).map(|v| (API_KEY_ENV.to_string(), v)).into_iter().collect()

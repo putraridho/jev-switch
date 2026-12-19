@@ -80,10 +80,10 @@ impl CodexBackend {
 }
 
 /// Said once per turn when a command seems to have hit the Codex sandbox's network wall.
-const SANDBOX_HINT: &str = "codex's sandbox blocks the network and local ports, so this command may have failed because of it; set CODEX_NETWORK=on in ~/.jev-router.env to allow them, or use another model for this";
+const SANDBOX_HINT: &str = "codex's sandbox blocks the network and local ports, so this command may have failed because of it; set CODEX_NETWORK=on in ~/.kael.env to allow them, or use another model for this";
 
 /// Said once per turn when a command seems to have hit Codex's read-only `.git`.
-const GIT_WRITE_HINT: &str = "codex's sandbox keeps the git folder read-only, so git add and git commit fail; set CODEX_GIT_WRITE=on in ~/.jev-router.env to allow them (this also lets codex change git hooks, which run outside the sandbox), or use another model for this";
+const GIT_WRITE_HINT: &str = "codex's sandbox keeps the git folder read-only, so git add and git commit fail; set CODEX_GIT_WRITE=on in ~/.kael.env to allow them (this also lets codex change git hooks, which run outside the sandbox), or use another model for this";
 
 /// Whether a failed command's output looks like Codex refusing a write to the git folder
 /// (seen as `fatal: Unable to create '.../.git/index.lock': Read-only file system`).

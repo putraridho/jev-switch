@@ -16,7 +16,7 @@ type Setup = {
   messages?: { role: string; content: { type: string; text?: string }[] }[]
   /// The value of JEV_ORCH_DEFAULT in the environment.
   envDefault?: string
-  /// What the gateway's /jev/worker answers (default: no opinion).
+  /// What the gateway's /kael/worker answers (default: no opinion).
   workerModel?: string | null
   workerRequests?: string[]
 }
@@ -26,7 +26,7 @@ function engine(on: On, s: Setup = {}) {
   const sent: { url: string; body: string }[] = []
   on('command.register', () => ({ value: { command: 'orchestrate' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.model', () => ({ value: s.model ?? 'jev-code[1m]' }))
+  on('session.model', () => ({ value: s.model ?? 'kael[1m]' }))
   on('session.id', () => ({ value: 'sess-1' }))
   on('session.messages', () => ({ value: s.messages ?? [] }) as never)
   on('env.get', (_, e) => ({ value: e.name === 'JEV_ORCH_DEFAULT' ? s.envDefault : 'http://127.0.0.1:18780' }))
@@ -36,7 +36,7 @@ function engine(on: On, s: Setup = {}) {
   on('http.fetch', (_, e) => {
     if (s.gatewayDown) throw new Error('connection refused')
     if (s.gatewayHangs) return new Promise<never>(() => {})
-    if (e.url.endsWith('/jev/worker')) {
+    if (e.url.endsWith('/kael/worker')) {
       s.workerRequests?.push(String(e.init?.body ?? ''))
       return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ model: s.workerModel ?? null }) } }
     }
@@ -65,7 +65,7 @@ test('a multi-part prompt gets the brief', async ($, on) => {
 
   expect(r.context).toContain(BRIEF)
   expect(sent.length).toBe(1)
-  expect(sent[0]?.url).toBe('http://127.0.0.1:18780/jev/orchestrate')
+  expect(sent[0]?.url).toBe('http://127.0.0.1:18780/kael/orchestrate')
   expect(JSON.parse(sent[0]?.body ?? '{}')).toEqual({ prompt: BIG, context: '', session: 'sess-1' })
 })
 
@@ -281,7 +281,7 @@ test('a Stop ends the orchestrated turn and tells the gateway who sent it', asyn
 
   await $.session.stop({ isTurnRunning: true, source: 'session', via: 'client' })
   expect(JSON.stringify(statuses.at(-1))).toContain('orchestrate: on')
-  const stop = sent.find(r => r.url.endsWith('/jev/stop'))
+  const stop = sent.find(r => r.url.endsWith('/kael/stop'))
   expect(JSON.parse(stop?.body ?? '{}')).toEqual({ session: 'sess-1', source: 'session' })
 })
 
@@ -290,5 +290,5 @@ test('a Stop with no turn running sends nothing', async ($, on) => {
   on('session.stop', (_, e) => ({ isTurnRunning: e.isTurnRunning }))
   await start($)
   await $.session.stop({ isTurnRunning: false })
-  expect(sent.some(r => r.url.endsWith('/jev/stop'))).toBe(false)
+  expect(sent.some(r => r.url.endsWith('/kael/stop'))).toBe(false)
 })

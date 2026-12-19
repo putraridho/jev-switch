@@ -57,12 +57,12 @@ jev-chat                           # after scripts/install.sh; or: cargo run --b
 
 ```bash
 ./scripts/install.sh
-cd ~/some-project && jev-claude     # normal Claude Code, with "Jev Code" selected in /model
+cd ~/some-project && jev-claude     # normal Claude Code, with "Kael" selected in /model
 ```
 
 `jev-claude` starts `jev-gateway` (a local Anthropic-format gateway on
 127.0.0.1:18780) if needed, then runs `claude` with `ANTHROPIC_BASE_URL` pointing at
-it and a custom `/model` entry, **Jev Code** (`ANTHROPIC_CUSTOM_MODEL_OPTION`). Your
+it and a custom `/model` entry, **Kael** (`ANTHROPIC_CUSTOM_MODEL_OPTION`, the model `kael`; `jev-code` still works). Your
 claude.ai / Max login passes through unchanged; plain `claude` is unaffected. The gateway
 answers only local callers: a request with an `Origin` header (any web page) or a `Host` that
 is not `localhost`/`127.0.0.1`/`[::1]` gets 403, a request without credentials is passed on
@@ -70,7 +70,7 @@ without being routed, at most `JEV_GATEWAY_MAX_INFLIGHT` (32) requests run at on
 non-loopback `JEV_GATEWAY_ADDR` is refused unless `JEV_GATEWAY_ALLOW_REMOTE=1`.
 
 **Delegate tool.** When `jev-delegate-mcp` is installed, `jev-claude` also attaches it to Claude
-Code as the MCP server `jev` (`mcp__jev__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
+Code as the MCP server `kael` (`mcp__kael__delegate`, `wait`, `show_diff`, `merge`, `discard`, `undo`): Claude can
 hand a self-contained piece of work to a worker on your other subscriptions (Codex, Antigravity,
 Grok and DeepSeek); edits run in their own git worktree and are auto-merged when the project's tests pass
 (otherwise Claude reads the diff and merges it), exactly as in `jev-code`
@@ -100,11 +100,11 @@ starts `jev-claude` without it.
 - A routing judgment takes about 0.5 s. If Jev doesn't answer within
   `JEV_TIMEOUT_MS` (default 3000), the turn goes ahead on its current model.
 - Picking Sonnet or Opus in `/model` bypasses routing for that session.
-- With **Jev Code** selected, naming a Claude model in a message ("use opus", "don't use
+- With **Kael** selected, naming a Claude model in a message ("use opus", "don't use
   opus", "never use opus") applies to that turn (see
   [Asking in your message](#asking-in-your-message)). The gateway only answers with Claude;
   asking for another provider changes nothing here.
-- Logs are in `~/.local/state/jev-router/` (see [Usage log](#usage-log)); gateway
+- Logs are in `~/.local/state/kael/` (see [Usage log](#usage-log)); gateway
   output is in `gateway.out`. Stop it with `pkill jev-gateway`; `jev-claude` restarts it.
 - Claude Code prints an "unrecognized model" note for `jev-code`; it is harmless.
   The `[1m]` suffix tells Claude Code the context window is 1M, like Sonnet and Opus.
@@ -124,7 +124,7 @@ strong model and carried out by Sonnet subagents. Everything else routes as abov
   (2) If not, normal routing picks the model. If so, Jev also picks the planner: a turn
   routing escalates as `very_hard` (`FABLE_THRESHOLD`, 0.90) gets Fable, otherwise Opus
   (`ORCH_PLANNER` pins it). (3) Each worker's model is chosen by Jev from the worker's own
-  task, as the planner spawns it (`POST /jev/worker`), from Jev's own judgments (security
+  task, as the planner spawns it (`POST /kael/worker`), from Jev's own judgments (security
   review, reasoning, edits) and not the security keyword lists: a worker's brief is long and
   full of incidental words, and on a concurrency redesign the keyword rule tagged every
   worker security-sensitive. Fable is never a worker. Opus can be
@@ -134,13 +134,13 @@ strong model and carried out by Sonnet subagents. Everything else routes as abov
   `WORKER_CHEAP_P` is set (off by default, uncalibrated). The planner's own `model` choice stands only if
   Jev can't be reached. (4) The planner reviews the results itself: reads the diffs, runs
   the checks, and sends short steps back out before reporting.
-- **Trigger.** The `jev-orchestrate` mod (`mods/jev-orchestrate`, loaded by
-  `jev-claude` with `--plugin-dir`) sends each typed prompt to the gateway's
-  `POST /jev/orchestrate`, which asks Jev a `multi_part` Noul. At `ORCH_TRIGGER_P`
+- **Trigger.** The `kael-orchestrate` mod (`mods/kael-orchestrate`, loaded by
+  `kael-claude` with `--plugin-dir`) sends each typed prompt to the gateway's
+  `POST /kael/orchestrate`, which asks Jev a `multi_part` Noul. At `ORCH_TRIGGER_P`
   (0.70) or above, the mod attaches a brief the user doesn't see: plan, delegate every
   edit to the Agent tool, one subagent per step and independent steps in parallel, each
   with `model: "sonnet"` (`"opus"` for security steps), review,
-  and make no edits itself. The gateway sees the brief's `<jev-orchestrate>` marker and
+  and make no edits itself. The gateway sees the brief's `<kael-orchestrate>` marker and
   runs the turn's main thread on `ORCH_PLANNER` (default `claude-opus-5-5`;
   `claude-fable-5-2` also works). Subagents name their own model, so they pass through.
 - **Cache-safe.** The brief is part of Claude Code's own transcript, so later requests
@@ -217,7 +217,7 @@ every `/v1/messages` request, including ones you send to Sonnet or Opus directly
 - `turns.jsonl`: one line per user turn, summing its requests (`requests`, `by_class`,
   `models`, `tokens`, `tools`, `errors`, `wall_ms`, `ended`: `end_turn`, `max_tokens`,
   `aborted`, `error` or `superseded`; `stopped_by`: `user`, `session` or `system` when a Stop
-  ended it, as the jev-orchestrate mod heard it; `tokens.cache_creation_1h_input_tokens`: the
+  ended it, as the kael-orchestrate mod heard it; `tokens.cache_creation_1h_input_tokens`: the
   cache writes kept for an hour) plus the **outcome signals**, in `followup`,
   describing how the user reacted to the _previous_ turn:
   - `gap_ms`: time from the previous answer to this prompt.
@@ -237,7 +237,7 @@ arrive uncompressed. Join files on `(session, prompt_id)`. Example:
 
 ```bash
 jq -s 'group_by(.model)[] | {model: .[0].model, requests: length,
-  out: (map(.usage.output_tokens // 0) | add)}' ~/.local/state/jev-router/usage.jsonl
+  out: (map(.usage.output_tokens // 0) | add)}' ~/.local/state/kael/usage.jsonl
 ```
 
 `prefix` says how a request's cache prefix compares with its closest predecessor:
@@ -282,8 +282,7 @@ moves to the next one if it hits a limit.
 ```bash
 ./scripts/install.sh          # builds release; installs jev-code, jev-ask, jev-delegate-mcp,
                               # jev-chat, jev-gateway and jev-claude into ~/.local/bin
-cp .jev-router.env.example ~/.jev-router.env && chmod 600 ~/.jev-router.env
-$EDITOR ~/.jev-router.env     # optional: put a Jev key on the JEV_API_KEY= line
+kael key                      # optional: save a Jev key in ~/.kael.env (the first start also asks)
 ```
 
 `jev-delegate-mcp` is the tool `/orchestrate` hands to a planner model; `jev-code` finds it next
@@ -322,7 +321,7 @@ Privacy & Security (the install script's `installer -pkg` is not affected). Unin
 A source checkout or portable copy is removed by `/uninstall` inside jev-code (or `jev-code uninstall`),
 `scripts/install.sh --uninstall [dest]`, or `scripts/install-release.sh --uninstall [--portable] [dest]`;
 on Windows, `install-release.ps1 -Uninstall [-Portable] [-Dest <folder>]`. These remove the programs and
-the jev-orchestrate mod, and keep your settings, API key, sessions and audit log.
+the kael-orchestrate mod, and keep your settings, API key, sessions and audit log.
 
 To get a new version, run `/update` in a session (or `jev-code update [--yes]` in a shell; `jev-code -u`, `--update` and `--upgrade` do the same). What it
 updates depends on how jev-code was installed:
@@ -578,7 +577,7 @@ gave them; one that was only cut from the first message is named properly the ne
 | `/compact [focus]`                                    | have the model summarise the conversation (read-only), then start a fresh session that gets the summary with your next message; frees the context window                                                                                                                                                                                                                  |
 | `/context`                                            | how full the last model's context window is, as tokens, a share and a meter                                                                                                                                                                                                                                                                                               |
 | `/copy`                                               | copy the last answer to the clipboard (`wl-copy`, `xclip`, `xsel`, `pbcopy`, else the terminal's OSC 52)                                                                                                                                                                                                                                                                  |
-| `/export [file]`                                      | save the conversation as Markdown (default `jev-session-<time>.md` in the project; never overwrites)                                                                                                                                                                                                                                                                      |
+| `/export [file]`                                      | save the conversation as Markdown (default `kael-session-<time>.md` in the project; never overwrites)                                                                                                                                                                                                                                                                      |
 | `/init`                                               | have the agent write `AGENTS.md` and point `CLAUDE.md`/`GEMINI.md` at it, so every CLI gets the same instructions; it also turns on the built-in comment and feature-map checks by writing `.jev/checks` (run them yourself with `jev-code check comments` or `jev-code check feature-map`)                                                                                                                                                                                                                                                         |
 | `/memory`                                             | open the instructions file (`AGENTS.md`, `CLAUDE.md` or `GEMINI.md`) in the editor                                                                                                                                                                                                                                                                                        |
 | `/review [focus]`                                     | review the uncommitted changes for bugs, in plan mode (nothing is edited)                                                                                                                                                                                                                                                                                                 |
@@ -592,7 +591,7 @@ gave them; one that was only cut from the first message is named properly the ne
 | `/mcp [list\|login <srv>\|add\|remove <srv>\|reload]` | show configured MCP servers across ready providers, log in (`/mcp login <server>`), add one to `.mcp.json` (`/mcp add`), remove one (`/mcp remove <server>`), or check them all again (`/mcp reload`)                                                                                                                                                                     |
 | `/doctor`                                             | the setup check, inside the session                                                                                                                                                                                                                                                                                                                                       |
 | `/update`                                             | update jev-code: a downloaded release fetches the newest GitHub release, verifies it and replaces the programs; a build from a checkout fast-forwards the checkout and runs `scripts/install.sh`; `jev-code update [--yes]` from the shell                                                                                                                                |
-| `/uninstall`                                          | remove the installed jev-code programs and the jev-orchestrate mod; your settings, API key, sessions and audit log stay; a copy installed from a native package is removed by that package manager instead (`jev-code uninstall [--yes]` from the shell)                                                                                                                  |
+| `/uninstall`                                          | remove the installed jev-code programs and the kael-orchestrate mod; your settings, API key, sessions and audit log stay; a copy installed from a native package is removed by that package manager instead (`jev-code uninstall [--yes]` from the shell)                                                                                                                  |
 | `/terminal-setup [install]`                           | make Shift-Enter insert a new line: shows the line for your terminal (kitty, Ghostty, Alacritty, foot, WezTerm, VS Code); `install` adds it, with a backup                                                                                                                                                                                                                |
 | `!command`                                            | run a shell command in the project; its output is shown and goes with your next message. A long output keeps its last 200 lines in the message and is saved whole to `<project>/.jev/outputs/`; the message names the file and lists the lines that look like errors or warnings from anywhere in it and its first lines (`JEV_DIGEST=off` keeps only the end, as before) |
 
@@ -758,7 +757,7 @@ hidden). `/skill` is the front door to skills: bare, it lists them along with th
 writes a `.jev/skills/<name>/SKILL.md` to fill in; `/skill add [search]` installs one from the
 skills.sh registry. A project's `.claude/skills/` is read too.
 `jev-code ext list|install|update|remove|pack`
-manages extension folders with a SHA-256 for every file (`jev-extension.json`).
+manages extension folders with a SHA-256 for every file (`kael-extension.json`; a folder packed before the rename has `jev-extension.json`, which is read too).
 
 #### Settings and profiles
 
@@ -773,7 +772,7 @@ sources; `/config` shows current session values and the paths to settings files.
 #### Saved sessions
 
 Sessions are saved after every turn in one database, `sessions.db` in the state folder
-(`~/.local/state/jev-router`, or `$XDG_STATE_HOME/jev-router`). A new
+(`~/.local/state/kael`, or `$XDG_STATE_HOME/kael`). A new
 session never touches an older one; the last 200 per folder are kept, and `/resume` lists them
 at any age. Replies are kept whole, and every word said is searchable. If two programs
 continue the same session at once, the later save becomes a new session rather than overwrite
@@ -787,7 +786,7 @@ turns, 2h ago · /resume`); `-c` or `/resume` loads it and carries on in the sam
 
 Everything configurable is a `KEY=VALUE` line in `~/.jev-router.env` (or the
 file named by `JEV_ROUTER_ENV`) or an environment variable, which wins. You need nothing to start
-(the Jev key is optional). The example file [`.jev-router.env.example`](../.jev-router.env.example)
+(the Jev key is optional). The example file [`.kael.env.example`](../.kael.env.example)
 has the keys most people set: the Jev key and the other providers' keys. Routing, orchestration,
 the check after a turn and the permission mode are not settings: change them in a session with
 `/provider`, `/orchestrate`, `/verify` and `/mode`, and each choice is kept.
@@ -1007,7 +1006,7 @@ proposes a plan, and `auto` allows tool requests without asking, including comma
 install, or send data and access outside the project. It prints `✓ auto-allowed ...` for each
 request and does not save permission rules. No mode uses
 `bypassPermissions`. The mode you pick (`Shift-Tab` or `/mode`) is kept in
-`~/.local/state/jev-router/mode` and the next `jev-code` starts in it; `--mode` wins for its own
+`~/.local/state/kael/mode` and the next `jev-code` starts in it; `--mode` wins for its own
 session without replacing it, and a one-shot `-p` never reads it. Without a kept mode or
 `--mode`, a session starts in `edit`. Modes apply in full
 on Claude, in one-shot `-p` runs too. DeepSeek, Gemini CLI and
@@ -1187,7 +1186,7 @@ evidence, not by hand.
 measured evidence for video` when nothing measured the models you can use.
 - **To update it:** add the page to `sources.rs` (evaluator, link, the page's date, independent or
   vendor), add or change the rows in `figures.rs` (prices and costs in `families.rs`), and run
-  `cargo test -p jev-catalog`, which checks every figure names a known model and source. Enter
+  `cargo test -p kael-catalog`, which checks every figure names a known model and source. Enter
   only numbers the page shows; a model without one ranks as unmeasured, which is the honest
   answer. As of December 2026, Gemini 4 Neon's window in Antigravity is 512K (Antigravity's model
   docs; the model card's 1M is the API's), and Gemini 4 Argon and 3.8 Flash are on Antigravity's
@@ -1499,8 +1498,8 @@ docker compose run --rm dev scripts/check.sh
 - `src/transcript.rs` — the one canonical conversation history.
 - `src/bin/chat.rs` — interactive router REPL.
 - `src/bin/tune.rs` — threshold calibration (the sweep).
-- `src/bin/gateway.rs` — local gateway that adds the Jev Code model to Claude Code.
-- `scripts/jev-claude` — launcher: starts the gateway and opens Claude Code on Jev Code.
+- `src/bin/gateway.rs` — local gateway that adds the Kael model to Claude Code.
+- `scripts/kael-claude` — launcher: starts the gateway and opens Claude Code on the Kael model.
 - `src/bin/code.rs` — thin shell for the routed coding agent (arguments, terminal, the loop);
   `src/cli.rs` parses arguments, `src/repl.rs` runs commands and turns (Ctrl-C included),
   `src/console.rs` prints a turn and the live status line, `src/lineedit.rs` is the line editor
@@ -1530,7 +1529,7 @@ cargo-nextest`). `sccache` shares compiled crates across `cargo clean`, fresh cl
 - `src/delegate.rs`, `src/orchestrate.rs`, `src/bin/delegate_mcp.rs` — cross-provider orchestration:
   worker choice and worktrees, planner choice and tool attachment, the MCP server.
 - `src/bin/orch_tune.rs` — scores logged prompts with `multi_part` to pick `ORCH_TRIGGER_P`.
-- `mods/jev-orchestrate/` — Claude Code mod for orchestrate mode (trigger, brief, `/orchestrate`).
+- `mods/kael-orchestrate/` — Claude Code mod for orchestrate mode (trigger, brief, `/orchestrate`).
 - `src/bin/route.rs` — routing-only dry run over a prompt file (Jev only, no Claude calls);
   `ROUTE_MODE=code ROUTE_SIGNALS=1` also records every Jev judgment per prompt for
   replaying policies offline.

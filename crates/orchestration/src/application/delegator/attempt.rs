@@ -11,8 +11,8 @@ use tokio::sync::mpsc;
 
 use serde_json::Value;
 
-use jev_backend::{self as backend, Approver, Effort, Event, Measurement, ProviderId, Steering, TurnError, TurnOutcome, Usage};
-use jev_catalog::domain::model_table::ModelSpec;
+use kael_backend::{self as backend, Approver, Effort, Event, Measurement, ProviderId, Steering, TurnError, TurnOutcome, Usage};
+use kael_catalog::domain::model_table::ModelSpec;
 use crate::domain::brief_signals::{worker_task, BriefSignals};
 use crate::domain::delegation::{DelegateRequest, DelegateResult, Landing, ReviewReason};
 use crate::domain::file_patch::{split_patch, truncate_with_note, FileDiff, FileStat, MAX_SUMMARY_CHARS};
@@ -32,7 +32,7 @@ use super::{lock, Delegator};
 pub(super) enum Ran {
     /// Its turn ended on its own: an answer or an error.
     Turn(Box<Result<TurnOutcome, TurnError>>),
-    /// The person stopped it from jev-code.
+    /// The person stopped it from Kael.
     Stopped,
 }
 
@@ -51,7 +51,7 @@ impl Delegator {
     /// Run the worker CLI in its worktree. Plan usage it reports feeds the spreading.
     ///
     /// With a [`crate::application::ports::Pilot`] the person can steer the run from
-    /// jev-code meanwhile: a message goes into the running turn where the CLI takes one, and
+    /// Kael meanwhile: a message goes into the running turn where the CLI takes one, and
     /// elsewhere the turn is cut and run again from the brief with the message (the
     /// worktree keeps what it changed); a restart does the same without one, and a stop ends
     /// the run.
@@ -341,7 +341,7 @@ impl Delegator {
                     let _ = self.forget(&id).await;
                 }
                 return Err(AttemptOutcome::Stop(format!(
-                    "the person stopped worker {id} ({} {}) from jev-code; nothing of its work was kept. Ask them what they want before delegating this again.",
+                    "the person stopped worker {id} ({} {}) from Kael; nothing of its work was kept. Ask them what they want before delegating this again.",
                     spec.provider, spec.id
                 )));
             }

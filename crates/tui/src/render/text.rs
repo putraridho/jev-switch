@@ -1,8 +1,8 @@
 //! Small text helpers shared by the formatters: one-line cleaning, plurals, and the
 //! way counts and durations read.
 
-pub use jev_shared::domain::text::one_line;
-pub use jev_shared::domain::wording::{human_count, human_duration};
+pub use kael_shared::domain::text::one_line;
+pub use kael_shared::domain::wording::{human_count, human_duration};
 
 /// A time of day the way a clock on the wall says it: `6:27 PM`, `12:05 AM`.
 pub fn clock_12h(hour: u32, minute: u32) -> String {
@@ -65,7 +65,7 @@ fn local_hour_minute(unix_seconds: u64) -> Option<(u32, u32)> {
     Some((u32::try_from(tm.hour).ok()?, u32::try_from(tm.min).ok()?))
 }
 
-pub use jev_shared::domain::wording::{count, plural};
+pub use kael_shared::domain::wording::{count, plural};
 
 /// `0:42`, `12:05`: how long something has run, from milliseconds.
 pub fn elapsed_clock(ms: u64) -> String {

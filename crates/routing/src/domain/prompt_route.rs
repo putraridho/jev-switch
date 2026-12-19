@@ -15,8 +15,8 @@ mod target;
 mod tests;
 mod vocabulary;
 
-use jev_catalog::domain::model_table::models;
-use jev_shared::ProviderId;
+use kael_catalog::domain::model_table::models;
+use kael_shared::ProviderId;
 
 use crate::domain::decide::Pin;
 use grammar::{prose, read_sentence, sentences, Ask, Directive};

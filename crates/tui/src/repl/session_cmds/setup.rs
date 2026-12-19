@@ -4,11 +4,11 @@ use crate::render::Notice;
 use super::{clip, tilde};
 use std::path::{Path, PathBuf};
 
-use jev_approval::domain::settings_document;
+use kael_approval::domain::settings_document;
 use crate::repl::session::{Io, Repl};
-use jev_shared::infrastructure::env_file as envfile;
+use kael_shared::infrastructure::env_file as envfile;
 use crate::app::host;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 use crate::tty::terminal_setup as termsetup;
 use crate::tty::terminal_setup::{Installed, TermEnv};
 use crate::render as uifmt;
@@ -56,7 +56,7 @@ impl Repl {
             row("JEV_CHAINS", set("JEV_CHAINS"), "model order per task (JSON)"),
             row("PAGER", shown("PAGER"), "long output and /diff"),
             row("EDITOR", shown("VISUAL").replace("(default)", &shown("EDITOR")), "/edit and /memory"),
-            row("JEV_API_KEY", set("JEV_API_KEY"), "Jev, which judges each task"),
+            row("JEV_API_KEY", crate::app::key_setup::config_value(), &format!("lets Jev pick the model: `{} key`", crate::app::key_setup::program_name())),
             row("DEEPSEEK_API_KEY", set("DEEPSEEK_API_KEY"), "DeepSeek through Claude Code"),
         ];
         let home = self.home.clone();
@@ -112,7 +112,7 @@ impl Repl {
             self.console.out(&format!("  {}", style.dim(&line)));
         }
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Not updated: asking needs a terminal. Run `jev-code update` in one.", Notice::NeedsYou.paint(style)));
+            self.console.out(&format!("{} Not updated: asking needs a terminal. Run `kael update` in one.", Notice::NeedsYou.paint(style)));
             return;
         };
         if !confirm.confirm(question) {
@@ -121,12 +121,12 @@ impl Repl {
         }
         let console = &self.console;
         match action.run(&mut |line| console.out(&format!("  {}", style.dim(&crate::render::clean(line))))) {
-            Ok(version) => self.console.out(&format!("{} jev-code {version} is installed. Restart jev-code to use it (this session keeps running the old one).", Notice::Done.paint(style))),
+            Ok(version) => self.console.out(&format!("{} Kael {version} is installed. Restart Kael to use it (this session keeps running the old one).", Notice::Done.paint(style))),
             Err(why) => self.console.out(&format!("{} {why}", Notice::Failed.paint(style))),
         }
     }
 
-    /// `/uninstall`: remove the installed programs and the jev-orchestrate mod. Settings, the
+    /// `/uninstall`: remove the installed programs and the orchestrate mod. Settings, the
     /// API key, sessions and the audit log are kept; a native package stays with its manager.
     pub(in crate::repl) fn uninstall(&mut self, io: &mut Io<'_>) {
         use crate::app::uninstall;
@@ -140,7 +140,7 @@ impl Repl {
             }
         };
         if let Some(kind) = &plan.package {
-            self.console.out(&format!("{} this jev-code was installed from the .{kind} package, so its package manager removes it:", Notice::NeedsYou.paint(style)));
+            self.console.out(&format!("{} this copy of Kael was installed from the .{kind} package, so its package manager removes it:", Notice::NeedsYou.paint(style)));
             self.console.out(&format!("  {}", style.bold(&uninstall::package_command(kind))));
             return;
         }
@@ -148,28 +148,28 @@ impl Repl {
         for file in &plan.files {
             self.console.out(&format!("    {}", style.dim(&crate::render::clean(&tilde(file, home.as_deref())))));
         }
-        if let Some(mods) = &plan.mods {
+        for mods in &plan.mods {
             let shown = tilde(mods, home.as_deref());
-            self.console.out(&format!("    {}", style.dim(&crate::render::clean(&format!("{shown} (the jev-claude mod)")))));
+            self.console.out(&format!("    {}", style.dim(&crate::render::clean(&format!("{shown} (the kael-claude mod)")))));
         }
         self.console.out(&format!("  {}", style.dim("settings, API key, sessions and the audit log stay")));
         let Some(confirm) = io.confirm.as_mut() else {
-            self.console.out(&format!("{} Not uninstalled: asking needs a terminal. Run `jev-code uninstall --yes` in one.", Notice::NeedsYou.paint(style)));
+            self.console.out(&format!("{} Not uninstalled: asking needs a terminal. Run `kael uninstall --yes` in one.", Notice::NeedsYou.paint(style)));
             return;
         };
-        if !confirm.confirm("Uninstall jev-code now? [y/N] ") {
+        if !confirm.confirm("Uninstall Kael now? [y/N] ") {
             self.console.out(&format!("  {}", style.dim("Left as it is.")));
             return;
         }
         match uninstall::apply(&plan) {
             Ok(outcome) => {
                 let plural = if outcome.removed.len() == 1 { "program" } else { "programs" };
-                self.console.out(&format!("{} removed {} {plural}{}", Notice::Done.paint(style), outcome.removed.len(), if outcome.mods_removed { " and the jev-orchestrate mod" } else { "" }));
+                self.console.out(&format!("{} removed {} {plural}{}", Notice::Done.paint(style), outcome.removed.len(), if outcome.mods_removed { " and the orchestrate mod" } else { "" }));
                 if let Some(running) = outcome.running_left {
                     let shown = tilde(&running, home.as_deref());
-                    self.console.out(&format!("  {}", style.dim(&format!("{} is the running program; close jev-code and delete it to finish", crate::render::clean(&shown)))));
+                    self.console.out(&format!("  {}", style.dim(&format!("{} is the running program; close Kael and delete it to finish", crate::render::clean(&shown)))));
                 }
-                self.console.out(&format!("  {}", style.dim("Quit jev-code now; settings, API key, sessions and the audit log were kept.")));
+                self.console.out(&format!("  {}", style.dim("Quit Kael now; settings, API key, sessions and the audit log were kept.")));
             }
             Err(why) => self.console.out(&format!("{} {why}", Notice::Failed.paint(style))),
         }

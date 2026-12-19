@@ -7,7 +7,7 @@ use crate::domain::turn_activity::TurnActivity;
 use crate::domain::undo_report::UndoError;
 use crate::infrastructure::git_working_tree::{diff_text, snapshot, summarize, summarize_turn};
 use crate::test_support::{repo, tools};
-use jev_testkit::git_repo::git as run_git;
+use kael_testkit::git_repo::git as run_git;
 
 #[test]
 fn a_branch_switched_by_someone_else_during_a_read_only_turn_is_not_the_turns() {

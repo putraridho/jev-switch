@@ -1,5 +1,5 @@
-//! What one line typed into `jev-code` means. Pure, so the REPL binary only maps
-//! each [`Command`] onto the [`jev_turn::application::engine::Engine`] and every spelling rule is a
+//! What one line typed into `kael` means. Pure, so the REPL binary only maps
+//! each [`Command`] onto the [`kael_turn::application::engine::Engine`] and every spelling rule is a
 //! unit test. The names come from the one command table in [`crate::render`], which also
 //! drives `/help` and Tab completion.
 
@@ -8,11 +8,11 @@ pub mod typo;
 use typo::closest_command;
 use crate::permissions_command;
 use crate::repl::guard_commands::GuardCmd;
-use jev_approval::application::extensions as ext;
-use jev_approval::application::extensions::ExtCmd;
-use jev_approval::domain::mode::Mode;
+use kael_approval::application::extensions as ext;
+use kael_approval::application::extensions::ExtCmd;
+use kael_approval::domain::mode::Mode;
 use crate::permissions_command::PermissionsCmd;
-use jev_routing::domain::decide::Pin;
+use kael_routing::domain::decide::Pin;
 use crate::render as uifmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +54,7 @@ pub enum Command {
     /// `/orchestrate` with no argument: show whether it is on.
     ShowOrchestrate,
     /// `/verify [off|auto|<command>]`: check each turn's changes; `None` shows the setting.
-    Verify(Option<jev_turn::domain::verify_mode::VerifyMode>),
+    Verify(Option<kael_turn::domain::verify_mode::VerifyMode>),
     /// `/thinking on|off`: print the model's whole reasoning, for this and later sessions.
     SetThinking(bool),
     /// `/thinking` with no argument: show whether it is on.
@@ -81,7 +81,7 @@ pub enum Command {
     Status,
     /// `/doctor`: the setup check, inside the session.
     Doctor,
-    /// `/update`: pull the newest version of jev-code's checkout and reinstall it.
+    /// `/update`: pull the newest version of Kael's checkout and reinstall it.
     Update,
     /// `/uninstall`: remove the installed programs and the orchestrate mod; keep settings and sessions.
     Uninstall,
@@ -118,7 +118,7 @@ pub enum Command {
     /// `/cache`: cache hit rate per provider, window countdown, named misses.
     Cache,
     /// `/effort [setting]`: show or set the reasoning effort.
-    Effort(Option<jev_turn::domain::effort::EffortSetting>),
+    Effort(Option<kael_turn::domain::effort::EffortSetting>),
     /// `/persistent [on|off]`: show or set Codex's persistent mode for this session.
     Persistent(Option<bool>),
     /// `/export [file]`: the conversation as Markdown.
@@ -274,7 +274,7 @@ pub fn parse(line: &str) -> Command {
         },
         "/verify" => match rest() {
             None => Command::Verify(None),
-            Some(r) => jev_turn::domain::verify_mode::VerifyMode::parse(&r).map_or_else(Command::Invalid, |m| Command::Verify(Some(m))),
+            Some(r) => kael_turn::domain::verify_mode::VerifyMode::parse(&r).map_or_else(Command::Invalid, |m| Command::Verify(Some(m))),
         },
         "/thinking" => match (arg, extra) {
             (None, _) => Command::ShowThinking,
@@ -284,7 +284,7 @@ pub fn parse(line: &str) -> Command {
         },
         "/mode" => match (arg, extra) {
             (None, _) => Command::ShowMode,
-            (Some(word), false) => word.parse().map_or_else(|e: jev_approval::domain::mode::UnknownMode| Command::Invalid(e.to_string()), Command::SetMode),
+            (Some(word), false) => word.parse().map_or_else(|e: kael_approval::domain::mode::UnknownMode| Command::Invalid(e.to_string()), Command::SetMode),
             _ => invalid("usage: /mode [ask|edit|plan|auto]"),
         },
         "/providers" => match (arg, extra) {

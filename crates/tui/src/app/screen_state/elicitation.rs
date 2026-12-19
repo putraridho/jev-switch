@@ -1,7 +1,7 @@
 //! Editing a server's form without changing queued messages or permission rules.
 
 use super::*;
-use jev_backend::{ElicitationRequest, ElicitationAnswer, ElicitationKind, ElicitationField, FieldKind};
+use kael_backend::{ElicitationRequest, ElicitationAnswer, ElicitationKind, ElicitationField, FieldKind};
 
 #[derive(Debug)]
 pub struct Elicitation {

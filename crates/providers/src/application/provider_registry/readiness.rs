@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use jev_backend::{ErrorKind, ProviderId};
-use jev_shared::domain::duration_text::format_left;
-use jev_shared::ALL_PROVIDERS;
+use kael_backend::{ErrorKind, ProviderId};
+use kael_shared::domain::duration_text::format_left;
+use kael_shared::ALL_PROVIDERS;
 
 use crate::domain::availability::State;
 use crate::domain::breaker::Admission;

@@ -1,16 +1,16 @@
 //! The audit log file: where `audit.jsonl` lives, how an entry is appended and read back,
 //! and the entry for a finished turn. The entry types and the text built from them are in
-//! [`jev_shared::domain::audit`].
+//! [`kael_shared::domain::audit`].
 
 use std::path::{Path, PathBuf};
 
-use jev_shared::domain::acceptance::Quality;
-use jev_shared::domain::audit::{preview, reason, Entry, Event, Outcome, Surface};
-use jev_shared::domain::trial::TrialFacts;
-use jev_shared::infrastructure::audit_wire::EntryWire;
-use jev_shared::Measurement;
-use jev_session::domain::session_log::TurnRecord;
-use jev_session::domain::turn_status::TurnStatus;
+use kael_shared::domain::acceptance::Quality;
+use kael_shared::domain::audit::{preview, reason, Entry, Event, Outcome, Surface};
+use kael_shared::domain::trial::TrialFacts;
+use kael_shared::infrastructure::audit_wire::EntryWire;
+use kael_shared::Measurement;
+use kael_session::domain::session_log::TurnRecord;
+use kael_session::domain::turn_status::TurnStatus;
 use crate::application::turn_report::TurnReport;
 
 /// The file inside the state folder.
@@ -85,21 +85,21 @@ pub fn record_report_in_trial(state_dir: &Path, ts_ms: u64, project: &str, surfa
 /// Append `entry`; never fails the caller (an audit line is not worth a lost turn).
 pub fn append(path: &Path, entry: &Entry) {
     if let Ok(line) = serde_json::to_string(&EntryWire::from(entry)) {
-        jev_shared::infrastructure::jsonl_log::append_line(&path.to_string_lossy(), &line);
+        kael_shared::infrastructure::jsonl_log::append_line(&path.to_string_lossy(), &line);
     }
 }
 
 /// Every entry in the file, oldest first; lines that are not entries are skipped.
 pub fn read(path: &Path) -> Vec<Entry> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
-    jev_shared::infrastructure::jsonl_lines::parse_lines(&text, |l| serde_json::from_str::<EntryWire>(l).ok().map(Into::into))
+    kael_shared::infrastructure::jsonl_lines::parse_lines(&text, |l| serde_json::from_str::<EntryWire>(l).ok().map(Into::into))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_backend::Usage;
-    use jev_shared::domain::audit::{audit_text, history, history_text, PREVIEW_CHARS};
+    use kael_backend::Usage;
+    use kael_shared::domain::audit::{audit_text, history, history_text, PREVIEW_CHARS};
 
     fn record(prompt: &str, model: &str, status: TurnStatus) -> TurnRecord {
         TurnRecord {
@@ -128,7 +128,7 @@ mod tests {
         let report = TurnReport {
             last_piece: None,
             text: "SECRET answer text".into(),
-            provider: Some(jev_backend::ProviderId::Claude),
+            provider: Some(kael_backend::ProviderId::Claude),
             model: Some("claude-sonnet-5-5".into()),
             attempts: 1,
             tool_calls: 2,
@@ -164,7 +164,7 @@ mod tests {
         assert!(serde_json::to_value(EntryWire::from(&answered)).unwrap().get("why").is_none());
         let long = turn_entry_with(1, "/p", Surface::Tui, &record("x", "m", TurnStatus::Failed), Quality::default(), &"e".repeat(500), TrialFacts::default());
         let Event::Turn { why: Some(why), .. } = long.event else { panic!() };
-        assert_eq!(why.chars().count(), jev_shared::domain::audit::REASON_CHARS + 1);
+        assert_eq!(why.chars().count(), kael_shared::domain::audit::REASON_CHARS + 1);
     }
 
     #[test]
@@ -196,7 +196,7 @@ mod tests {
         let mut r = record("x", "claude · s", TurnStatus::Answered);
         let none = serde_json::to_value(EntryWire::from(&turn_entry(1, "/p", &r))).unwrap();
         assert!(none.get("verdict").is_none(), "{none}");
-        r.verdict = Some(jev_shared::domain::audit::Verdict::Failed);
+        r.verdict = Some(kael_shared::domain::audit::Verdict::Failed);
         let entry = turn_entry(1, "/p", &r);
         let value = serde_json::to_value(EntryWire::from(&entry)).unwrap();
         assert_eq!(value["verdict"], "failed");

@@ -1,13 +1,13 @@
 //! What the screen shows about the session: repository line, provider and worker chips, route.
 
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 use crate::app::screen_state::App;
 use crate::repl::session::Repl;
 use crate::views::status_facts as views;
 
 fn git_command(dir: &std::path::Path, args: &[&str]) -> std::process::Command {
     let mut command = std::process::Command::new("git");
-    command.args(jev_shared::infrastructure::git_guard::no_repo_programs(dir)).args(args).current_dir(dir).stderr(std::process::Stdio::null());
+    command.args(kael_shared::infrastructure::git_guard::no_repo_programs(dir)).args(args).current_dir(dir).stderr(std::process::Stdio::null());
     command
 }
 
@@ -32,7 +32,7 @@ pub(super) fn provider_chips(repl: &Repl) -> Vec<crate::app::screen_state::Provi
         .into_iter()
         .filter(|r| r.status == crate::render::ProviderStatus::Ready)
         .map(|r| {
-            let pid = r.provider.parse::<jev_backend::ProviderId>().ok();
+            let pid = r.provider.parse::<kael_backend::ProviderId>().ok();
             let plan_label = pid.and_then(|p| rt.plan_label(p));
             let usage = if plan_label.is_some() { None } else { pid.and_then(|p| rt.plan_usage(p)) };
             let pct = |u: f64| (u.clamp(0.0, 1.0) * 100.0).round() as u8;
@@ -57,8 +57,8 @@ pub(super) fn refresh(app: &mut App, repl: &Repl) {
     app.last_turn.clone_from(&repl.last_summary);
     app.last_route = repl.console.last_route();
     app.context_tokens = repl.log.turns().iter().rev().find(|t| t.usage.is_some()).and_then(|t| t.usage?.context_tokens);
-    use jev_session::domain::context_intelligence::AutoCompact;
-    let auto = AutoCompact::parse(jev_shared::infrastructure::env_file::lookup("JEV_AUTOCOMPACT").as_deref());
+    use kael_session::domain::context_intelligence::AutoCompact;
+    let auto = AutoCompact::parse(kael_shared::infrastructure::env_file::lookup("JEV_AUTOCOMPACT").as_deref());
     app.compact_at = match auto {
         AutoCompact::At(at) => Some(at),
         AutoCompact::Off => None,
@@ -74,7 +74,7 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
     let now = log::now_ms();
     let mut open: Vec<_> = state_dir
         .zip(conversation)
-        .map(|(s, conversation)| jev_orchestration::infrastructure::worker_file::open_workers(s, project, conversation))
+        .map(|(s, conversation)| kael_orchestration::infrastructure::worker_file::open_workers(s, project, conversation))
         .unwrap_or_default()
         .into_iter()
         .map(|w| crate::app::screen_state::WorkerChip {
@@ -112,7 +112,7 @@ pub(super) fn worker_chips(state_dir: Option<&std::path::Path>, project: &std::p
 /// The question running worker `id` (under `state`) waits on the person for, and how long
 /// until its rules answer it if nobody opens the worker.
 fn asked(state: &std::path::Path, id: &str) -> Option<crate::app::screen_state::Asked> {
-    use jev_orchestration::infrastructure::worker_pilot_file::{answers_in, question};
+    use kael_orchestration::infrastructure::worker_pilot_file::{answers_in, question};
     let q = question(state, id)?;
     let answers_in_ms = answers_in(state, id).map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
     Some(crate::app::screen_state::Asked { tool: q.tool, detail: q.detail, answers_in_ms })
@@ -142,7 +142,7 @@ pub(super) fn modified_ms(path: &std::path::Path) -> Option<u64> {
 /// and that are no longer open: collected, merged or discarded.
 fn collected_workers(project: &std::path::Path, conversation: &str, open: &[crate::app::screen_state::WorkerChip]) -> Vec<String> {
     let Some(path) = log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl") else { return Vec::new() };
-    let mut ids: Vec<String> = jev_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&path), project, 200)
+    let mut ids: Vec<String> = kael_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&path), project, 200)
         .into_iter()
         .filter(|d| d.conversation.as_deref() == Some(conversation))
         .filter_map(|d| d.worker_id.filter(|id| !id.is_empty()))
@@ -154,9 +154,9 @@ fn collected_workers(project: &std::path::Path, conversation: &str, open: &[crat
 
 /// The worker attempts this conversation (keyed `conversation`) made in the project that started at
 /// `since_ms` or later, from the orchestration log, in the order they started.
-fn delegations_since(project: &std::path::Path, conversation: &str, since_ms: u64) -> Vec<jev_orchestration::infrastructure::delegation_log::Delegation> {
+fn delegations_since(project: &std::path::Path, conversation: &str, since_ms: u64) -> Vec<kael_orchestration::infrastructure::delegation_log::Delegation> {
     let Some(path) = log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl") else { return Vec::new() };
-    let mut rows: Vec<_> = jev_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&path), project, 200)
+    let mut rows: Vec<_> = kael_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&path), project, 200)
         .into_iter()
         .filter(|d| d.started_at.unwrap_or(d.ts_ms) >= since_ms && d.conversation.as_deref() == Some(conversation))
         .collect();
@@ -165,8 +165,8 @@ fn delegations_since(project: &std::path::Path, conversation: &str, since_ms: u6
 }
 
 /// The failed attempts among `rows`, as chips.
-fn failed_chips(rows: Vec<jev_orchestration::infrastructure::delegation_log::Delegation>) -> Vec<crate::app::screen_state::WorkerChip> {
-    use jev_orchestration::domain::worker_part::{Part, WorkerState};
+fn failed_chips(rows: Vec<kael_orchestration::infrastructure::delegation_log::Delegation>) -> Vec<crate::app::screen_state::WorkerChip> {
+    use kael_orchestration::domain::worker_part::{Part, WorkerState};
     rows.into_iter()
         .filter(|d| !d.ok)
         .filter_map(|d| {
@@ -198,7 +198,7 @@ pub(super) fn team_done_text(app: &App, since: Option<u64>, project: &std::path:
 }
 
 /// [`team_done_text`] from the turn's `attempts`, oldest first; `None` when there were none.
-fn team_done(app: &App, attempts: Vec<jev_orchestration::infrastructure::delegation_log::Delegation>, width: usize, style: crate::render::Style) -> Option<String> {
+fn team_done(app: &App, attempts: Vec<kael_orchestration::infrastructure::delegation_log::Delegation>, width: usize, style: crate::render::Style) -> Option<String> {
     use crate::views::agent_orch::team_done::{team_done_view, DoneRow, TeamDone};
     if attempts.is_empty() {
         return None;

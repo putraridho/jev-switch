@@ -9,17 +9,17 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use jev_backend::Mode;
-use jev_backend::testing::{ScriptedCli, SessionId};
-use jev_backend::{ErrorKind, ProviderId, Usage};
-use jev_backend::ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
-use jev_catalog::domain::model_table::TaskType;
-use jev_judgment::domain::security::Security;
-use jev_judgment::domain::want::ProviderWant;
+use kael_backend::Mode;
+use kael_backend::testing::{ScriptedCli, SessionId};
+use kael_backend::{ErrorKind, ProviderId, Usage};
+use kael_backend::ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
+use kael_catalog::domain::model_table::TaskType;
+use kael_judgment::domain::security::Security;
+use kael_judgment::domain::want::ProviderWant;
 use crate::domain::delegation::*;
-use jev_providers::domain::availability::{Availability, State};
-use jev_backend::{TurnError, TurnOutcome};
-use jev_catalog::domain::model_table::models;
+use kael_providers::domain::availability::{Availability, State};
+use kael_backend::{TurnError, TurnOutcome};
+use kael_catalog::domain::model_table::models;
 use crate::application::delegator::background::task_number;
 use crate::domain::recovery::{Fate, Found};
 use crate::domain::worker_part::{Part, TakeOver};
@@ -31,12 +31,12 @@ use crate::application::ports::{Screen, WorkerPolicy};
 use crate::infrastructure::git_worktrees::GitWorktrees;
 use crate::application::ports::CheckRun;
 use crate::infrastructure::worker_file::{has_leftovers, open_workers, plain_id};
-use jev_testkit::unified_patch::{big_patch, file_patch};
-use jev_shared::application::host::Host as _;
+use kael_testkit::unified_patch::{big_patch, file_patch};
+use kael_shared::application::host::Host as _;
 
 /// The machine's clock, for records that must look real to recovery.
 fn system_now_ms() -> u64 {
-    jev_shared::infrastructure::system_host::SystemHost.now_ms()
+    kael_shared::infrastructure::system_host::SystemHost.now_ms()
 }
 use anyhow::bail;
 use std::time::Instant;
@@ -141,7 +141,7 @@ impl Drop for InFlightGuard<'_> {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    jev_testkit::scratch_dir::unique_scratch_dir("delegate", tag)
+    kael_testkit::scratch_dir::unique_scratch_dir("delegate", tag)
 }
 
 impl FakeWorktrees {
@@ -253,7 +253,7 @@ fn want(task: TaskType) -> ProviderWant {
         edit_p: 0.9,
         continues_p: 0.0,
         correction_p: None,
-        orchestration: jev_judgment::domain::orchestration::Orchestration::default(),
+        orchestration: kael_judgment::domain::orchestration::Orchestration::default(),
         security_keywords: Security::None,
         signals: json!({ "task": task.as_str() }).into(),
     }
@@ -314,20 +314,20 @@ struct OpenPolicy;
 
 impl WorkerPolicy for OpenPolicy {
     fn screen(&self, _repo: &Path, _outgoing: &str, brief: &str) -> Screen {
-        Screen { permitted: jev_shared::ALL_PROVIDERS.to_vec(), refusal: String::new(), judge_prompt: Some(brief.to_string()) }
+        Screen { permitted: kael_shared::ALL_PROVIDERS.to_vec(), refusal: String::new(), judge_prompt: Some(brief.to_string()) }
     }
 
     fn outgoing(&self, prompt: &str, _provider: ProviderId, _model: &str, _now_ms: u64) -> String {
         prompt.to_string()
     }
 
-    fn request(&self, dir: &Path, model: &str, prompt: String, read_only: bool) -> jev_backend::TurnRequest {
+    fn request(&self, dir: &Path, model: &str, prompt: String, read_only: bool) -> kael_backend::TurnRequest {
         let mode = if read_only { Mode::Plan } else { Mode::default() };
-        jev_backend::TurnRequest { dir: dir.to_path_buf(), model: model.to_string(), prompt, images: vec![], session_id: None, mode, trust_project_settings: false, extra_dirs: vec![] }
+        kael_backend::TurnRequest { dir: dir.to_path_buf(), model: model.to_string(), prompt, images: vec![], session_id: None, mode, trust_project_settings: false, extra_dirs: vec![] }
     }
 
-    fn approver(&self, _dir: &Path, _read_only: bool) -> Arc<dyn jev_backend::Approver> {
-        Arc::new(jev_backend::NoApprover)
+    fn approver(&self, _dir: &Path, _read_only: bool) -> Arc<dyn kael_backend::Approver> {
+        Arc::new(kael_backend::NoApprover)
     }
 }
 

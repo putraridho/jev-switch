@@ -7,7 +7,7 @@ use crate::render as uifmt;
 use crate::repl::session::{Flow, Io, Repl};
 use crate::repl::session_cmds;
 use crate::views::status_facts as views;
-use jev_routing::domain::decide::Pin as ModelPin;
+use kael_routing::domain::decide::Pin as ModelPin;
 
 impl Repl {
     /// Run one line's worth of input.
@@ -82,10 +82,10 @@ impl Repl {
                 if let Some(on) = on {
                     self.engine.set_persistent(on);
                 }
-                self.console.out(&jev_turn::domain::effort::persistent_text(self.engine.persistent()));
+                self.console.out(&kael_turn::domain::effort::persistent_text(self.engine.persistent()));
             }
             Command::Guard(cmd) => {
-                let plans: Vec<(String, f64)> = jev_shared::ALL_PROVIDERS
+                let plans: Vec<(String, f64)> = kael_shared::ALL_PROVIDERS
                     .into_iter()
                     .filter_map(|p| self.engine.runtime.plan_utilization(p).map(|u| (p.to_string(), u)))
                     .collect();
@@ -108,7 +108,7 @@ impl Repl {
             Command::Memory => self.memory(),
             Command::Review(focus) => {
                 let prompt = session_cmds::review_prompt(focus.as_deref());
-                return self.canned(&prompt, "/review", Some(jev_approval::domain::mode::Mode::Plan), io).await;
+                return self.canned(&prompt, "/review", Some(kael_approval::domain::mode::Mode::Plan), io).await;
             }
             Command::Config => self.page_out(&self.config_text()),
             Command::Worker(id) => {

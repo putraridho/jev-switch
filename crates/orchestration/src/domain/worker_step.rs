@@ -14,7 +14,7 @@ pub enum WorkerStep {
     Said(String),
     /// Its reasoning before it acts.
     Thought(String),
-    /// A message the person sent it from jev-code.
+    /// A message the person sent it from Kael.
     You(String),
     /// What happened to the run because of the person: the message reached it, it was
     /// stopped, restarted, or asked something.

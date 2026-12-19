@@ -1,6 +1,6 @@
 use super::*;
 use crate::views::agent_view::{Layout, Row};
-use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+use kael_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
 
 fn wk(id: &str, running: bool, asks: bool) -> WorkerChip {
     WorkerChip { id: id.into(), provider: "codex".into(), model: "gpt".into(), running, asks: asks.then(|| crate::app::screen_state::Asked { tool: "Bash".into(), detail: "rm -rf target".into(), answers_in_ms: None }), ..Default::default() }

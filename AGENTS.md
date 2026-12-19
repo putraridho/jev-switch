@@ -1,6 +1,6 @@
 # AGENTS.md
 
-jev-router: a Rust workspace (edition 2021, Rust 1.83+) with two products. `jev-code` is a terminal coding agent that routes each turn across provider CLIs (claude, codex, gemini/agy, grok, deepseek) with failover and orchestration. `jev-claude` (`scripts/jev-claude`) is Claude Code behind a local gateway that switches Haiku/Sonnet/Opus per turn.
+jev-router: a Rust workspace (edition 2021, Rust 1.83+) with two products. `jev-code` is a terminal coding agent that routes each turn across provider CLIs (claude, codex, gemini/agy, grok, deepseek) with failover and orchestration. `jev-claude` (`scripts/kael-claude`) is Claude Code behind a local gateway that switches Haiku/Sonnet/Opus per turn.
 
 ## Layout
 
@@ -10,7 +10,7 @@ jev-router: a Rust workspace (edition 2021, Rust 1.83+) with two products. `jev-
 - `tests/`: integration tests (`architecture.rs`: the context map, the layer rule and domain purity; `perf_budget.rs`; `fixtures/`, `golden/`). Most tests are unit tests inside the crates.
 - `scripts/`: `install.sh`, `cached-test.sh`, `check.sh`, `land.sh` and the release shell scripts.
 - `xtask/`: the repository's own tooling in Rust, its own small Cargo workspace (not a root-workspace member), run as `cargo xtask <command>` (`cargo xtask help` lists them): `gate-scope`, `pty` (terminal UX suite), `drive`, `acp-test`, `budget`, `move-check`, `parity`, `comment-policy`, `feature-map`, `arch-ratchet`, `bench`, `baseline`, `orch-report`, `provider-eval`, `task-type-accuracy`. Each command's tests are unit tests in its module. The repository needs no Python.
-- `mods/jev-orchestrate`: mod loaded by jev-claude. `eval/`: routing eval cases. `docs/`: guide, shortcuts, `architecture/DDD.md` (the architecture plan; the layout above follows it).
+- `mods/kael-orchestrate`: mod loaded by kael-claude. `eval/`: routing eval cases. `docs/`: guide, shortcuts, `architecture/DDD.md` (the architecture plan; the layout above follows it).
 
 ## Commands
 
@@ -33,10 +33,10 @@ cargo run --bin code               # run jev-code from source
 
 - Use `changed` while iterating; run the full suite and `pty` only at the end.
 - Land through a pull request merged on GitHub (see Conventions); the `main` ruleset requires a pull request and passing CI. A pull request's run skips whole areas the branch did not touch since its own base (`cargo xtask gate-scope --ci` with `JEV_SCOPE_BASE`: an engine change runs everything; docs run no build). A push to main, or to a base branch listed under `on.push` in `ci.yml`, runs every step, and only those pushes save caches. CI spreads `check.sh` over parallel jobs with `JEV_CHECK_STEPS` (engine-clippy, engine-tests, pty, scripts).
-- One heavy build at a time: `check.sh` takes a machine-wide lock (`~/.cache/jev-heavy.lock`) and waits for another gate to finish. It uses `sccache` when installed; link with mold via `~/.cargo/config.toml` (CI uses `rui314/setup-mold`).
+- One heavy build at a time: `check.sh` takes a machine-wide lock (`~/.cache/kael-heavy.lock`) and waits for another gate to finish. It uses `sccache` when installed; link with mold via `~/.cargo/config.toml` (CI uses `rui314/setup-mold`).
 - CI (`.github/workflows/ci.yml`) builds and tests with `RUSTFLAGS=-D warnings` on Linux and macOS: fix every warning. There is no rustfmt/clippy config.
 - Tests default to 8 threads (`.cargo/config.toml`); many tests create temp git repos, so keep concurrency bounded.
-- `JEV_API_KEY` is needed for real runs (copy `.jev-router.env.example` to `~/.jev-router.env`); tests use fakes and need no accounts.
+- `JEV_API_KEY` is needed for real runs (run `kael key`, or copy `.kael.env.example` to `~/.kael.env`); tests use fakes and need no accounts.
 
 ## Release
 
@@ -91,6 +91,6 @@ All code must follow Domain-Driven Design. The architecture is in `docs/architec
 - `scripts/install.sh` kills a running `jev-gateway` so it restarts on the new binary.
 - Git-backed tests need a git identity (`git config user.email/name`).
 - Turn records (`TurnRecord`, `TurnReport`, `audit::Event::Turn`) are built as struct literals in many tests; adding a field means fixing each. New audit fields need `#[serde(default)]` so old `audit.jsonl` lines still read.
-- Runtime state, including the audit log, is in `~/.local/state/jev-router/` (`audit.jsonl`: per-turn model, time and tokens; `/bench` reads it).
-- The Grok CLI prefers a saved `grok login` (`~/.grok/auth.json`) over `XAI_API_KEY`, and a harness cannot change that (`GROK_CONFIG` refuses auth settings). With a key set and a login present, jev-code runs Grok with `GROK_HOME=~/.local/state/jev-router/grok-key-home`: a folder of symlinks to every `~/.grok` entry except `auth.json*`, re-synced before each turn (`crates/backend/src/infrastructure/grok/grok_cli/key_home.rs`). Never write a login or real files into that folder, and never edit the user's `~/.grok` to force the key.
+- Runtime state, including the audit log, is in `~/.local/state/kael/` (`audit.jsonl`: per-turn model, time and tokens; `/bench` reads it).
+- The Grok CLI prefers a saved `grok login` (`~/.grok/auth.json`) over `XAI_API_KEY`, and a harness cannot change that (`GROK_CONFIG` refuses auth settings). With a key set and a login present, jev-code runs Grok with `GROK_HOME=~/.local/state/kael/grok-key-home`: a folder of symlinks to every `~/.grok` entry except `auth.json*`, re-synced before each turn (`crates/backend/src/infrastructure/grok/grok_cli/key_home.rs`). Never write a login or real files into that folder, and never edit the user's `~/.grok` to force the key.
 - `NEXT.md` is a stale handoff note, not a spec; `.claude/` is gitignored.
