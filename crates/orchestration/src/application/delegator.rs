@@ -7,7 +7,7 @@
 //! tool has no model parameter and [`DelegateRequest`] has no model field, so anything a
 //! planner says about models cannot reach this code. Code only
 //! 1. filters to the models that are really usable (logged in, not cooling down, billing
-//!    allowed: [`jev_providers::application::provider_registry::Runtime`], [`jev_catalog::domain::model_table::Usable`]),
+//!    allowed: [`kael_providers::application::provider_registry::Runtime`], [`kael_catalog::domain::model_table::Usable`]),
 //! 2. applies hard safety rules ([`pick_worker`]: never Top tier, never Fable/Astra/
 //!    Carbon, security work never to DeepSeek/Grok, code-writing work never below
 //!    Everyday), and
@@ -73,14 +73,14 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 
-use jev_backend::{BackendFactory, ProviderId};
-use jev_catalog::domain::model_table::ModelSpec;
+use kael_backend::{BackendFactory, ProviderId};
+use kael_catalog::domain::model_table::ModelSpec;
 use crate::domain::brief_signals::BriefSignals;
 use crate::domain::delegation::DelegateRequest;
 use crate::domain::worker::{Owner, Saved, Worker};
 use crate::domain::worker_part::Part;
 use crate::domain::worker_pick::{available_models, pick_worker_for, render_available_models, WorkerPickError, WorkerView};
-use jev_providers::application::provider_registry::Runtime;
+use kael_providers::application::provider_registry::Runtime;
 
 use super::ports::{Adapters, BoxFut, Checks, DelegateApi, DelegationLog, Judge, Liveness, Pilot, Records, Scanner, WorkerPolicy, Worktrees};
 use background::Task;

@@ -52,7 +52,7 @@ fn a_turn_without_token_usage_finishes_with_consumption_unavailable() {
 
     #[test]
     fn missing_rollout_leaves_context_unknown_without_changing_consumption() {
-        let root = jev_testkit::scratch_dir::unique_scratch_dir("codex-cli-missing-context", "t");
+        let root = kael_testkit::scratch_dir::unique_scratch_dir("codex-cli-missing-context", "t");
         for sessions_dir in [None, Some(root.clone())] {
             let codex = backend().with_sessions_dir(sessions_dir);
             open_thread(&codex, &req(None));
@@ -66,7 +66,7 @@ fn a_turn_without_token_usage_finishes_with_consumption_unavailable() {
 
     #[test]
     fn the_rollout_stands_in_for_a_last_request_the_server_did_not_report() {
-        let root = jev_testkit::scratch_dir::unique_scratch_dir("codex-cli-context", "t");
+        let root = kael_testkit::scratch_dir::unique_scratch_dir("codex-cli-context", "t");
         let day = root.join("2026/11/21");
         std::fs::create_dir_all(&day).unwrap();
         let line = r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":44970},"last_token_usage":{"input_tokens":23400}}}}"#;

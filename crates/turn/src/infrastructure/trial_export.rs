@@ -2,9 +2,9 @@
 //! (see [`crate::domain::trial_export`]). Written by `kael trial export`, read back by
 //! `kael trial report` so exports from several machines can be compared together.
 
-use jev_shared::domain::acceptance::{Acceptance, Rejection};
-use jev_shared::domain::audit::{Outcome, Surface, Verdict};
-use jev_shared::domain::trial::{Arm, Judge, Override};
+use kael_shared::domain::acceptance::{Acceptance, Rejection};
+use kael_shared::domain::audit::{Outcome, Surface, Verdict};
+use kael_shared::domain::trial::{Arm, Judge, Override};
 use serde_json::{json, Value};
 
 use crate::domain::trial_export::ExportRow;
@@ -156,7 +156,7 @@ pub fn rows_from_text(text: &str) -> Vec<ExportRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_shared::ProviderId;
+    use kael_shared::ProviderId;
 
     fn row() -> ExportRow {
         ExportRow {

@@ -25,7 +25,7 @@ pub fn running_version() -> &'static str {
 /// The checkout to update from: `JEV_SOURCE_DIR`, else the folder this binary was built in.
 /// It must hold the install script and be a git checkout.
 pub fn source_dir() -> Result<PathBuf, String> {
-    let (dir, named) = match jev_shared::infrastructure::env_file::lookup("JEV_SOURCE_DIR").filter(|d| !d.trim().is_empty()) {
+    let (dir, named) = match kael_shared::infrastructure::env_file::lookup("JEV_SOURCE_DIR").filter(|d| !d.trim().is_empty()) {
         Some(d) => (PathBuf::from(d), true),
         None => (std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), std::path::Path::to_path_buf), false),
     };
@@ -117,7 +117,7 @@ pub fn plan(facts: &Facts, running: &str) -> Plan {
 
 /// `git -C dir args`, its stdout when it succeeded, else git's own words. Never asks for a
 /// password (the session owns the terminal) and never runs a program the checkout's config
-/// names ([`jev_shared::infrastructure::git_guard::no_repo_programs`]).
+/// names ([`kael_shared::infrastructure::git_guard::no_repo_programs`]).
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     git_env(dir, args, &[])
 }
@@ -127,7 +127,7 @@ fn git_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, St
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(jev_shared::infrastructure::git_guard::no_repo_programs(dir))
+        .args(kael_shared::infrastructure::git_guard::no_repo_programs(dir))
         .args(args)
         .envs(env.iter().copied())
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -245,7 +245,7 @@ pub enum Source {
 /// A downloaded release updates from releases; a build from a checkout updates the checkout.
 /// `JEV_SOURCE_DIR` names a checkout explicitly and so always wins.
 pub fn source() -> Result<Source, String> {
-    let named = jev_shared::infrastructure::env_file::lookup("JEV_SOURCE_DIR").is_some_and(|d| !d.trim().is_empty());
+    let named = kael_shared::infrastructure::env_file::lookup("JEV_SOURCE_DIR").is_some_and(|d| !d.trim().is_empty());
     if crate::app::release_update::is_release_build() && !named {
         Ok(Source::Release)
     } else {

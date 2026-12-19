@@ -7,7 +7,7 @@
 //! brings a session's first request from about 14.8k to about 6.4k tokens, and a model
 //! switch has that much less prefix to write to the prompt cache again.
 
-use jev_approval::domain::mode::Mode;
+use kael_approval::domain::mode::Mode;
 
 /// The setting that picks the set: unset for [`BuiltinTools::Lean`], `all` (or `default`)
 /// for Claude Code's own default, else a comma- or space-separated list of tool names.

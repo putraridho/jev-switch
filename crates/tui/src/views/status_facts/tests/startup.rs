@@ -1,6 +1,6 @@
 use super::*;
 use std::path::Path;
-use jev_session::domain::saved_session::SessionInfo;
+use kael_session::domain::saved_session::SessionInfo;
 use crate::render as uifmt;
 use crate::render::{ProviderStatus, Style};
 use super::super::providers::avail_rows;
@@ -76,7 +76,7 @@ fn the_previous_session_line_offers_resume() {
 }
 
 fn temp_dir(name: &str) -> PathBuf {
-    jev_testkit::scratch_dir::scratch_dir("views", name)
+    kael_testkit::scratch_dir::scratch_dir("views", name)
 }
 
 #[test]

@@ -11,8 +11,8 @@
 use crate::render::Notice;
 use std::path::{Path, PathBuf};
 
-use jev_approval::application::extension_market as market;
-use jev_shared::infrastructure::system_host::SystemHost;
+use kael_approval::application::extension_market as market;
+use kael_shared::infrastructure::system_host::SystemHost;
 use crate::render::extension_view as view;
 use crate::render::Style;
 

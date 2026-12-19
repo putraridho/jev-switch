@@ -1,10 +1,10 @@
 //! What a turn came to.
 
-use jev_backend::{ProviderId, Usage};
-use jev_session::domain::session_log::TurnRecord;
-use jev_session::domain::turn_status::TurnStatus;
-use jev_changes::domain::change_set::ChangeSummary;
-use jev_shared::domain::acceptance::Quality;
+use kael_backend::{ProviderId, Usage};
+use kael_session::domain::session_log::TurnRecord;
+use kael_session::domain::turn_status::TurnStatus;
+use kael_changes::domain::change_set::ChangeSummary;
+use kael_shared::domain::acceptance::Quality;
 use crate::domain::verification::Verification;
 #[derive(Debug, Clone)]
 pub struct TurnReport {

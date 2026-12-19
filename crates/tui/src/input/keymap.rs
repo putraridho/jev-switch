@@ -116,7 +116,7 @@ impl Keymap {
 /// `$XDG_CONFIG_HOME/kael/keybindings`, else `~/.config/kael/keybindings`. A file in the older
 /// `jev-router` config folder is read while there is none in the `kael` one.
 pub fn keymap_path(over: Option<String>, xdg: Option<String>, home: Option<String>, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
-    use jev_shared::domain::kael_names::{config_base, CONFIG_FOLDER, OLD_KEYBINDINGS_FOLDER};
+    use kael_shared::domain::kael_names::{config_base, CONFIG_FOLDER, OLD_KEYBINDINGS_FOLDER};
     let non_empty = |v: Option<String>| v.filter(|s| !s.is_empty());
     if let Some(p) = non_empty(over) {
         return Some(PathBuf::from(p));

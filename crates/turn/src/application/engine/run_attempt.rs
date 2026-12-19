@@ -3,15 +3,15 @@
 use std::sync::Mutex;
 use std::time::Instant;
 
-use jev_backend::{
+use kael_backend::{
     self as backend, ErrorKind, Event, ProviderId, TurnError,
     TurnRequest,
 };
-use jev_approval::domain::mode::Mode;
-use jev_backend::domain::blocked_answer::{blocked_by, Evidence};
-use jev_routing::domain::warm_cache as cache;
-use jev_approval::application::extension_hooks as hooks;
-use jev_orchestration::domain::orchestration_gate as orchestrate;
+use kael_approval::domain::mode::Mode;
+use kael_backend::domain::blocked_answer::{blocked_by, Evidence};
+use kael_routing::domain::warm_cache as cache;
+use kael_approval::application::extension_hooks as hooks;
+use kael_orchestration::domain::orchestration_gate as orchestrate;
 use crate::application::approve_tool::{lock_ui, EngineApprover, SharedUi};
 use crate::application::cancel::Cancel;
 use crate::application::ports::Ui;
@@ -44,7 +44,7 @@ impl Engine {
         match self.sessions.catch_up_for(provider, model, &git, CATCH_UP_TOKENS) {
             Some(text) => {
                 let text = match self.handoff_file(provider, &text) {
-                    Some(path) => jev_session::domain::catch_up::with_full_text(&text, &path),
+                    Some(path) => kael_session::domain::catch_up::with_full_text(&text, &path),
                     None => text,
                 };
                 format!("{text}{prompt}")
@@ -67,7 +67,7 @@ impl Engine {
             return None;
         }
         let full = self.guards.blank_secrets(&full);
-        let folder = jev_shared::domain::kael_names::project_folder_name_with(&self.dir, &|p| self.host.exists(p));
+        let folder = kael_shared::domain::kael_names::project_folder_name_with(&self.dir, &|p| self.host.exists(p));
         let dirs = [folder, HANDOFF_DIR];
         self.host.write_private_under(&self.dir, &dirs, ".gitignore", "*\n").ok()?;
         let name = format!("{provider}.md");
@@ -104,7 +104,7 @@ impl Engine {
             }
         }
         if !matches!(provider, ProviderId::Claude | ProviderId::DeepSeek) {
-            sent = jev_shared::domain::background::with_note(&sent);
+            sent = kael_shared::domain::background::with_note(&sent);
         }
         let req = TurnRequest {
             dir: self.dir.clone(),
@@ -117,7 +117,7 @@ impl Engine {
             extra_dirs: self.extra_dirs(),
         };
         let mut tools: Vec<String> = Vec::new();
-        let mut seen = jev_session::domain::turn_record::TurnShown::default();
+        let mut seen = kael_session::domain::turn_record::TurnShown::default();
         let mut steps: Vec<ToolStep> = Vec::new();
         let mut tool_errors = 0u32;
         let mut thrashing = crate::domain::thrashing::Thrashing::default();
@@ -200,8 +200,8 @@ impl Engine {
                                 failed_tools.push(text.chars().take(KEPT_FAILED_CHARS).collect());
                             }
                         }
-                        Event::ToolResult { text, .. } if jev_shared::domain::background::result_reports_background(text) => background_results += 1,
-                        Event::Hint(t) if t.starts_with(jev_shared::domain::background::NOTICE_PREFIX) => background_noticed = true,
+                        Event::ToolResult { text, .. } if kael_shared::domain::background::result_reports_background(text) => background_results += 1,
+                        Event::Hint(t) if t.starts_with(kael_shared::domain::background::NOTICE_PREFIX) => background_noticed = true,
                         _ => {}
                     }
                 }

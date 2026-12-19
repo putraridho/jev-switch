@@ -11,7 +11,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use jev_backend::{PlanUsage, ProviderId};
+use kael_backend::{PlanUsage, ProviderId};
 use crate::domain::availability::Availability;
 use crate::domain::breaker::Breakers;
 use crate::domain::credit::Credit;

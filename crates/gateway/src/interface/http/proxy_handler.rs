@@ -11,7 +11,7 @@ use axum::http::{HeaderMap, HeaderName, Method, Response, StatusCode};
 use futures_util::StreamExt as _;
 use serde_json::{json, Value};
 
-use jev_catalog::domain::model_table::MODEL_CHEAP;
+use kael_catalog::domain::model_table::MODEL_CHEAP;
 use crate::application::app_state::App;
 use crate::application::turns::Turns;
 use crate::application::usage_tap::UsageTap;
@@ -23,7 +23,7 @@ use crate::infrastructure::haiku_adaptation::haiku_body;
 use crate::infrastructure::prefix_fingerprint::observe_request;
 use crate::infrastructure::prompt_text::{last_user_prompt, recent_context};
 use crate::infrastructure::request_signals::{find_cwd, request_params};
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 
 use super::choose_model::{choose_model, Meta};
 use super::upstream::{error_chain, send_upstream, SKIP_HEADERS};
@@ -255,7 +255,7 @@ pub(super) fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use jev_catalog::domain::model_table::MODEL_MID;
+    use kael_catalog::domain::model_table::MODEL_MID;
     use super::*;
 
     #[test]
@@ -295,7 +295,7 @@ pub(super) mod tests {
         format!("{{\"model\":\"jev-code\",{}", &body[1..]).into_bytes()
     }
 
-    /// `cargo test --release -p jev-gateway bench_forward_body -- --ignored --nocapture`
+    /// `cargo test --release -p kael-gateway bench_forward_body -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn bench_forward_body() {

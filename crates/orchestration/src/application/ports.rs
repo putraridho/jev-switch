@@ -10,10 +10,10 @@ use std::time::Duration;
 use anyhow::Result;
 use serde_json::Value;
 
-use jev_backend::{Approver, BackendFactory, ProviderId, TurnError, TurnOutcome, TurnRequest, Usage};
-use jev_catalog::domain::model_table::{ModelSpec, TaskType};
-use jev_judgment::application::judge::Router;
-use jev_judgment::domain::want::ProviderWant;
+use kael_backend::{Approver, BackendFactory, ProviderId, TurnError, TurnOutcome, TurnRequest, Usage};
+use kael_catalog::domain::model_table::{ModelSpec, TaskType};
+use kael_judgment::application::judge::Router;
+use kael_judgment::domain::want::ProviderWant;
 use crate::domain::delegation::DelegateRequest;
 use crate::domain::recovery::Scan;
 use crate::domain::worker::{Owner, Saved};
@@ -191,7 +191,7 @@ pub trait DelegationLog: Send + Sync {
     /// worker was cut from.
     fn append(&self, path: &str, planner: &str, repo: &Path, a: &AttemptLog);
     /// Write down in the record at `path` that `conversation` changed `files` (absolute) in
-    /// the main tree just now (see [`jev_shared::application::claimed_changes`]), so another
+    /// the main tree just now (see [`kael_shared::application::claimed_changes`]), so another
     /// conversation's turn in the same folder does not count them as its own.
     fn claim(&self, _path: &Path, _conversation: &str, _files: &[std::path::PathBuf]) {}
 }

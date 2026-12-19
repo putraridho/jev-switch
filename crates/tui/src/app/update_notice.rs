@@ -116,7 +116,7 @@ fn look(source: &self_update::Source, running: &str) -> Option<Option<String>> {
 /// background thread. Returns at once. Notices go through the console, which holds them for
 /// the prompt, so they never land inside a turn's output or the line being typed.
 pub fn start(state_dir: Option<&Path>, console: &Console, now_ms: u64) {
-    if !enabled(jev_shared::infrastructure::env_file::lookup("JEV_UPDATE_CHECK").as_deref()) {
+    if !enabled(kael_shared::infrastructure::env_file::lookup("JEV_UPDATE_CHECK").as_deref()) {
         return;
     }
     let (Some(state_dir), Ok(source)) = (state_dir, self_update::source()) else { return };
@@ -132,7 +132,7 @@ pub fn start(state_dir: Option<&Path>, console: &Console, now_ms: u64) {
     let (console, state_dir) = (console.clone(), state_dir.to_path_buf());
     std::thread::spawn(move || {
         let Some(newer) = look(&source, running) else { return };
-        let _ = jev_shared::infrastructure::private_file::write_atomic(&cache_path(&state_dir), &Cache { checked_ms: now_ms, newer: newer.clone() }.render());
+        let _ = kael_shared::infrastructure::private_file::write_atomic(&cache_path(&state_dir), &Cache { checked_ms: now_ms, newer: newer.clone() }.render());
         if let Some(newer) = newer.filter(|n| announced.as_ref() != Some(n)) {
             console.notify(&notice(&newer, running));
         }

@@ -267,7 +267,7 @@ mod tests {
     use super::*;
 
     fn tap() -> UsageTap {
-        UsageTap::new("/dev/null".into(), Instant::now(), json!({}), Turns::new(None, Arc::new(jev_shared::infrastructure::system_host::SystemHost)), "s".into(), None, "main".into())
+        UsageTap::new("/dev/null".into(), Instant::now(), json!({}), Turns::new(None, Arc::new(kael_shared::infrastructure::system_host::SystemHost)), "s".into(), None, "main".into())
     }
 
     #[test]
@@ -355,7 +355,7 @@ mod tests {
         }
     }
 
-    /// `cargo test --release -p jev-gateway feed_timing -- --ignored --nocapture`
+    /// `cargo test --release -p kael-gateway feed_timing -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn feed_timing() {

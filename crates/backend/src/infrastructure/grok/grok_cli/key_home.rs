@@ -98,7 +98,7 @@ pub fn with_key_home(mut env: Vec<(String, String)>, lookup: &dyn Fn(&str) -> Op
     if !needs_mirror(&env, &real) {
         return env;
     }
-    let Some(mirror) = jev_shared::infrastructure::jsonl_log::state_dir().map(|d| d.join(MIRROR_DIR)) else { return env };
+    let Some(mirror) = kael_shared::infrastructure::jsonl_log::state_dir().map(|d| d.join(MIRROR_DIR)) else { return env };
     if sync_mirror(&real, &mirror).is_ok() {
         env.push((HOME_ENV.to_string(), mirror.to_string_lossy().into_owned()));
     }

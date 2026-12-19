@@ -8,9 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use jev_backend::ProviderId;
-use jev_catalog::domain::model_table as catalog;
-use jev_catalog::domain::model_table::Billing;
+use kael_backend::ProviderId;
+use kael_catalog::domain::model_table as catalog;
+use kael_catalog::domain::model_table::Billing;
 
 pub mod codex;
 

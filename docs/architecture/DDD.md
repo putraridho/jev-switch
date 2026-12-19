@@ -6,6 +6,10 @@ Counting from the first `#[cfg(test)]` in each file as test code gives 42,557 pr
 lines and 28,536 test lines. The task reports 1,543 passing library tests; this count has
 not been verified in this worktree. This document moves no code.
 
+Since 2026-12-19 the packages are named `kael` (the root, `jev-router` here) and
+`kael-<context>` (library `kael_<context>`). The rest of this document keeps the names it was
+written with; section 4.4, the contract with Flashboard, gives the current ones.
+
 The migration audit is not yet fully pinned to `ddd-start`. Unless updated below, file
 locations, line numbers, counts, the file table and the import graph refer to commit
 `296bd5b`. They must be checked before relying on them. Step P0-0 completes that audit.
@@ -798,10 +802,12 @@ parity run (8.4) compares `--version`.
 
 ### 4.4 Public API and Flashboard
 
-`crates/embed` (package `jev-embed`, library `jev_embed`) is the engine's one stable surface
-for other programs. These three names are final. It contains re-exports only, and
+`crates/embed` (package `kael-embed`, library `kael_embed`) is the engine's one stable surface
+for other programs. These three names are final. They changed once, from `jev-embed` and
+`jev_embed`, when the product was renamed Kael (2026-12-19); the only line of Flashboard's
+that names them is the `package =` below. It contains re-exports only, and
 `crates/embed/tests/embed_api.rs` pins every export by name and by signature
-(`let _: fn() -> Option<PathBuf> = jev_embed::state_dir;`), so removing, renaming or
+(`let _: fn() -> Option<PathBuf> = kael_embed::state_dir;`), so removing, renaming or
 re-typing one is a failing engine test, not a surprise in the app.
 
 **The contract with Flashboard** (dashboard design, branch `dashboard`,
@@ -839,7 +845,7 @@ places, and renames the dependency so its code says `jev_engine` whatever the fa
 
 ```toml
 # dashboard/crates/usage-io/Cargo.toml
-jev-engine = { package = "jev-embed", path = "../../../crates/embed" }
+jev-engine = { package = "kael-embed", path = "../../../crates/embed" }
 ```
 
 ```rust
@@ -867,7 +873,7 @@ Those are the only edits this refactor makes under `dashboard/`, and only in Pat
 | `default-members`                                                         | engine    | Always `crates/*`: root `cargo build`, `cargo test`, `scripts/install.sh` and `scripts/check.sh` never build an app crate (the dashboard design's invariants 1 and 5). No engine command says `--workspace` (3.5) |
 | `[workspace.lints]`, root `clippy.toml`                                   | engine    | The app crates do not opt in (the dashboard design's invariant 3): each carries its own `[lints]` table, and `dashboard/clippy.toml` is the nearest one for them. Check C1 looks only at folders under `crates/`  |
 | `[profile.dist]`, the app members, `exclude` entries for `dashboard/fuzz` | dashboard | The engine sets no profile                                                                                                                                                                                        |
-| engine crates                                                             | engine    | A dashboard `Cargo.toml` names no `jev-*` engine crate except `jev-embed` in `usage-io`; if the facade lacks a name, that is a request to the engine, never an edit of an engine crate from the app               |
+| engine crates                                                             | engine    | A dashboard `Cargo.toml` names no `kael-*` engine crate except `kael-embed` in `usage-io`; if the facade lacks a name, that is a request to the engine, never an edit of an engine crate from the app               |
 
 ### 4.5 Every current file and where it goes
 

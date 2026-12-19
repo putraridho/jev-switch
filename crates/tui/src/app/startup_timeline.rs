@@ -4,7 +4,7 @@
 //! phase that is over it, and the perf-budget tests fail on it, so a slow change shows up
 //! as a failing test instead of as a sluggish prompt a month later.
 
-use jev_providers::domain::probe_source::ProbeSource;
+use kael_providers::domain::probe_source::ProbeSource;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 

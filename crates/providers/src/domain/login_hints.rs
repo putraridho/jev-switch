@@ -1,7 +1,7 @@
 //! What to tell the user about installing a provider's CLI and logging in to it: the
 //! one source of install hints, login commands and the "log in again" wording.
 
-use jev_backend::ProviderId;
+use kael_backend::ProviderId;
 
 /// Where keys live when `$JEV_ROUTER_ENV` does not say otherwise; shown in fixes.
 pub const DEFAULT_ENV_PATH: &str = "~/.kael.env";

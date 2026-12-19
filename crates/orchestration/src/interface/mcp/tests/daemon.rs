@@ -11,7 +11,7 @@ use super::FakeApi;
 use crate::application::delegator::TaskCounts;
 use crate::interface::mcp::daemon::{self, may_exit, read_address, Address, Hello, Hosted, IdleRule, Make, Welcome, address_file, env_print_of, IDLE_EXIT, UNCOLLECTED_KEEP, VERSION};
 use crate::interface::mcp::proxy;
-use jev_shared::ProviderId;
+use kael_shared::ProviderId;
 
 type Made = Arc<Mutex<Vec<(Hello, Arc<FakeApi>)>>>;
 
@@ -103,7 +103,7 @@ fn the_daemon_exits_only_when_nobody_is_connected_nothing_runs_and_it_has_been_q
 
 #[test]
 fn every_provider_survives_the_hello() {
-    for p in jev_shared::ALL_PROVIDERS {
+    for p in kael_shared::ALL_PROVIDERS {
         let h = Hello { avoid: vec![format!("{p}:some-model"), "nobody:x".into(), "no-colon".into()], ..Hello::default() };
         assert_eq!(h.avoided().into_iter().collect::<Vec<_>>(), vec![(p, "some-model".to_string())], "{p}");
     }
@@ -112,7 +112,7 @@ fn every_provider_survives_the_hello() {
 
 #[tokio::test]
 async fn a_planner_talks_to_the_delegator_through_the_daemon() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "talk");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "talk");
     let (_daemon, made) = start(&state, rule(never)).await;
     let answers = talk(&state, Some("c1"), &[rpc(1, "initialize", json!({ "protocolVersion": "2025-06-18" })), rpc(2, "tools/list", json!({})), tool(3, "delegate", json!({ "brief": "add the retry" }))]).await;
     assert_eq!(answers.len(), 3, "{answers:?}");
@@ -126,7 +126,7 @@ async fn a_planner_talks_to_the_delegator_through_the_daemon() {
 
 #[tokio::test]
 async fn a_planner_that_comes_back_to_its_conversation_finds_the_same_delegator() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "back");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "back");
     let (_daemon, made) = start(&state, rule(never)).await;
     talk(&state, Some("c1"), &[tool(1, "delegate", json!({ "brief": "first" }))]).await;
     let later = talk(&state, Some("c1"), &[tool(1, "wait", json!({}))]).await;
@@ -144,7 +144,7 @@ async fn a_planner_that_comes_back_to_its_conversation_finds_the_same_delegator(
 
 #[tokio::test]
 async fn the_next_planner_of_a_conversation_brings_its_own_planner_and_avoided_models() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "renew");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "renew");
     let (_daemon, made) = start(&state, rule(never)).await;
     talk(&state, Some("c1"), &[rpc(1, "ping", json!({}))]).await;
     let next = Hello { planner: "codex:gpt-6".into(), avoid: vec!["codex:gpt-6".into()], ..hello(Some("c1")) };
@@ -156,7 +156,7 @@ async fn the_next_planner_of_a_conversation_brings_its_own_planner_and_avoided_m
 
 #[tokio::test]
 async fn a_connection_with_the_wrong_token_version_or_environment_is_turned_away() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "refuse");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "refuse");
     let (_daemon, made) = start(&state, rule(never)).await;
     let address = read_address(&state, "").unwrap();
     for (token, version, env, why) in [("guess", VERSION, "", "wrong token"), (address.token.as_str(), "0.0.1", "", "not 0.0.1"), (address.token.as_str(), VERSION, "other-keys", "other settings or keys")] {
@@ -174,7 +174,7 @@ async fn a_connection_with_the_wrong_token_version_or_environment_is_turned_away
 
 #[tokio::test]
 async fn no_daemon_or_another_builds_daemon_means_starting_one() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "start");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "start");
     let old = Address { pid: 1, port: 9, token: "t".into(), version: "0.0.1".into(), env: String::new() };
     std::fs::write(state.join(address_file("")), serde_json::to_string(&old).unwrap()).unwrap();
     let started: Arc<Mutex<Option<Made>>> = Arc::default();
@@ -190,13 +190,13 @@ async fn no_daemon_or_another_builds_daemon_means_starting_one() {
     assert!(started.lock().unwrap().is_some(), "an older build's daemon is not used");
     assert_eq!(read_address(&state, "").unwrap().version, VERSION);
 
-    let nowhere = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "nowhere");
+    let nowhere = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "nowhere");
     assert!(proxy::connect(&nowhere, &hello(None), || Err(std::io::Error::other("cannot start"))).await.is_none(), "then the planner serves itself");
 }
 
 #[tokio::test]
 async fn a_terminal_with_other_keys_gets_a_daemon_of_its_own() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "keys");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "keys");
     let (_first, first_made) = start(&state, rule(never)).await;
     let other = Hello { env: "other-keys".into(), ..hello(Some("c1")) };
     let started: Arc<Mutex<Option<Made>>> = Arc::default();
@@ -228,7 +228,7 @@ fn the_environment_print_follows_keys_and_settings_only() {
 
 #[tokio::test]
 async fn the_daemon_stays_while_a_worker_runs_and_leaves_once_all_is_quiet() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "idle");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "idle");
     let (daemon, made) = start(&state, rule(quiet_for_a_moment)).await;
     talk(&state, Some("c1"), &[tool(1, "delegate", json!({ "brief": "long one" }))]).await;
     let api = made.lock().unwrap()[0].1.clone();
@@ -243,7 +243,7 @@ async fn the_daemon_stays_while_a_worker_runs_and_leaves_once_all_is_quiet() {
 
 #[tokio::test]
 async fn a_planner_still_connected_keeps_the_daemon() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "held");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "held");
     let (daemon, _made) = start(&state, rule(quiet_for_a_moment)).await;
     let linked = proxy::connect(&state, &hello(Some("c1")), || Err(std::io::Error::other("no"))).await.unwrap();
     tokio::time::sleep(Duration::from_millis(400)).await;
@@ -254,7 +254,7 @@ async fn a_planner_still_connected_keeps_the_daemon() {
 
 #[tokio::test]
 async fn a_second_daemon_for_the_same_build_and_keys_steps_aside() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "lock");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "lock");
     let (first, _made) = start(&state, rule(never)).await;
     let listed = read_address(&state, "").unwrap();
     let (make, made) = maker();
@@ -265,7 +265,7 @@ async fn a_second_daemon_for_the_same_build_and_keys_steps_aside() {
 
 #[tokio::test]
 async fn a_daemon_whose_address_was_taken_over_leaves_once_its_work_is_done() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "superseded");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "superseded");
     let (daemon, made) = start(&state, rule(never)).await;
     talk(&state, Some("c1"), &[tool(1, "delegate", json!({ "brief": "long one" }))]).await;
     let api = made.lock().unwrap()[0].1.clone();
@@ -281,7 +281,7 @@ async fn a_daemon_whose_address_was_taken_over_leaves_once_its_work_is_done() {
 
 #[tokio::test]
 async fn a_deleted_address_file_is_written_again() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "relist");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "relist");
     let (daemon, _made) = start(&state, rule(never)).await;
     let listed = read_address(&state, "").unwrap();
     std::fs::remove_file(state.join(address_file(""))).unwrap();
@@ -292,7 +292,7 @@ async fn a_deleted_address_file_is_written_again() {
 
 #[tokio::test]
 async fn a_wait_cut_short_by_its_planner_leaving_is_dropped_but_other_calls_finish() {
-    let state = jev_testkit::scratch_dir::unique_scratch_dir("daemon", "drop-wait");
+    let state = kael_testkit::scratch_dir::unique_scratch_dir("daemon", "drop-wait");
     let (_daemon, made) = start(&state, rule(never)).await;
     talk(&state, Some("c1"), &[rpc(1, "ping", json!({}))]).await;
     let linked = proxy::connect(&state, &hello(Some("c1")), || Err(std::io::Error::other("no"))).await.unwrap();

@@ -5,23 +5,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::domain::effort::EffortSetting;
-use jev_changes::domain::turn_activity::TurnActivity;
+use kael_changes::domain::turn_activity::TurnActivity;
 use crate::application::guards::Guards;
-use jev_approval::application::extension_hooks::Hooks;
-use jev_session::domain::session::Sessions;
-use jev_approval::domain::mode::Mode;
-use jev_orchestration::application::ports::{Checks, QuickChecks};
+use kael_approval::application::extension_hooks::Hooks;
+use kael_session::domain::session::Sessions;
+use kael_approval::domain::mode::Mode;
+use kael_orchestration::application::ports::{Checks, QuickChecks};
 use crate::domain::outcomes::Outcomes;
-use jev_shared::application::deferred::Deferred;
+use kael_shared::application::deferred::Deferred;
 use crate::domain::verify_mode::VerifyMode;
-use jev_orchestration::domain::orchestration_gate::Setup;
-use jev_approval::domain::permission_rule;
-use jev_providers::application::provider_registry::Runtime;
-use jev_judgment::application::judge::Router;
-use jev_routing::domain::decide::{Pin, PinOrigin, RoutingState};
-use jev_routing::domain::sticky::Sticky;
+use kael_orchestration::domain::orchestration_gate::Setup;
+use kael_approval::domain::permission_rule;
+use kael_providers::application::provider_registry::Runtime;
+use kael_judgment::application::judge::Router;
+use kael_routing::domain::decide::{Pin, PinOrigin, RoutingState};
+use kael_routing::domain::sticky::Sticky;
 use super::{Clock, Engine};
-use jev_backend::BackendFactory;
+use kael_backend::BackendFactory;
 use crate::application::ports::{Adapters, GitStatus};
 use crate::application::usage_account::UsageAccount;
 
@@ -106,7 +106,7 @@ impl Engine {
     }
 
     /// The front end running this engine (the editor agent says so; the terminal one is the default).
-    pub fn with_surface(mut self, surface: jev_shared::domain::audit::Surface) -> Self {
+    pub fn with_surface(mut self, surface: kael_shared::domain::audit::Surface) -> Self {
         self.surface = surface;
         self
     }

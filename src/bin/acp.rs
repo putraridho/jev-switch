@@ -2,6 +2,6 @@
 
 #[tokio::main]
 async fn main() {
-    jev_router::shared::infrastructure::env_file::apply_kael_names();
-    std::process::exit(jev_router::acp::interface::server::run().await);
+    kael::shared::infrastructure::env_file::apply_kael_names();
+    std::process::exit(kael::acp::interface::server::run().await);
 }

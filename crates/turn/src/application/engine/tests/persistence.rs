@@ -1,7 +1,7 @@
 //! Saving a session after every turn, and resuming one.
 
 use super::*;
-use jev_session::infrastructure::session_file;
+use kael_session::infrastructure::session_file;
 
 #[tokio::test]
 async fn new_session_forgets_the_conversation_but_not_the_pin_or_cooldowns() {
@@ -229,16 +229,16 @@ async fn only_the_newest_sessions_of_a_project_are_kept() {
 
 /// A session as an older version wrote it to disk, for `turns` prompts.
 fn old_file(repo: &Repo, path: &Path, prompts: &[&str]) {
-    use jev_session::domain::saved_session::SavedSession;
-    use jev_session::domain::session::Sessions;
-    use jev_session::domain::turn_record::TurnRecord;
+    use kael_session::domain::saved_session::SavedSession;
+    use kael_session::domain::session::Sessions;
+    use kael_session::domain::turn_record::TurnRecord;
     let mut sessions = Sessions::new();
     for p in prompts {
         sessions.record(TurnRecord { prompt: (*p).into(), provider: Claude, model: "m".into(), reply: "ok".into(), tools: vec![], ok: true, shown: Default::default() });
     }
     let saved = SavedSession { project: session_file::project_key(&repo.0), saved_ms: NOW, sessions, current: None };
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, jev_session::infrastructure::saved_session_wire::render(&saved)).unwrap();
+    std::fs::write(path, kael_session::infrastructure::saved_session_wire::render(&saved)).unwrap();
 }
 
 #[tokio::test]
@@ -338,7 +338,7 @@ async fn a_session_whose_folder_is_gone_carries_on_in_another_and_saves_there() 
 
 #[tokio::test]
 async fn an_automatic_name_is_saved_with_its_source_and_read_back() {
-    use jev_session::domain::session_name::NameSource;
+    use kael_session::domain::session_name::NameSource;
     let (repo, state) = (Repo::new("naming-saved", false), StateDir::new("naming-saved"));
     let mut r = persisting(&repo, &state, &[Claude]);
     r.engine.name_from_first_message("please fix the parser");

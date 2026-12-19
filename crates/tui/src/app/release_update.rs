@@ -296,7 +296,7 @@ pub fn latest() -> Result<Release, String> {
             std::env::consts::ARCH
         )
     })?;
-    match jev_shared::infrastructure::env_file::lookup(API_ENV).filter(|u| !u.trim().is_empty()) {
+    match kael_shared::infrastructure::env_file::lookup(API_ENV).filter(|u| !u.trim().is_empty()) {
         Some(url) => latest_from(url.trim(), platform, Allow::HttpsOrFile),
         None => latest_from(&format!("https://api.github.com/repos/{REPO}/releases/latest"), platform, Allow::HttpsOnly),
     }
@@ -312,7 +312,7 @@ pub fn latest_from(api: &str, platform: Platform, allow: Allow) -> Result<Releas
 /// Kael really lives (a symlink is followed, and an already-replaced binary still resolves
 /// its folder).
 pub fn install_dir() -> Result<PathBuf, String> {
-    if let Some(dir) = jev_shared::infrastructure::env_file::lookup(DIR_ENV).filter(|d| !d.trim().is_empty()) {
+    if let Some(dir) = kael_shared::infrastructure::env_file::lookup(DIR_ENV).filter(|d| !d.trim().is_empty()) {
         return Ok(PathBuf::from(dir.trim()));
     }
     let exe = std::env::current_exe().map_err(|e| format!("cannot tell where Kael is installed: {e}"))?;
@@ -386,7 +386,7 @@ pub fn expected_checksum(text: &str) -> Option<String> {
 /// The SHA-256 of a file.
 fn sha256_of(file: &Path) -> Result<String, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("could not read {} to check it: {e}", file.display()))?;
-    Ok(jev_shared::domain::sha256::hex(&bytes))
+    Ok(kael_shared::domain::sha256::hex(&bytes))
 }
 
 /// A fresh, private folder for the download, removed when dropped.

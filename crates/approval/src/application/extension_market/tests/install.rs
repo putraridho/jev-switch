@@ -2,7 +2,7 @@ use super::*;
 use crate::application::extension_market::installer::{install, remove, Installed};
 use crate::application::extension_market::listing::{list, State};
 use crate::application::extension_market::manifest::read_manifest;
-use jev_shared::domain::sha256;
+use kael_shared::domain::sha256;
 
 #[cfg(unix)]
 #[test]

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{parse_defs, HookDef};
-use jev_shared::application::kael_paths;
-use jev_shared::domain::sha256;
+use kael_shared::application::kael_paths;
+use kael_shared::domain::sha256;
 
 pub(super) fn trusted_file(user: &Path) -> PathBuf {
     user.join("trusted-projects")

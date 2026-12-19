@@ -25,7 +25,7 @@
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    jev_router::shared::infrastructure::platform::ensure_home();
-    jev_router::shared::infrastructure::env_file::apply_kael_names();
-    jev_router::gateway::interface::http::compose::run().await
+    kael::shared::infrastructure::platform::ensure_home();
+    kael::shared::infrastructure::env_file::apply_kael_names();
+    kael::gateway::interface::http::compose::run().await
 }

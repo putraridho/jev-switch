@@ -12,7 +12,7 @@ use crate::domain::always_plan::Always;
 use crate::domain::grantable::Places;
 use crate::domain::listing::Listing;
 use crate::domain::rule_policy::rules_for;
-use jev_shared::application::host::Host;
+use kael_shared::application::host::Host;
 use crate::domain::settings_document::{local_settings_path, user_settings_path, List, SettingsError};
 use crate::infrastructure::settings_json::Settings;
 
@@ -53,8 +53,8 @@ fn project_key(project: &Path) -> PathBuf {
 /// The entry for `project`: its file, and the line it holds when the settings are `bytes`.
 fn written_entry(state: &Path, project: &Path, bytes: &[u8]) -> (PathBuf, String) {
     let key = project_key(project).display().to_string();
-    let file = state.join(WRITTEN_DIR).join(&jev_shared::domain::sha256::hex(key.as_bytes())[..32]);
-    (file, format!("{key}\t{}", jev_shared::domain::sha256::hex(bytes)))
+    let file = state.join(WRITTEN_DIR).join(&kael_shared::domain::sha256::hex(key.as_bytes())[..32]);
+    (file, format!("{key}\t{}", kael_shared::domain::sha256::hex(bytes)))
 }
 
 /// Whether the project's local settings are, byte for byte, what Kael last wrote there
@@ -76,7 +76,7 @@ fn record_written(state: &Path, project: &Path, text: &str) {
     if line.contains(['\n', '\r']) {
         return;
     }
-    let _ = jev_shared::infrastructure::private_file::write_atomic(&file, &format!("{line}\n"));
+    let _ = kael_shared::infrastructure::private_file::write_atomic(&file, &format!("{line}\n"));
     let Ok(entries) = std::fs::read_dir(state.join(WRITTEN_DIR)) else { return };
     for entry in entries.flatten() {
         let gone = std::fs::read_to_string(entry.path()).is_ok_and(|saved| saved.split_once('\t').is_some_and(|(path, _)| !Path::new(path).exists()));
@@ -170,7 +170,7 @@ fn update(project: &Path, edit: impl FnOnce(&mut Settings) -> bool) -> Result<bo
     }
     let text = settings.to_text();
     write_private_atomic(&path, &text).map_err(|e| SettingsError(format!("{}: cannot write it ({e})", path.display())))?;
-    if let Some(state) = jev_shared::infrastructure::jsonl_log::state_dir() {
+    if let Some(state) = kael_shared::infrastructure::jsonl_log::state_dir() {
         record_written(&state, project, &text);
     }
     Ok(true)

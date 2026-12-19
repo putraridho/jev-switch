@@ -37,8 +37,8 @@ impl Acp {
                 if raw.as_object().is_some_and(|o| !o.is_empty()) { raw.clone() } else { json!({ "title": call["title"] }) },
             ),
         };
-        let input = jev_approval::infrastructure::tool_input_wire::tool_input_from_json(&input);
-        let summary = jev_approval::domain::review::describe(&tool, &input);
+        let input = kael_approval::infrastructure::tool_input_wire::tool_input_from_json(&input);
+        let summary = kael_approval::domain::review::describe(&tool, &input);
         vec![Event::PermissionRequest(PermissionRequest { id, tool, input, summary, blocked_path: None })]
     }
 

@@ -20,7 +20,7 @@ use crate::render::look::Look;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use jev_approval::application::extensions::Places;
+use kael_approval::application::extensions::Places;
 
 /// The only names a project's `.jev/config.env` may set.
 pub const PROJECT_KEYS: [&str; 3] = ["JEV_BELL", "DOWNGRADE_AFTER", "CODE_STRONG_THRESHOLD"];
@@ -101,7 +101,7 @@ impl Layered {
                         continue;
                     }
                 };
-                if let Some(instead) = jev_shared::domain::retired_settings::replacement(&key) {
+                if let Some(instead) = kael_shared::domain::retired_settings::replacement(&key) {
                     problems.push(format!("{source}: {key} is no longer read; use {instead}"));
                 } else if is_secret(&key) {
                     problems.push(format!("{source}: {key} is a secret and stays in ~/.kael.env"));
@@ -123,7 +123,7 @@ impl Layered {
         let user_text = user.and_then(|u| read(&u.join("config.env")));
         let mut notes = Vec::new();
         let profile_text = match (profile, user) {
-            (Some(name), _) if !jev_approval::application::extension_library::valid_name(name) => {
+            (Some(name), _) if !kael_approval::application::extension_library::valid_name(name) => {
                 notes.push(format!("profile `{name}` is not a usable name (lowercase letters, digits, - and _)"));
                 None
             }
@@ -140,7 +140,7 @@ impl Layered {
             }
             (None, _) => None,
         };
-        let project_text = read(&jev_shared::application::kael_paths::project_file(&places.project, "config.env"));
+        let project_text = read(&kael_shared::application::kael_paths::project_file(&places.project, "config.env"));
         let mut layers: Vec<(Source, &str)> = Vec::new();
         if let Some(t) = &user_text {
             layers.push((Source::User, t));

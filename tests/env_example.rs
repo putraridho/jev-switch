@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use jev_router::backend::infrastructure::gemini::gemini_cli::auth::AUTH_ENV_VARS;
-use jev_router::backend::infrastructure::grok::grok_cli::API_KEY_ENV;
+use kael::backend::infrastructure::gemini::gemini_cli::auth::AUTH_ENV_VARS;
+use kael::backend::infrastructure::grok::grok_cli::API_KEY_ENV;
 
 const EXAMPLE: &str = include_str!("../.kael.env.example");
 const REFERENCE: &str = include_str!("../docs/configuration.md");
@@ -110,5 +110,5 @@ fn every_setting_in_the_example_is_explained_in_the_reference() {
 fn copying_the_example_does_not_enable_optional_credentials_or_settings() {
     let active: Vec<_> = EXAMPLE.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
     assert_eq!(active, ["JEV_API_KEY="]);
-    assert_eq!(jev_router::shared::infrastructure::env_file::parse(EXAMPLE, "JEV_API_KEY"), None);
+    assert_eq!(kael::shared::infrastructure::env_file::parse(EXAMPLE, "JEV_API_KEY"), None);
 }

@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use jev_backend::{ProviderId, Usage};
-use jev_shared::Measurement;
+use kael_backend::{ProviderId, Usage};
+use kael_shared::Measurement;
 
 use crate::application::ports::UsageLedger;
 use crate::domain::usage_ledger::{Book, Held, Session, Spent};

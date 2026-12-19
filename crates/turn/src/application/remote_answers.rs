@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use jev_approval::domain::always_plan::{Offer, Settled};
-use jev_approval::domain::mode::Mode;
-use jev_approval::domain::question::{Answer as QuestionAnswer, QuestionRequest};
-use jev_backend::{self as backend, Event, PermissionRequest};
+use kael_approval::domain::always_plan::{Offer, Settled};
+use kael_approval::domain::mode::Mode;
+use kael_approval::domain::question::{Answer as QuestionAnswer, QuestionRequest};
+use kael_backend::{self as backend, Event, PermissionRequest};
 
 use crate::application::ports::{Answer, AskBoard, ElicitationReply, QuestionReply, SteerFilter, Ui};
 use crate::domain::failover::{Failover, NoRouteInfo};
@@ -230,8 +230,8 @@ impl<U: Ui + 'static> Ui for RemoteAnswers<U> {
 mod tests {
     use super::*;
     use crate::domain::open_ask::{AskKind, RemoteAnswer};
-    use jev_approval::domain::permission_request::Decision;
-    use jev_approval::domain::refusal::Refusal;
+    use kael_approval::domain::permission_request::Decision;
+    use kael_approval::domain::refusal::Refusal;
 
     /// A board in memory: what was posted, settled and withdrawn, and answers set by the test.
     #[derive(Default)]
@@ -361,7 +361,7 @@ mod tests {
 
     #[tokio::test]
     async fn questions_answered_on_the_board_close_the_terminal_card() {
-        use jev_approval::domain::question::{Question, QuestionOption};
+        use kael_approval::domain::question::{Question, QuestionOption};
         let board = Arc::new(Board::default());
         let (mut ui, _key, log) = rig(Arc::clone(&board));
         let q = Question { id: "release".into(), allow_other: true, header: "Release".into(), text: "Release as 1.41.0?".into(), options: vec![QuestionOption { value: "release-yes".into(), label: "Yes".into(), description: String::new() }], multi_select: false };

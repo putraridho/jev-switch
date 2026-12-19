@@ -6,11 +6,11 @@
 
 use std::path::Path;
 
-use jev_approval::domain::mode::Mode;
-use jev_approval::infrastructure::mode_store;
-use jev_routing::domain::decide::Pin;
-use jev_turn::domain::effort::EffortSetting;
-use jev_turn::domain::verify_mode::VerifyMode;
+use kael_approval::domain::mode::Mode;
+use kael_approval::infrastructure::mode_store;
+use kael_routing::domain::decide::Pin;
+use kael_turn::domain::effort::EffortSetting;
+use kael_turn::domain::verify_mode::VerifyMode;
 
 const MODEL_FILE: &str = "model";
 const EFFORT_FILE: &str = "effort";
@@ -42,7 +42,7 @@ fn read_trimmed(state_dir: &Path, file: &str) -> Option<String> {
 }
 
 fn write_pref(state_dir: &Path, file: &str, value: &str) -> std::io::Result<()> {
-    jev_shared::infrastructure::private_file::write_atomic(&state_dir.join(file), value)
+    kael_shared::infrastructure::private_file::write_atomic(&state_dir.join(file), value)
 }
 
 /// The kept value of `flag`, when there is one.
@@ -118,8 +118,8 @@ impl Saved {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_backend::Effort;
-    use jev_shared::ProviderId;
+    use kael_backend::Effort;
+    use kael_shared::ProviderId;
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("jev-prefs-{name}-{}", std::process::id()));
@@ -180,7 +180,7 @@ mod tests {
     fn everything_the_last_session_left_is_read_together() {
         let d = dir("saved");
         assert_eq!(Saved::load(&d), Saved::default());
-        jev_approval::application::mode_store::save(&jev_shared::infrastructure::system_host::SystemHost, &d, Mode::Plan).unwrap();
+        kael_approval::application::mode_store::save(&kael_shared::infrastructure::system_host::SystemHost, &d, Mode::Plan).unwrap();
         save_flag(&d, Flag::Orchestrate, false).unwrap();
         save_flag(&d, Flag::Thinking, true).unwrap();
         save_pin(&d, &Pin::Provider(ProviderId::Codex)).unwrap();

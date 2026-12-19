@@ -5,11 +5,11 @@
 use std::path::PathBuf;
 
 use crate::app::extension_cli::ExtAction;
-use jev_checks::interface::Builtin;
+use kael_checks::interface::Builtin;
 use crate::app::headless_output::OutputFormat;
-use jev_approval::domain::mode::Mode;
-use jev_routing::domain::decide::Pin;
-use jev_turn::domain::schedule::{Repeat, Schedule, ScheduleError};
+use kael_approval::domain::mode::Mode;
+use kael_routing::domain::decide::Pin;
+use kael_turn::domain::schedule::{Repeat, Schedule, ScheduleError};
 
 /// Where a one-shot prompt (`-p`) comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,10 +237,10 @@ where
             long if long.starts_with("--output-format=") => out.format = long["--output-format=".len()..].parse().map_err(UsageError)?,
             "--mode" => {
                 let Some(value) = it.next() else { return err("--mode needs a mode: ask, edit, plan or auto") };
-                out.mode = Some(value.parse().map_err(|e: jev_approval::domain::mode::UnknownMode| UsageError(e.to_string()))?);
+                out.mode = Some(value.parse().map_err(|e: kael_approval::domain::mode::UnknownMode| UsageError(e.to_string()))?);
             }
             long if long.starts_with("--mode=") => {
-                out.mode = Some(long["--mode=".len()..].parse().map_err(|e: jev_approval::domain::mode::UnknownMode| UsageError(e.to_string()))?);
+                out.mode = Some(long["--mode=".len()..].parse().map_err(|e: kael_approval::domain::mode::UnknownMode| UsageError(e.to_string()))?);
             }
             other => return err(format!("unknown option {other}")),
         }
@@ -456,7 +456,7 @@ mod tests {
 
     #[test]
     fn model_and_mode_set_how_the_session_starts() {
-        use jev_backend::ProviderId;
+        use kael_backend::ProviderId;
         assert_eq!(ok(&["--model", "codex"]).pin, Some(Pin::Provider(ProviderId::Codex)));
         assert_eq!(ok(&["-m", "opus", "proj"]).pin, Some(Pin::Model(ProviderId::Claude, "claude-opus-5-5".into())));
         assert_eq!(ok(&["--model=auto"]).pin, Some(Pin::Auto));

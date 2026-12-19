@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
-use jev_checks::domain::builtin::Builtin;
-use jev_checks::infrastructure::project_files::keeps;
+use kael_checks::domain::builtin::Builtin;
+use kael_checks::infrastructure::project_files::keeps;
 use serde::Deserialize;
 
 /// A kind of project, by its marker file.
@@ -159,7 +159,7 @@ pub fn detect(dir: &Path) -> Vec<Project> {
 
 #[cfg(test)]
 mod tests {
-    use jev_testkit::temp_folder::Dir;
+    use kael_testkit::temp_folder::Dir;
     use super::*;
 
     fn dir_with(files: &[(&str, &str)]) -> Dir {

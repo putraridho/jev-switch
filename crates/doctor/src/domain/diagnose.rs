@@ -10,11 +10,11 @@
 use std::cmp::Reverse;
 use std::path::PathBuf;
 
-use jev_providers::domain::availability::{Availability, State};
-use jev_providers::domain::funding::Fundings;
-use jev_providers::domain::login_hints::DEFAULT_ENV_PATH;
-use jev_providers::domain::readiness_view::ReadinessView;
-use jev_shared::ProviderId;
+use kael_providers::domain::availability::{Availability, State};
+use kael_providers::domain::funding::Fundings;
+use kael_providers::domain::login_hints::DEFAULT_ENV_PATH;
+use kael_providers::domain::readiness_view::ReadinessView;
+use kael_shared::ProviderId;
 
 pub mod claude_effort_checks;
 mod jev_service_checks;

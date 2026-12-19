@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 use std::sync::PoisonError;
 
-use jev_backend::ProviderId;
-use jev_catalog::domain::model_table::Usable;
+use kael_backend::ProviderId;
+use kael_catalog::domain::model_table::Usable;
 use crate::domain::availability::Availability;
 use crate::domain::reset_time::cooldowns::Cooldowns;
 use crate::domain::usability::usable_from;
@@ -33,7 +33,7 @@ impl Runtime {
     }
 
     /// The tokens a session may fill for `spec`: the window its backend reported, else the catalog's.
-    pub fn window_of(&self, spec: &jev_catalog::domain::model_table::ModelSpec) -> u64 {
+    pub fn window_of(&self, spec: &kael_catalog::domain::model_table::ModelSpec) -> u64 {
         self.windows.get(spec.provider, spec.id, &self.fundings.identity(spec.provider)).unwrap_or(spec.context_tokens)
     }
 

@@ -7,8 +7,8 @@ use crate::render as uifmt;
 use crate::repl::session::turn_race::{run_turn, Interrupt, TurnEnd};
 use crate::repl::session::{Flow, Io, Repl};
 use crate::views::status_facts as views;
-use jev_turn::application::turn_report::TurnReport;
-use jev_session::domain::turn_status::TurnStatus;
+use kael_turn::application::turn_report::TurnReport;
+use kael_session::domain::turn_status::TurnStatus;
 
 impl Repl {
     /// A message from the person: sent with the notes waiting for it, attachments said.
@@ -31,13 +31,13 @@ impl Repl {
     }
 
     /// Name the session with a model once it has an answer (see
-    /// [`jev_turn::application::engine::Engine::name_session`]); the front is told the new name.
+    /// [`kael_turn::application::engine::Engine::name_session`]); the front is told the new name.
     /// A failure is in the turn log and is tried again after the next turn.
     pub async fn name_session(&mut self) {
         if !self.engine.wants_session_name() {
             return;
         }
-        if let jev_turn::application::engine::Naming::Named(name) = self.engine.name_session().await {
+        if let kael_turn::application::engine::Naming::Named(name) = self.engine.name_session().await {
             if let Some(front) = self.console.front() {
                 front.send(crate::console::front::FrontMsg::SessionTitle(name));
             }
@@ -100,8 +100,8 @@ impl Repl {
         let files = report.changes.as_ref().map(views::turns::file_changes).unwrap_or_default();
         self.console.turn_end(&facts, &files);
         let outcome = if report.status == TurnStatus::Answered { "answered" } else { "failed" };
-        jev_approval::application::extension_hooks::runner::fire(self.engine.hooks(), jev_approval::application::extension_hooks::Event::TurnEnd, None, Some(outcome));
-        if bell_after(elapsed, jev_shared::infrastructure::env_file::lookup("JEV_BELL").as_deref()) {
+        kael_approval::application::extension_hooks::runner::fire(self.engine.hooks(), kael_approval::application::extension_hooks::Event::TurnEnd, None, Some(outcome));
+        if bell_after(elapsed, kael_shared::infrastructure::env_file::lookup("JEV_BELL").as_deref()) {
             self.console.bell();
         }
         let warning = report.changes.as_ref().and_then(|c| c.outside.warning());

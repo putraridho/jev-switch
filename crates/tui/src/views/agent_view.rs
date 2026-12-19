@@ -314,8 +314,8 @@ impl State {
 }
 
 /// The latest step of a worker as one line, for the digest's preview: no model is asked.
-pub fn latest_step(steps: &[jev_orchestration::domain::worker_step::WorkerStep]) -> Option<String> {
-    use jev_orchestration::domain::worker_step::WorkerStep as S;
+pub fn latest_step(steps: &[kael_orchestration::domain::worker_step::WorkerStep]) -> Option<String> {
+    use kael_orchestration::domain::worker_step::WorkerStep as S;
     let text = match steps.last()? {
         S::Tool(t) => format!("→ {t}"),
         S::Result { ok, text } => format!("{} {text}", if *ok { "✓" } else { "✗" }),

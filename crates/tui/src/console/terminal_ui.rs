@@ -30,17 +30,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use jev_backend::{self as backend, Decision, Event, PermissionRequest};
+use kael_backend::{self as backend, Decision, Event, PermissionRequest};
 use crate::console::front::{ApprovalAsk, Front, FrontMsg};
 use crate::input::line_editor as lineedit;
 use crate::input::line_editor::approval::AnswerKey;
-use jev_approval::domain::always_plan::{Offer, Settled};
-use jev_approval::domain::review::Review;
-use jev_approval::domain::{always_plan, review};
+use kael_approval::domain::always_plan::{Offer, Settled};
+use kael_approval::domain::review::Review;
+use kael_approval::domain::{always_plan, review};
 use crate::tty::terminal_guard as terminal;
 use crate::tty::terminal_guard::{Screen, StdScreen};
-use jev_turn::application::ports::{Answer, SteerFilter, Ui};
-use jev_turn::domain::failover::{Failover, NoRouteInfo};
+use kael_turn::application::ports::{Answer, SteerFilter, Ui};
+use kael_turn::domain::failover::{Failover, NoRouteInfo};
 use crate::render as uifmt;
 use crate::render::{FileChange, RouteFacts, Style, SummaryFacts};
 
@@ -80,7 +80,7 @@ pub struct ConsoleConfig {
 struct Pending {
     provider: String,
     model: String,
-    kind: jev_backend::ErrorKind,
+    kind: kael_backend::ErrorKind,
     discarded: bool,
 }
 

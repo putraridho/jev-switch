@@ -1,7 +1,7 @@
 //! Turns: what one prints, stopping with Ctrl-C, `-p`, `--every`, the bell and the pager.
 
 use super::*;
-use jev_session::domain::turn_status::TurnStatus;
+use kael_session::domain::turn_status::TurnStatus;
 use super::super::turn::bell_after;
 use super::super::pager::page;
 use super::super::turn_race::{press_outside_pager, run_turn};
@@ -150,7 +150,7 @@ async fn json_output_is_one_object_on_stdout_and_progress_stays_on_stderr() {
 
 #[tokio::test]
 async fn every_runs_the_prompt_again_until_the_times_are_done() {
-    use jev_turn::domain::schedule::{Repeat, Schedule};
+    use kael_turn::domain::schedule::{Repeat, Schedule};
     let mut r = rig("repeat", ANSWER);
     r.repl = Repl::new(
         r.repl.engine,

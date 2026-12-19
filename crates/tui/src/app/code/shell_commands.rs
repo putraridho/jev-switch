@@ -115,7 +115,7 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
 /// `kael ext ...`: no providers and no terminal setup, only the config folder.
 pub(super) fn ext_command(action: &crate::app::extension_cli::ExtAction, no_color: bool) -> i32 {
     let style = if no_color { Style::off() } else { Style::detect(std::io::stdout().is_terminal()) };
-    let Some(user) = jev_approval::application::extensions::config_dir(|n| std::env::var(n).ok()) else {
+    let Some(user) = kael_approval::application::extensions::config_dir(|n| std::env::var(n).ok()) else {
         eprintln!("kael: no config folder for extensions (HOME is not set; or set KAEL_CONFIG_DIR)");
         return 1;
     };
@@ -125,9 +125,9 @@ pub(super) fn ext_command(action: &crate::app::extension_cli::ExtAction, no_colo
 }
 
 /// `kael check <name> [args]`: run a shipped project check over the current folder.
-pub(super) fn check_command(check: jev_checks::interface::Builtin, args: &[String]) -> i32 {
+pub(super) fn check_command(check: kael_checks::interface::Builtin, args: &[String]) -> i32 {
     match std::env::current_dir() {
-        Ok(dir) => check.run(args, &dir, jev_checks::interface::PROGRAM).print(),
+        Ok(dir) => check.run(args, &dir, kael_checks::interface::PROGRAM).print(),
         Err(e) => {
             eprintln!("kael check: no current folder: {e}");
             1
@@ -139,12 +139,12 @@ pub(super) fn check_command(check: jev_checks::interface::Builtin, args: &[Strin
 /// a state folder to read.
 pub(super) fn agents_command(no_color: bool) -> i32 {
     let style = if no_color { Style::off() } else { Style::detect(std::io::stdout().is_terminal()) };
-    let Some(state) = jev_shared::infrastructure::jsonl_log::state_dir() else {
+    let Some(state) = kael_shared::infrastructure::jsonl_log::state_dir() else {
         eprintln!("kael agents: no state folder (HOME is not set)");
         return 1;
     };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-    let rows: Vec<crate::render::AgentRow> = jev_orchestration::infrastructure::worker_file::every_open_worker(&state)
+    let rows: Vec<crate::render::AgentRow> = kael_orchestration::infrastructure::worker_file::every_open_worker(&state)
         .into_iter()
         .map(|w| crate::render::AgentRow {
             id: w.worker_id,
@@ -167,10 +167,10 @@ pub(super) fn agents_command(no_color: bool) -> i32 {
 /// file the person reads first, report prints. Exit code 0, 1 on a file it cannot read or write.
 pub(super) fn trial_command(action: &crate::cli_args::TrialAction) -> i32 {
     use crate::cli_args::TrialAction;
-    use jev_turn::domain::trial_export as trial;
-    use jev_turn::infrastructure::trial_export as file;
-    let local = || match jev_shared::infrastructure::jsonl_log::state_dir() {
-        Some(state) => Ok(trial::export_rows(&jev_turn::infrastructure::audit::read(&jev_turn::infrastructure::audit::path_in(&state)))),
+    use kael_turn::domain::trial_export as trial;
+    use kael_turn::infrastructure::trial_export as file;
+    let local = || match kael_shared::infrastructure::jsonl_log::state_dir() {
+        Some(state) => Ok(trial::export_rows(&kael_turn::infrastructure::audit::read(&kael_turn::infrastructure::audit::path_in(&state)))),
         None => Err("no state folder (HOME is not set)".to_string()),
     };
     let result = match action {

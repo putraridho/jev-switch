@@ -2,12 +2,12 @@
 //! `/workflows`.
 
 use crate::render::Notice;
-use jev_doctor::infrastructure::gather_inputs::gather;
-use jev_doctor::domain::diagnose as doctor;
-use jev_approval::infrastructure::claude_settings_file;
-use jev_approval::domain::settings_document;
+use kael_doctor::infrastructure::gather_inputs::gather;
+use kael_doctor::domain::diagnose as doctor;
+use kael_approval::infrastructure::claude_settings_file;
+use kael_approval::domain::settings_document;
 use crate::permissions_command::PermissionsCmd;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 use crate::render as uifmt;
 use crate::repl::session::Repl;
 use crate::views::status_facts as views;
@@ -91,13 +91,13 @@ impl Repl {
             .state_dir
             .as_deref()
             .zip(conversation.as_deref())
-            .map(|(s, conversation)| jev_orchestration::infrastructure::worker_file::open_workers(s, &dir, conversation))
+            .map(|(s, conversation)| kael_orchestration::infrastructure::worker_file::open_workers(s, &dir, conversation))
             .unwrap_or_default()
             .into_iter()
             .map(|w| uifmt::OpenWorkerRow { id: w.worker_id, provider: w.provider, model: w.model, age_ms: now.saturating_sub(w.created_ms), running: w.running, shown: w.shown, merged: w.merged })
             .collect();
         let log = log::path_from_env("JEV_DELEGATE_LOG", "orchestration.jsonl");
-        let rows = log.map(|p| jev_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&p), &dir, 200)).unwrap_or_default();
+        let rows = log.map(|p| kael_orchestration::infrastructure::delegation_log::recent_delegations(std::path::Path::new(&p), &dir, 200)).unwrap_or_default();
         let day_ago = now.saturating_sub(24 * 60 * 60 * 1000);
         let today: Vec<_> = rows.iter().filter(|d| d.ts_ms >= day_ago).collect();
         let day = (today.len(), today.iter().filter(|d| d.ok).count(), today.iter().map(|d| d.wall_ms).sum());

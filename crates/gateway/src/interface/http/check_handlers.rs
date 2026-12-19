@@ -7,13 +7,13 @@ use std::sync::Arc;
 use axum::extract::{Json, State};
 use serde_json::{json, Value};
 
-use jev_catalog::domain::model_table::MODEL_TOP;
+use kael_catalog::domain::model_table::MODEL_TOP;
 use crate::application::app_state::App;
 use crate::domain::prompt_text::{is_harness_message, user_words};
 use crate::domain::stop_source::StopSource;
-use jev_judgment::domain::orchestration::Orchestration;
-use jev_orchestration::domain::orchestration_gate::{orch_gate, Gate};
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_judgment::domain::orchestration::Orchestration;
+use kael_orchestration::domain::orchestration_gate::{orch_gate, Gate};
+use kael_shared::infrastructure::jsonl_log as log;
 
 #[derive(serde::Deserialize)]
 pub(super) struct OrchCheck {
@@ -54,7 +54,7 @@ pub(super) async fn orchestrate_check(State(app): State<Arc<App>>, Json(c): Json
     };
     let mut route_tier = None;
     let mut hard_p = None;
-    if judgment.as_ref().is_some_and(|j| jev_orchestration::domain::orchestration_gate::passes(j, app.orch.cutoff)) {
+    if judgment.as_ref().is_some_and(|j| kael_orchestration::domain::orchestration_gate::passes(j, app.orch.cutoff)) {
         let want = app.router.code_want(&words, &c.context, 1).await;
         if !want.signals.is_null() {
             route_tier = Some(want.tier);

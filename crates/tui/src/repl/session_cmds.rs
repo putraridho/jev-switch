@@ -26,8 +26,8 @@ adding that line when it is missing. Finish with a two-line summary of what you 
 /// `.jev/checks` an older project has); a list the project already has is kept. Returns a
 /// summary of what happened.
 pub(super) fn scaffold_checks(dir: &Path) -> String {
-    let file = jev_checks::infrastructure::project_files::opt_in_file(dir);
-    match jev_checks::infrastructure::project_files::write_opt_in(dir) {
+    let file = kael_checks::infrastructure::project_files::opt_in_file(dir);
+    match kael_checks::infrastructure::project_files::write_opt_in(dir) {
         Ok(Some(file)) => format!("wrote {file}"),
         Ok(None) => format!("kept {file}"),
         Err(e) => format!("could not write {file}: {e}"),

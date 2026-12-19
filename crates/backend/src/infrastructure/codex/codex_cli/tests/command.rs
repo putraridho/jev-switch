@@ -47,7 +47,7 @@ use super::*;
 
     #[test]
     fn ask_and_plan_mode_run_read_only_and_only_plan_mode_never_asks() {
-        use jev_approval::domain::mode::Mode;
+        use kael_approval::domain::mode::Mode;
         let b = backend();
         let sandbox = |mode| b.sandbox_for(&TurnRequest { mode, ..req(None) }).to_string();
         assert_eq!(sandbox(Mode::Ask), "read-only", "every edit asks first");
@@ -62,7 +62,7 @@ use super::*;
 
     #[test]
     fn attached_mcp_server_goes_in_the_thread_config() {
-        use jev_approval::domain::mode::Mode;
+        use kael_approval::domain::mode::Mode;
         let mut b = CodexBackend::new("codex", "workspace-write");
         assert!(b.supports_mcp());
         assert_eq!(config(&b, &req(None))["mcp_servers"], serde_json::Value::Null);
@@ -106,7 +106,7 @@ use super::*;
         });
         let mut images = req(None);
         images.images = vec!["/tmp/proj/shot.png".into(), "/tmp/shot 10,30.png".into()];
-        let plan = TurnRequest { mode: jev_approval::domain::mode::Mode::Plan, ..req(Some("thread-1")) };
+        let plan = TurnRequest { mode: kael_approval::domain::mode::Mode::Plan, ..req(Some("thread-1")) };
         let actual = [
             case("fresh", &backend(), &req(None)),
             case("fresh_with_images", &backend(), &images),
@@ -115,7 +115,7 @@ use super::*;
             case("resumed_with_mcp", &with_mcp, &req(Some("thread-1"))),
         ]
         .concat();
-        let actual = jev_testkit::golden::mask(&actual, &[(&format!("\"{}\"", env!("CARGO_PKG_VERSION")), "\"<version>\"")]);
+        let actual = kael_testkit::golden::mask(&actual, &[(&format!("\"{}\"", env!("CARGO_PKG_VERSION")), "\"<version>\"")]);
         let (head, body) = GOLDEN.split_once('\n').unwrap();
         assert_eq!(head, MASKED);
         assert_eq!(body, actual);
@@ -142,7 +142,7 @@ use super::*;
 
     #[test]
     fn network_is_opened_only_when_asked_and_only_in_workspace_write() {
-        use jev_approval::domain::mode::Mode;
+        use kael_approval::domain::mode::Mode;
         let has = |b: &CodexBackend, request: &TurnRequest| config(b, request)["sandbox_workspace_write"]["network_access"] == true;
         let on = backend().with_network(true);
         for session in [None, Some("thread")] {
@@ -212,7 +212,7 @@ use super::*;
             let roots = roots_of(&on, &at(&main, session)).unwrap_or_default();
             assert_eq!(roots, std::slice::from_ref(&main_git), "new and resumed turns name the repository's git folder once");
             let mut plan = at(&main, session);
-            plan.mode = jev_approval::domain::mode::Mode::Plan;
+            plan.mode = kael_approval::domain::mode::Mode::Plan;
             assert_eq!(roots_of(&on, &plan), None, "plan mode stays read-only");
         }
         let wt = roots_of(&on, &at(&repo.root.join("wt"), None)).unwrap_or_default();

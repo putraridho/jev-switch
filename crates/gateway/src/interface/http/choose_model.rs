@@ -3,7 +3,7 @@
 use axum::http::HeaderMap;
 use serde_json::{json, Value};
 
-use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG, MODEL_TOP};
+use kael_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG, MODEL_TOP};
 use crate::application::app_state::App;
 use crate::application::session_state::SessionState;
 use crate::domain::model_choice::{allowed_tier, asked_tier, is_alias, TIERS};
@@ -11,10 +11,10 @@ use crate::domain::orchestration_brief::strip_orchestrate_block;
 use crate::domain::prompt_text::{is_harness_message, user_words};
 use crate::infrastructure::orchestration_brief::is_orchestrated;
 use crate::infrastructure::prompt_text::{last_user_prompt, recent_context};
-use jev_routing::domain::prompt_route::PromptRoute;
-use jev_routing::domain::route_intent::RouteIntent;
-use jev_shared::infrastructure::env_file;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_routing::domain::prompt_route::PromptRoute;
+use kael_routing::domain::route_intent::RouteIntent;
+use kael_shared::infrastructure::env_file;
+use kael_shared::infrastructure::jsonl_log as log;
 
 use super::proxy_handler::header;
 

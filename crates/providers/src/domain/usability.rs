@@ -3,9 +3,9 @@
 
 use std::collections::HashSet;
 
-use jev_backend::ProviderId;
-use jev_catalog::domain::model_table as catalog;
-use jev_catalog::domain::model_table::{Allowances, Usable};
+use kael_backend::ProviderId;
+use kael_catalog::domain::model_table as catalog;
+use kael_catalog::domain::model_table::{Allowances, Usable};
 use crate::domain::availability;
 use crate::domain::availability::{Availability, State};
 use crate::domain::reset_time::cooldowns::Cooldowns;

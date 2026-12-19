@@ -128,7 +128,7 @@ fn left_and_right_go_to_the_other_workers_when_the_box_is_empty() {
 
 #[test]
 fn what_is_typed_in_a_running_workers_view_goes_to_that_worker() {
-    use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+    use kael_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
     let mut a = app();
     screen(&mut a);
     a.open_worker("w7-1");
@@ -163,7 +163,7 @@ fn what_is_typed_in_a_running_workers_view_goes_to_that_worker() {
 
 #[test]
 fn careless_typing_in_a_workers_view_still_does_what_was_meant() {
-    use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+    use kael_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
     let mut a = app();
     screen(&mut a);
     a.open_worker("w7-1");

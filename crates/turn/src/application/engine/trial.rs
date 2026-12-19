@@ -4,8 +4,8 @@
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use jev_routing::domain::decide::{Pin, PinOrigin};
-use jev_shared::domain::trial::{Arm, Judge, Override, TrialFacts};
+use kael_routing::domain::decide::{Pin, PinOrigin};
+use kael_shared::domain::trial::{Arm, Judge, Override, TrialFacts};
 
 use crate::application::judged::Judged;
 use crate::application::turn_report::TurnReport;
@@ -87,7 +87,7 @@ impl Engine {
 
     /// After a turn: whether it switched provider, and the facts kept for its audit line.
     pub(super) fn end_trial_turn(&mut self, mut facts: TrialFacts, report: &TurnReport) {
-        let answered = report.provider.filter(|_| report.status == jev_session::domain::turn_status::TurnStatus::Answered);
+        let answered = report.provider.filter(|_| report.status == kael_session::domain::turn_status::TurnStatus::Answered);
         facts.switched_provider = self.trial.switched_to(answered);
         self.trial.last = facts;
     }
@@ -112,7 +112,7 @@ impl Engine {
         let Some(pin) = self.trial.take_draw(draw, session) else { return };
         self.pin = pin;
         self.pin_origin = PinOrigin::User;
-        let check = jev_shared::domain::kael_names::project_file_with(&self.dir, CHECK_NAME, &|p| self.host.exists(p));
+        let check = kael_shared::domain::kael_names::project_file_with(&self.dir, CHECK_NAME, &|p| self.host.exists(p));
         self.trial.check = self.host.read_text(&check).ok().as_deref().and_then(TrialState::check_from);
     }
 

@@ -1179,7 +1179,7 @@ evidence, not by hand.
 measured evidence for video` when nothing measured the models you can use.
 - **To update it:** add the page to `sources.rs` (evaluator, link, the page's date, independent or
   vendor), add or change the rows in `figures.rs` (prices and costs in `families.rs`), and run
-  `cargo test -p jev-catalog`, which checks every figure names a known model and source. Enter
+  `cargo test -p kael-catalog`, which checks every figure names a known model and source. Enter
   only numbers the page shows; a model without one ranks as unmeasured, which is the honest
   answer. As of December 2026, Gemini 4 Neon's window in Antigravity is 512K (Antigravity's model
   docs; the model card's 1M is the API's), and Gemini 4 Argon and 3.8 Flash are on Antigravity's

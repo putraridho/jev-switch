@@ -20,7 +20,7 @@ use crate::infrastructure::gemini::gemini_cli::errors::inline_quota_notice;
 use crate::infrastructure::gemini::gemini_cli::stream_events::finish_or_empty;
 use crate::infrastructure::image_file::inline_images;
 use crate::{Event, Measurement, McpAttachment, TurnRequest, Usage};
-use jev_approval::domain::mode::Mode;
+use kael_approval::domain::mode::Mode;
 
 /// Which CLI is on the other end. Only what genuinely differs branches on it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -429,7 +429,7 @@ impl Acp {
         let mut out: Vec<Event> = self.thought_so_far().into_iter().collect();
         out.extend(self.results_in_order(true));
         out.extend(self.piece_so_far());
-        out.extend(jev_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint));
+        out.extend(kael_shared::domain::background::notice(running, false).filter(|_| running > 0).map(Event::Hint));
         if let Some(usage) = prompt_usage::reported(&result["usage"], self.usage.context_tokens,
                 self.usage.window_tokens) {
             self.usage = usage;

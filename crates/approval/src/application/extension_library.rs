@@ -13,8 +13,8 @@
 
 use std::path::{Path, PathBuf};
 
-use jev_shared::application::kael_paths;
-use jev_shared::domain::kael_names;
+use kael_shared::application::kael_paths;
+use kael_shared::domain::kael_names;
 
 use crate::domain::extension_frontmatter as frontmatter;
 use crate::domain::extension_frontmatter::Meta;

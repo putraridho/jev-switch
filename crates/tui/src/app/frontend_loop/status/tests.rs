@@ -8,7 +8,7 @@ fn status_bar_git_commands_disable_repo_programs() {
     for args in [&["rev-parse", "--abbrev-ref", "HEAD"][..], &["status", "--porcelain"][..]] {
         let command = git_command(dir, args);
         let actual: Vec<_> = command.get_args().collect();
-        let hardening = jev_shared::infrastructure::git_guard::no_repo_programs(dir);
+        let hardening = kael_shared::infrastructure::git_guard::no_repo_programs(dir);
         let expected: Vec<_> = hardening.iter().map(String::as_str).chain(args.iter().copied()).map(std::ffi::OsStr::new).collect();
         assert_eq!(actual, expected);
     }
@@ -19,7 +19,7 @@ fn status_bar_git_commands_disable_repo_programs() {
 fn status_bar_does_not_run_repo_fsmonitor() {
     use std::os::unix::fs::PermissionsExt;
 
-    let repo = jev_shared::infrastructure::git_guard::scratch::Repo::new("fsmonitor");
+    let repo = kael_shared::infrastructure::git_guard::scratch::Repo::new("fsmonitor");
     repo.git(&["commit", "--allow-empty", "-qm", "init"]);
     let (script, marker) = (repo.path.join(".git/fsmonitor-test.sh"), repo.marker());
     std::fs::write(&script, format!("#!/bin/sh\nprintf x > {}\n", marker.display())).unwrap();
@@ -32,7 +32,7 @@ fn status_bar_does_not_run_repo_fsmonitor() {
     assert!(marker.exists(), "without the override the fsmonitor runs (the test is real)");
 }
 
-fn attempt(id: &str, provider: &str, part: &str, ok: bool, attempt: u32, wall_ms: u64) -> jev_orchestration::infrastructure::delegation_log::Delegation {
+fn attempt(id: &str, provider: &str, part: &str, ok: bool, attempt: u32, wall_ms: u64) -> kael_orchestration::infrastructure::delegation_log::Delegation {
     let row = serde_json::json!({
         "ts_ms": 10, "provider": provider, "model": "m", "ok": ok, "error_kind": if ok { None } else { Some("quota") },
         "error": if ok { None } else { Some("agy hit its limit\nmore") }, "wall_ms": wall_ms, "kind": "delegate",
@@ -43,7 +43,7 @@ fn attempt(id: &str, provider: &str, part: &str, ok: bool, attempt: u32, wall_ms
 
 #[test]
 fn a_failed_attempt_becomes_a_struck_chip_with_its_reason() {
-    use jev_orchestration::domain::worker_part::WorkerState;
+    use kael_orchestration::domain::worker_part::WorkerState;
     let chips = super::failed_chips(vec![attempt("w7-2", "gemini", "docs", false, 1, 41_000), attempt("w7-1", "codex", "tests", true, 1, 9)]);
     assert_eq!(chips.len(), 1);
     let c = &chips[0];

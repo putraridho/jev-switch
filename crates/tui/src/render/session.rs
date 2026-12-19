@@ -385,7 +385,7 @@ pub fn why_text(route: Option<&RouteFacts>, pin: &str, routing_on: bool, width: 
 
 /// `/why`'s team score: the gate's `multi_part` score as a dot meter against the orchestration
 /// line, then what was decided and why.
-fn team_score_rows(t: &jev_orchestration::domain::orchestration_gate::TeamScore, width: usize, lk: &Look) -> Vec<String> {
+fn team_score_rows(t: &kael_orchestration::domain::orchestration_gate::TeamScore, width: usize, lk: &Look) -> Vec<String> {
     use crate::views::agent_orch::decision::Decision;
     let score = t.multi_part.clamp(0.0, 1.0);
     let cmp = if score >= t.cutoff { "≥" } else { "<" };
@@ -481,10 +481,10 @@ pub fn terminal_setup_text(f: &TerminalSetupFacts, style: Style) -> String {
 /// `/mcp`: the MCP servers configured across ready providers, as a section and a table cut
 /// to `width`. Names come from config files, so each cell is one plain line, and the name
 /// column is capped so one long name cannot push the others off the row.
-pub fn mcp_text(servers: &[jev_backend::infrastructure::mcp_discovery::McpRow], style: Style, width: usize) -> String {
+pub fn mcp_text(servers: &[kael_backend::infrastructure::mcp_discovery::McpRow], style: Style, width: usize) -> String {
     let lk = Look::new(style);
     let width = width.max(crate::render::MIN_WIDTH);
-    let grouped = jev_backend::infrastructure::mcp_server::group(servers);
+    let grouped = kael_backend::infrastructure::mcp_server::group(servers);
     let count = crate::render::text::plural(grouped.len(), "server", "servers");
     let mut lines = vec![look::menu_top("mcp servers", &count, width, &lk)];
     if grouped.is_empty() {
@@ -648,7 +648,7 @@ mod tests {
 
     #[test]
     fn why_draws_the_team_score_against_the_orchestration_line() {
-        use jev_orchestration::domain::orchestration_gate::{TeamScore, TeamVerdict};
+        use kael_orchestration::domain::orchestration_gate::{TeamScore, TeamVerdict};
         let r = RouteFacts {
             provider: "codex".into(),
             model: "gpt-6.1-sol".into(),
@@ -696,10 +696,10 @@ mod tests {
         assert!(empty.contains("No MCP servers configured"), "{empty}");
         assert!(empty.lines().all(|l| display_width(l) <= 80), "{empty}");
 
-        let rows = [jev_backend::infrastructure::mcp_discovery::McpRow::new(
+        let rows = [kael_backend::infrastructure::mcp_discovery::McpRow::new(
             "test-server",
-            jev_backend::infrastructure::mcp_discovery::McpScope::Claude,
-            jev_backend::infrastructure::mcp_discovery::McpTransport::Http,
+            kael_backend::infrastructure::mcp_discovery::McpScope::Claude,
+            kael_backend::infrastructure::mcp_discovery::McpTransport::Http,
             "https://example.com/mcp",
         )];
         let populated = mcp_text(&rows, OFF, 80);
@@ -710,7 +710,7 @@ mod tests {
         assert!(populated.contains("/mcp login"), "{populated}");
         assert_eq!(crate::render::strip_ansi(&mcp_text(&rows, ON, 80)), populated);
 
-        let wild = [jev_backend::infrastructure::mcp_discovery::McpRow { name: format!("a\tb\rc{}", "n".repeat(300)), ..rows[0].clone() }];
+        let wild = [kael_backend::infrastructure::mcp_discovery::McpRow { name: format!("a\tb\rc{}", "n".repeat(300)), ..rows[0].clone() }];
         for w in [20, 40, 80] {
             let text = mcp_text(&wild, ON, w);
             for l in text.lines() {

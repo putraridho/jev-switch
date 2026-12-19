@@ -1,5 +1,5 @@
 use super::{Billing, ModelSpec, TaskType, Tier};
-use jev_shared::ProviderId;
+use kael_shared::ProviderId;
 
 /// Cheap model for confidently-simple turns.
 pub const MODEL_CHEAP: &str = "claude-haiku-5-5";

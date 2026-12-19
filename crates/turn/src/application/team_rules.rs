@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use jev_approval::domain::profile::Profile;
-use jev_routing::domain::decide::Pin;
+use kael_approval::domain::profile::Profile;
+use kael_routing::domain::decide::Pin;
 
 /// Where the file is, relative to the project. A project from before the rename keeps its
 /// `.jev/team.json` ([`path_in`]).
@@ -79,7 +79,7 @@ impl TeamError {
     }
 
     fn in_project(self, project: &Path) -> Self {
-        Self(self.0, file_in(jev_shared::application::kael_paths::project_folder_name(project)))
+        Self(self.0, file_in(kael_shared::application::kael_paths::project_folder_name(project)))
     }
 }
 
@@ -92,7 +92,7 @@ impl std::fmt::Display for TeamError {
 /// The team file of `project`: `.kael/team.json`, or the `.jev/team.json` a project from
 /// before the rename committed.
 pub fn path_in(project: &Path) -> PathBuf {
-    jev_shared::application::kael_paths::project_file(project, "team.json")
+    kael_shared::application::kael_paths::project_file(project, "team.json")
 }
 
 /// The team file's name relative to a project whose settings folder is `folder`, for messages.

@@ -6,8 +6,8 @@
 //! never used while the ask holds, unless a stronger ask names it: "use opus" for one turn
 //! runs Opus even when the session said "never use claude", and Sonnet stays ruled out.
 
-use jev_catalog::domain::model_table::models;
-use jev_shared::ProviderId;
+use kael_catalog::domain::model_table::models;
+use kael_shared::ProviderId;
 
 use crate::domain::decide::Pin;
 use crate::domain::prompt_route::{named, runs, Asks, Avoided, PromptRoute};

@@ -4,11 +4,11 @@
 //! set, the first turn of every session draws a side of the trial at random, and the person
 //! never chooses. The control side pins that model for the session; the treatment side routes
 //! automatically. `off` or no value runs no trial. The facts each turn records are in
-//! [`jev_shared::domain::trial`].
+//! [`kael_shared::domain::trial`].
 
-use jev_routing::domain::decide::Pin;
-use jev_shared::domain::trial::{Arm, TrialFacts};
-use jev_shared::ProviderId;
+use kael_routing::domain::decide::Pin;
+use kael_shared::domain::trial::{Arm, TrialFacts};
+use kael_shared::ProviderId;
 
 /// The setting that turns a trial on.
 pub const SETTING: &str = "JEV_TRIAL";
@@ -33,7 +33,7 @@ impl TrialSetting {
     /// model or provider `/model` accepts, and not `auto`, which is the other side of the trial.
     pub fn parse(value: Option<&str>) -> Result<Self, String> {
         let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else { return Ok(Self::Off) };
-        if jev_shared::domain::switch::switched_off(Some(value)) {
+        if kael_shared::domain::switch::switched_off(Some(value)) {
             return Ok(Self::Off);
         }
         match Pin::parse(value)? {

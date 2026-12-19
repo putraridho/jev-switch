@@ -1,7 +1,7 @@
 //! The DeepSeek probe: the DeepSeek Harness (`dsh`) plus a key, or the `claude` CLI plus a key.
 
 use super::{avail, Availability, State};
-use jev_backend::ProviderId;
+use kael_backend::ProviderId;
 
 /// DeepSeek is served by `dsh` when it is installed, and falls back to the `claude` CLI pointed
 /// at another API. Both need the API key.

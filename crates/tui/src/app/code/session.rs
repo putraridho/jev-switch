@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use crate::cli_args::Args;
 use crate::console::terminal_ui::{Console, CLEAR_SCREEN};
 use crate::console::front::FrontMsg;
-use jev_session::infrastructure::session_file;
+use kael_session::infrastructure::session_file;
 use crate::input::line_editor as lineedit;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 use crate::app::preferences::Saved;
 use crate::app::startup_timeline::{Phase, Timeline};
 use crate::repl::session::turn_race::SigInt;
@@ -98,7 +98,7 @@ pub(super) fn startup(repl: &mut Repl, args: &Args, term: &Term, console: &Conso
     let (style, width, now) = (term.out_style, term.width, log::now_ms());
     let rows = views::providers::avail_rows(&repl.engine.runtime, now);
     console.out(&views::startup::banner(repl.engine.dir(), home, repl.engine.enabled(), &rows, style, width));
-    if let Some(notice) = state_dir.and_then(|d| jev_turn::infrastructure::inflight::recovery_notice(d, repl.engine.dir())) {
+    if let Some(notice) = state_dir.and_then(|d| kael_turn::infrastructure::inflight::recovery_notice(d, repl.engine.dir())) {
         console.out(&format!("  {}", crate::render::notice(crate::render::Notice::NeedsYou, notice.trim_start(), style)));
     }
     if repl.engine.hooks().settings_changed {

@@ -104,7 +104,7 @@ impl CodexBackend {
         Some(reply(&pending.id, mcp_elicitation_wire::result(&req.kind, answer)))
     }
 
-    pub(in super::super) fn question_answer(&self, req: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) -> Option<String> {
+    pub(in super::super) fn question_answer(&self, req: &kael_approval::domain::question::QuestionRequest, answers: &[kael_approval::domain::question::Answer]) -> Option<String> {
         let mut state = self.state();
         if state.pending.get(&req.id)?.method != USER_INPUT { return None; }
         let pending = state.pending.remove(&req.id)?;
@@ -130,8 +130,8 @@ fn reply(id: &Value, result: Value) -> String {
 }
 
 fn permission(id: String, tool: &str, input: Value, blocked_path: Option<String>) -> PermissionRequest {
-    let input = jev_approval::infrastructure::tool_input_wire::tool_input_from_json(&input);
-    let summary = jev_approval::domain::review::describe(tool, &input);
+    let input = kael_approval::infrastructure::tool_input_wire::tool_input_from_json(&input);
+    let summary = kael_approval::domain::review::describe(tool, &input);
     PermissionRequest { id, tool: tool.to_string(), input, summary, blocked_path }
 }
 

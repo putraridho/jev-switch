@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jev_backend::{Approver, Decision, PermissionRequest};
+use kael_backend::{Approver, Decision, PermissionRequest};
 use tokio::sync::oneshot;
 
 use crate::application::delegator::Delegator;

@@ -151,7 +151,7 @@ fn the_mode_word_is_erased_and_typed_in_the_footer() {
     a.motion = Motion::MOVING;
     let t0 = Instant::now();
     a.observe(t0);
-    a.mode = jev_approval::domain::mode::Mode::Plan;
+    a.mode = kael_approval::domain::mode::Mode::Plan;
     a.observe(t0);
     let footer = |t: Instant| strip_ansi(render(&a, 80, t, ON).rows.last().unwrap());
     assert!(footer(t0 + ms(17)).starts_with("ED "), "{:?}", footer(t0 + ms(17)));

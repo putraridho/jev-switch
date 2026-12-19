@@ -74,7 +74,7 @@ impl GrokBackend {
     /// Grok Build with the user's own login or `XAI_API_KEY`; the binary can be
     /// overridden with `GROK_BIN`.
     pub fn grok() -> Self {
-        Self::new(jev_shared::infrastructure::env_file::lookup("GROK_BIN").unwrap_or_else(|| "grok".into()))
+        Self::new(kael_shared::infrastructure::env_file::lookup("GROK_BIN").unwrap_or_else(|| "grok".into()))
     }
 }
 

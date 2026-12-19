@@ -1,8 +1,8 @@
 use super::*;
-use jev_catalog::domain::model_table::{default_chain, find, Tier};
+use kael_catalog::domain::model_table::{default_chain, find, Tier};
 
 fn spec(id: &str) -> &'static ModelSpec {
-    jev_catalog::domain::model_table::models().iter().find(|m| m.id == id).unwrap()
+    kael_catalog::domain::model_table::models().iter().find(|m| m.id == id).unwrap()
 }
 
 fn rec(accepted: u32, verified: u32, tokens: Option<u64>) -> TrackRecord {

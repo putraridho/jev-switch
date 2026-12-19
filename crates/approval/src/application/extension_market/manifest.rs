@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::{fail, Manifest, MarketError, ALLOWED_DIRS, MANIFEST, OLD_MANIFEST};
 use crate::application::extension_library::valid_name;
-use jev_shared::domain::sha256;
+use kael_shared::domain::sha256;
 
 /// A manifest path that stays inside the extension and in a folder extensions may use.
 pub(super) fn checked_path(rel: &str) -> Result<PathBuf, MarketError> {

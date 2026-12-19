@@ -29,19 +29,19 @@ use anyhow::{Context, Result};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use jev_router::catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG};
-use jev_router::shared::ProviderId;
-use jev_router::catalog::domain::model_table as catalog;
-use jev_router::catalog::domain::model_table::{Allowances, Overrides, Usable};
-use jev_router::routing::domain::decide as routing;
-use jev_router::routing::domain::decide::{Pin, RouteInput, RoutingState, Signals};
-use jev_router::judgment::application::judge::Router;
-use jev_router::judgment::domain::security::security_level;
-use jev_router::judgment::domain::thresholds::CODE_STRONG_THRESHOLD;
-use jev_router::judgment::domain::want::Decision;
+use kael::catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG};
+use kael::shared::ProviderId;
+use kael::catalog::domain::model_table as catalog;
+use kael::catalog::domain::model_table::{Allowances, Overrides, Usable};
+use kael::routing::domain::decide as routing;
+use kael::routing::domain::decide::{Pin, RouteInput, RoutingState, Signals};
+use kael::judgment::application::judge::Router;
+use kael::judgment::domain::security::security_level;
+use kael::judgment::domain::thresholds::CODE_STRONG_THRESHOLD;
+use kael::judgment::domain::want::Decision;
 
 const TIERS: [&str; 3] = [MODEL_CHEAP, MODEL_MID, MODEL_STRONG];
-use jev_router::judgment::infrastructure::typesafe_http::TypeSafe;
+use kael::judgment::infrastructure::typesafe_http::TypeSafe;
 
 const CONCURRENCY: usize = 8;
 
@@ -99,7 +99,7 @@ impl ProviderSetup {
             claude.map(|id| (ProviderId::Claude, id)).chain(codex.into_iter().map(|id| (ProviderId::Codex, id))),
         );
         let credits = std::env::var("ROUTE_CREDITS").is_ok_and(|v| !v.is_empty() && v != "0");
-        Self { usable, allow: Allowances { credits, per_token: false }, overrides: jev_router::catalog::application::chain_overrides::from_host(&jev_router::shared::infrastructure::system_host::SystemHost) }
+        Self { usable, allow: Allowances { credits, per_token: false }, overrides: kael::catalog::application::chain_overrides::from_host(&kael::shared::infrastructure::system_host::SystemHost) }
     }
 }
 
@@ -184,7 +184,7 @@ async fn main() -> Result<()> {
     let provider_mode = std::env::var("ROUTE_MODE").as_deref() == Ok("provider");
     let as_json = std::env::var("ROUTE_JSON").is_ok_and(|v| !v.is_empty() && v != "0");
     let setup = Arc::new(ProviderSetup::from_env());
-    let router = Arc::new(Router::new(TypeSafe::from_env()?, threshold).with_jev_timeout_from(&jev_router::shared::infrastructure::system_host::SystemHost).with_strong_threshold(strong));
+    let router = Arc::new(Router::new(TypeSafe::from_env()?, threshold).with_jev_timeout_from(&kael::shared::infrastructure::system_host::SystemHost).with_strong_threshold(strong));
     let sem = Arc::new(Semaphore::new(CONCURRENCY));
     let mut tasks = JoinSet::new();
     for (i, Item { id, category: cat, prompt, context }) in prompts.into_iter().enumerate() {

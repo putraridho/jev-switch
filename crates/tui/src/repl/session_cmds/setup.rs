@@ -4,11 +4,11 @@ use crate::render::Notice;
 use super::{clip, tilde};
 use std::path::{Path, PathBuf};
 
-use jev_approval::domain::settings_document;
+use kael_approval::domain::settings_document;
 use crate::repl::session::{Io, Repl};
-use jev_shared::infrastructure::env_file as envfile;
+use kael_shared::infrastructure::env_file as envfile;
 use crate::app::host;
-use jev_shared::infrastructure::jsonl_log as log;
+use kael_shared::infrastructure::jsonl_log as log;
 use crate::tty::terminal_setup as termsetup;
 use crate::tty::terminal_setup::{Installed, TermEnv};
 use crate::render as uifmt;

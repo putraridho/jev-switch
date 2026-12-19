@@ -1,9 +1,9 @@
 //! The aliases Claude Code asks for, and the four real models the gateway can swap in for them.
 
-use jev_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG, MODEL_TOP};
-use jev_routing::domain::decide::Pin;
-use jev_routing::domain::route_intent::RouteIntent;
-use jev_shared::ProviderId;
+use kael_catalog::domain::model_table::{MODEL_CHEAP, MODEL_MID, MODEL_STRONG, MODEL_TOP};
+use kael_routing::domain::decide::Pin;
+use kael_routing::domain::route_intent::RouteIntent;
+use kael_shared::ProviderId;
 
 /// The model `kael-claude` selects in Claude Code.
 pub const ALIAS: &str = "kael";
@@ -40,7 +40,7 @@ pub fn allowed_tier(asked: &RouteIntent, tier: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_routing::domain::prompt_route::PromptRoute;
+    use kael_routing::domain::prompt_route::PromptRoute;
 
     #[test]
     fn the_model_answers_to_its_name_and_its_older_one() {
