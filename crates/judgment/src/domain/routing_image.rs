@@ -8,29 +8,19 @@
 //! where its words may be the whole ask, and only the first one that can be made to fit.
 //! A picture larger than Jev takes, such as a Retina screenshot, is scaled down to fit first.
 
-/// The picture formats Jev takes, named as its `assets` want them.
+/// The picture formats Jev takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageFormat {
     Png,
     Jpeg,
 }
 
-impl ImageFormat {
-    /// The `format` value of a Jev image asset.
-    pub fn wire_name(self) -> &'static str {
-        match self {
-            Self::Png => "png",
-            Self::Jpeg => "jpeg",
-        }
-    }
-}
-
-/// One picture ready to send with a routing question.
+/// One picture ready to send with a routing question: within Jev's limits and Kael's
+/// [`SENT_BYTES_MOST`]. How it is written on the wire is the transport's business.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoutingImage {
     pub format: ImageFormat,
-    /// The file's bytes as base64.
-    pub data_base64: String,
+    pub bytes: Vec<u8>,
 }
 
 /// Jev's limits on one picture (TypeSafe's image guide, 2026-12-18): each side 280 to 1568
@@ -40,19 +30,19 @@ pub const SIDE_MOST: u32 = 1568;
 pub const PIXELS_FEWEST: u64 = 78_400;
 pub const PIXELS_MOST: u64 = 2_458_624;
 pub const BYTES_MOST: u64 = 16 * 1024 * 1024;
-/// Largest file sent with a routing question, well under Jev's own limit: the judgment has
-/// 3 seconds (`JEV_TIMEOUT_MS`), and a 16 MiB upload, 21 MiB as base64, would use them up on
-/// an ordinary connection and leave the turn unrouted. A screenshot that fits Jev's sides is
-/// usually well under 1 MiB.
-pub const SENT_BYTES_MOST: u64 = 4 * 1024 * 1024;
+/// Largest picture sent with a routing question, far under Jev's own limit: the upload and
+/// Jev's answer share one 3-second wait (`JEV_TIMEOUT_MS`), and a turn whose judgment runs
+/// out is not routed. 1 MiB is about 1.4 MB as base64, about a second on a 10 Mbit/s uplink.
+/// A larger picture is re-encoded as a JPEG; a 1568-pixel screenshot comes out well under.
+pub const SENT_BYTES_MOST: u64 = 1024 * 1024;
 
 /// Most words a prompt may have and still be sent with its picture.
 const WORDS_MOST: usize = 12;
 /// A prompt this short is vague whatever its words ("help", "fix", "what now").
 const WORDS_ALWAYS: usize = 4;
 /// Words that point at something shown rather than say what it is.
-const POINTING: [&str; 14] =
-    ["this", "that", "these", "those", "here", "it", "above", "shown", "screenshot", "screen", "picture", "image", "pic", "see"];
+const POINTING: [&str; 15] =
+    ["this", "that", "these", "those", "here", "it", "above", "shown", "attached", "screenshot", "screen", "picture", "image", "pic", "see"];
 
 /// Whether `prompt` is short and vague enough that a picture attached to it may hold the ask:
 /// at most [`WORDS_MOST`] words, not counting `[image: …]` marks, and either at most
@@ -118,16 +108,10 @@ const SHRUNK_QUALITY: u8 = 85;
 /// each side is at most [`SIDE_MOST`], and sent as a JPEG. A picture that fits but is over
 /// [`SENT_BYTES_MOST`] is re-encoded as a JPEG at its own size.
 pub fn prepare(data: &[u8]) -> Result<RoutingImage, LeftOut> {
-    let (format, bytes) = prepared(data)?;
-    Ok(RoutingImage { format, data_base64: kael_shared::domain::base64::encode(&bytes) })
-}
-
-/// [`prepare`] before base64: the format and bytes that are sent.
-fn prepared(data: &[u8]) -> Result<(ImageFormat, std::borrow::Cow<'_, [u8]>), LeftOut> {
     let (format, width, height) = read_header(data).ok_or(LeftOut::NotPngOrJpeg)?;
     let bytes = data.len() as u64;
     if check(data).is_ok() && bytes <= SENT_BYTES_MOST {
-        return Ok((format, std::borrow::Cow::Borrowed(data)));
+        return Ok(RoutingImage { format, bytes: data.to_vec() });
     }
     let (to_width, to_height) = fitted(width, height).ok_or(LeftOut::CannotFit { width, height })?;
     if bytes > BYTES_MOST || u64::from(width) * u64::from(height) > DECODED_PIXELS_MOST {
@@ -137,11 +121,12 @@ fn prepared(data: &[u8]) -> Result<(ImageFormat, std::borrow::Cow<'_, [u8]>), Le
     if jpeg.len() as u64 > SENT_BYTES_MOST {
         return Err(LeftOut::Unreadable);
     }
-    Ok((ImageFormat::Jpeg, std::borrow::Cow::Owned(jpeg)))
+    Ok(RoutingImage { format: ImageFormat::Jpeg, bytes: jpeg })
 }
 
 /// The size a `width` by `height` picture is sent at: the same when it fits Jev's sides, else
-/// scaled down by one factor so the longer side is [`SIDE_MOST`]. `None` when a side is, or
+/// scaled down by one factor so the longer side is [`SIDE_MOST`], each side rounded to the
+/// nearest pixel. `None` when a side is, or
 /// would end up, under [`SIDE_FEWEST`]. Within those sides the pixel limits always hold,
 /// since 280² and 1568² are exactly Jev's fewest and most pixels.
 fn fitted(width: u32, height: u32) -> Option<(u32, u32)> {
@@ -149,20 +134,31 @@ fn fitted(width: u32, height: u32) -> Option<(u32, u32)> {
     let (to_width, to_height) = if longer <= SIDE_MOST {
         (width, height)
     } else {
-        let scale = |side: u32| ((u64::from(side) * u64::from(SIDE_MOST)) / u64::from(longer)) as u32;
+        let scale = |side: u32| ((u64::from(side) * u64::from(SIDE_MOST) + u64::from(longer) / 2) / u64::from(longer)) as u32;
         (scale(width), scale(height))
     };
     (to_width.min(to_height) >= SIDE_FEWEST).then_some((to_width, to_height))
 }
 
-/// `data` decoded, resized to `width` by `height` and encoded as a JPEG; `None` when it
-/// cannot be decoded within [`DECODE_ALLOC_MOST`].
+/// `data` decoded, turned upright by its EXIF orientation, resized to fit `width` by `height`
+/// (swapped when turning it upright swaps its sides) and encoded as a JPEG; `None` when it
+/// cannot be decoded within [`DECODE_ALLOC_MOST`]. The copy carries no EXIF, so it must be
+/// upright already: a phone photo stored sideways would otherwise reach Jev sideways.
 fn shrink(data: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    use image::ImageDecoder;
     let mut reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(DECODE_ALLOC_MOST);
     reader.limits(limits);
-    let picture = reader.decode().ok()?;
+    let mut decoder = reader.into_decoder().ok()?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(orientation);
+    let (width, height) = if picture.width() > picture.height() && width < height || picture.width() < picture.height() && width > height {
+        (height, width)
+    } else {
+        (width, height)
+    };
     let resized = if (picture.width(), picture.height()) == (width, height) {
         picture
     } else {
@@ -271,6 +267,7 @@ pub(crate) mod tests {
             "help",
             "why",
             "see screenshot",
+            "can you explain the error in the attached one",
             "Why does it look like THAT?",
             "it\u{2019}s broken again",
         ] {
@@ -316,11 +313,39 @@ pub(crate) mod tests {
         out.into_inner()
     }
 
-    /// The format and decoded size of what [`prepared`] sends for `data`, and whether Jev takes it.
+    /// The format and decoded size of what [`prepare`] sends for `data`, and whether Jev takes it.
     fn sent_as(data: &[u8]) -> (ImageFormat, (u32, u32), bool) {
-        let (format, bytes) = prepared(data).unwrap();
-        let picture = image::load_from_memory(&bytes).unwrap();
-        (format, (picture.width(), picture.height()), check(&bytes).is_ok() && bytes.len() as u64 <= SENT_BYTES_MOST)
+        let sent = prepare(data).unwrap();
+        let picture = image::load_from_memory(&sent.bytes).unwrap();
+        (sent.format, (picture.width(), picture.height()), check(&sent.bytes).is_ok() && sent.bytes.len() as u64 <= SENT_BYTES_MOST)
+    }
+
+    /// A real JPEG `width` by `height`, its left half dark and its right half light, with an
+    /// EXIF orientation when `orientation` is not 1.
+    fn real_jpeg(width: u32, height: u32, orientation: u16) -> Vec<u8> {
+        use image::ImageEncoder;
+        let picture = image::RgbImage::from_fn(width, height, |x, _| if x < width / 2 { image::Rgb([20, 20, 20]) } else { image::Rgb([235, 235, 235]) });
+        let mut out = Vec::new();
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90);
+        if orientation != 1 {
+            let mut exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+            exif.extend_from_slice(&orientation.to_le_bytes());
+            exif.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+            encoder.set_exif_metadata(exif).unwrap();
+        }
+        encoder.write_image(&picture, width, height, image::ExtendedColorType::Rgb8).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_large_jpeg_is_scaled_down_and_turned_upright_by_its_exif_orientation() {
+        assert_eq!(sent_as(&real_jpeg(2400, 1600, 1)), (ImageFormat::Jpeg, (1568, 1045), true));
+        let sideways = real_jpeg(2400, 1600, 6);
+        let sent = prepare(&sideways).unwrap();
+        let picture = image::load_from_memory(&sent.bytes).unwrap().to_rgb8();
+        assert_eq!((picture.width(), picture.height()), (1045, 1568), "stored landscape, shown portrait");
+        let (top, bottom) = (picture.get_pixel(500, 100)[0], picture.get_pixel(500, 1450)[0]);
+        assert!(top < 80 && bottom > 180, "orientation 6 turns it a quarter clockwise, so the dark left half ends on top: {top} {bottom}");
     }
 
     #[test]
@@ -330,24 +355,26 @@ pub(crate) mod tests {
         assert_eq!(fitted(1200, 720), Some((1200, 720)), "already fits");
         assert_eq!(fitted(1568, 1568), Some((1568, 1568)));
         assert_eq!(fitted(4000, 300), None, "so thin its short side would be 117");
-        assert_eq!(fitted(1800, 300), None, "260 after scaling");
+        assert_eq!(fitted(1800, 300), None, "261 after scaling");
+        assert_eq!(fitted(3136, 559), Some((1568, 280)), "279.5 rounds to 280");
         assert_eq!(fitted(200, 900), None, "too small to start with");
+        assert_eq!(fitted(0, 0), None, "no pixels");
     }
 
     #[test]
     fn a_picture_that_fits_goes_as_is_and_a_large_one_is_scaled_down_to_a_jpeg() {
         let small = real_png(1200, 720, false);
         let sent = prepare(&small).unwrap();
-        assert_eq!(sent, RoutingImage { format: ImageFormat::Png, data_base64: kael_shared::domain::base64::encode(&small) });
+        assert_eq!(sent, RoutingImage { format: ImageFormat::Png, bytes: small });
 
         assert_eq!(sent_as(&real_png(2000, 1250, false)), (ImageFormat::Jpeg, (1568, 980), true));
     }
 
     #[test]
     fn a_picture_that_fits_jev_but_is_too_heavy_to_send_is_reencoded_at_its_own_size() {
-        let heavy = real_png(1500, 1000, true);
+        let heavy = real_png(700, 600, true);
         assert!(heavy.len() as u64 > SENT_BYTES_MOST, "noise barely compresses: {} bytes", heavy.len());
-        assert_eq!(sent_as(&heavy), (ImageFormat::Jpeg, (1500, 1000), true));
+        assert_eq!(sent_as(&heavy), (ImageFormat::Jpeg, (700, 600), true));
     }
 
     #[test]
@@ -370,6 +397,9 @@ pub(crate) mod tests {
         assert_eq!(png_size(b"\x89PNG\r\n\x1a\n"), None, "cut short");
         assert_eq!(jpeg_size(&[0xff, 0xd8, 0xff]), None, "cut short");
         assert_eq!(jpeg_size(&[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x00]), None, "a segment length under 2 cannot loop forever");
+        let mut filled = jpeg_head(640, 480, 0xc0);
+        filled.splice(2..2, [0xff, 0xff, 0xff, 0xd0]);
+        assert_eq!(jpeg_size(&filled), Some((640, 480)), "fill bytes and a standalone restart marker are skipped");
     }
 
     #[test]
@@ -383,6 +413,6 @@ pub(crate) mod tests {
         assert!(matches!(check(&png_head(1569, 400)), Err(LeftOut::OutsideLimits { .. })));
         assert_eq!(check(b"GIF89a....."), Err(LeftOut::NotPngOrJpeg));
         assert_eq!(check(b""), Err(LeftOut::NotPngOrJpeg));
-        assert_eq!(ImageFormat::Jpeg.wire_name(), "jpeg");
+        assert_eq!(check(&png_head(0, 0)), Err(LeftOut::OutsideLimits { width: 0, height: 0, bytes: 29 }));
     }
 }

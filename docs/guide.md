@@ -971,12 +971,15 @@ agreement measurements and remaining quality limits.
 A short prompt that points at an attached picture ("fix this", "what's wrong here?", at most
 12 words) sends Jev the first PNG or JPEG that can be made to fit with the routing question,
 since the ask may be written inside the picture. A picture with a side over 1568 pixels, such
-as a Retina screenshot, is scaled down to 1568 on its longer side and sent as a JPEG; one
-under 280 pixels on a side, or so long and thin it would end up that way, is passed over.
-On Jev 1.16 a picture moved a screenshot whose text asked a hard question to the strong
-model, while pictures with no question in them did not change the route. One picture adds
-about 2,400 input tokens to the judgment, and scaling one down takes about 0.2 seconds. A
-longer prompt is routed on its words alone; the model gets every picture, at full size,
+as a Retina screenshot, is scaled down to 1568 on its longer side, turned upright by its EXIF
+orientation and sent as a JPEG, as is one over 1 MiB, so the upload fits the routing wait.
+One under 280 pixels on a side, or so long and thin it would end up that way, is passed
+over. If Jev refuses the picture, it is asked again without it. Pictures are not sent when
+you have privacy rules (`privacy.rules`), since a picture cannot be checked for what those
+rules cover. On Jev 1.16 a picture moved a screenshot whose text asked a hard question to the
+strong model, while pictures with no question in them did not change the route. One picture
+adds about 2,400 input tokens to the judgment, and scaling one down takes about 0.2 seconds.
+A longer prompt is routed on its words alone; the model gets every picture, at full size,
 either way.
 
 #### Context windows and prompt caches are per backend

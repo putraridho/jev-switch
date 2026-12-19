@@ -73,7 +73,7 @@ async fn a_jev_error_gives_no_provider_want() {
 async fn a_picture_goes_in_the_assets_and_is_named_in_the_state_only_when_given() {
     use crate::domain::routing_image::{ImageFormat, RoutingImage};
     let (url, seen) = fake_jev(answer_all).await;
-    let shot = RoutingImage { format: ImageFormat::Png, data_base64: "aGVsbG8=".into() };
+    let shot = RoutingImage { format: ImageFormat::Png, bytes: b"hello".to_vec() };
     let router = router_at(&url, 2000);
     router.provider_want_seeing("fix this", "", None, false, std::slice::from_ref(&shot)).await.expect("answered");
     router.provider_want("fix this", "", None, false).await.expect("answered");

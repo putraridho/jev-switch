@@ -32,7 +32,6 @@ fn read(path: &Path) -> Option<RoutingImage> {
 mod tests {
     use super::*;
     use kael_judgment::domain::routing_image::ImageFormat;
-    use kael_shared::domain::base64;
 
     /// A real PNG `width` by `height`, so it can be decoded and scaled.
     fn png(width: u32, height: u32) -> Vec<u8> {
@@ -51,7 +50,7 @@ mod tests {
         std::fs::write(dir.path().join("retina.png"), png(2000, 1250)).unwrap();
         let images: Vec<PathBuf> = ["missing.png", "thin.png", "notes.gif", "shot.png", "retina.png"].into_iter().map(PathBuf::from).collect();
         let sent = for_routing("fix this [image: shot.png]", &images, dir.path());
-        assert_eq!(sent, vec![RoutingImage { format: ImageFormat::Png, data_base64: base64::encode(&png(1200, 720)) }], "only the first that fits, sent as is");
+        assert_eq!(sent, vec![RoutingImage { format: ImageFormat::Png, bytes: png(1200, 720) }], "only the first that fits, sent as is");
 
         let retina = for_routing("what's wrong here?", &[dir.path().join("retina.png")], Path::new("/nowhere"));
         assert_eq!(retina.len(), 1, "an absolute path is read as is, and a large picture is scaled down");

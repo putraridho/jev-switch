@@ -656,9 +656,17 @@ async fn a_vague_prompt_sends_its_attached_picture_to_jev_and_a_clear_one_does_n
     r.engine.attach_images(vec![PathBuf::from("shot.png")]);
     r.engine.judge("fix this [image: shot.png]", &mut r.ui).await;
     r.engine.judge("add a retry with backoff to the upload client and log every attempt [image: shot.png]", &mut r.ui).await;
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0]["assets"]["attached-image-1"]["format"], "png", "{}", seen[0]);
+        assert_eq!(seen[0]["assets"]["attached-image-1"]["data_base64"], kael_shared::domain::base64::encode(&shot));
+        assert!(seen[1].get("assets").is_none(), "the prompt says what it wants: {}", seen[1]);
+    }
+
+    r.engine.guards.privacy = crate::domain::privacy::Policy::parse("block private/** from cloud", crate::domain::privacy::Source::User).0;
+    r.engine.judge("fix this [image: shot.png]", &mut r.ui).await;
     let seen = seen.lock().unwrap();
-    assert_eq!(seen.len(), 2);
-    assert_eq!(seen[0]["assets"]["attached-image-1"]["format"], "png", "{}", seen[0]);
-    assert_eq!(seen[0]["assets"]["attached-image-1"]["data_base64"], kael_shared::domain::base64::encode(&shot));
-    assert!(seen[1].get("assets").is_none(), "the prompt says what it wants: {}", seen[1]);
+    assert_eq!(seen.len(), 3, "the text is still judged");
+    assert!(seen[2].get("assets").is_none(), "with privacy rules set, the picture stays here: {}", seen[2]);
 }

@@ -78,7 +78,7 @@ async fn security_keywords_skip_the_tier_questions_but_still_ask_very_hard_under
 async fn code_mode_sends_the_picture_with_its_batch() {
     use crate::domain::routing_image::{ImageFormat, RoutingImage};
     let (url, seen) = fake_jev(reasoning_hard).await;
-    let shot = RoutingImage { format: ImageFormat::Jpeg, data_base64: "aGk=".into() };
+    let shot = RoutingImage { format: ImageFormat::Jpeg, bytes: b"hi".to_vec() };
     let w = router_at(&url, 2000).with_strong_threshold(0.85).code_want_seeing("fix this", "", 1, std::slice::from_ref(&shot)).await;
     assert_eq!(w.tier, 2, "{}", w.reason);
     let seen = seen.lock().unwrap();

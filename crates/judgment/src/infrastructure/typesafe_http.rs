@@ -3,7 +3,7 @@
 
 use anyhow::{bail, Context, Result};
 use crate::application::ports::{BoxFut, JevTransport};
-use crate::domain::routing_image::RoutingImage;
+use crate::domain::routing_image::{ImageFormat, RoutingImage};
 use serde_json::{json, Value};
 
 /// The real Jev transport: one HTTPS round trip per [`JevTransport::ask_many`].
@@ -95,10 +95,12 @@ impl TypeSafe {
         &self.model
     }
 
-    /// One request. Each of `images` goes in Jev's `assets` and is named by a plain field of
+    /// One judgment. Each of `images` goes in Jev's `assets` and is named by a plain field of
     /// `state` (`attached_image`, then `attached_image_2`, …), the shape the 2026-12-19 probes
     /// confirmed Jev reads, with the header that turns pictures on. A masking client sends
-    /// none, since a picture's secrets cannot be masked.
+    /// none, since a picture's secrets cannot be masked. When Jev refuses a request that
+    /// carries pictures as malformed (a 4xx other than a key or rate problem), it is asked once
+    /// more without them, so a picture Jev cannot read never costs the turn its routing.
     async fn ask(&self, mut state: Value, questions: Value, images: &[RoutingImage]) -> Result<Value> {
         if self.mask {
             mask_strings(&mut state);
@@ -107,6 +109,19 @@ impl TypeSafe {
             bail!("Jev key not configured");
         }
         let images = if self.mask { &[][..] } else { images };
+        let (mut status, mut body) = self.post(&state, &questions, images).await?;
+        if !images.is_empty() && picture_refused(status) {
+            (status, body) = self.post(&state, &questions, &[]).await?;
+        }
+        if !status.is_success() {
+            bail!("typesafe {}: {}", status, body);
+        }
+        let v: Value = serde_json::from_str(&body).context("parse typesafe response")?;
+        Ok(v.get("answers").cloned().unwrap_or(Value::Null))
+    }
+
+    /// One HTTP round trip: its status and body.
+    async fn post(&self, state: &Value, questions: &Value, images: &[RoutingImage]) -> Result<(reqwest::StatusCode, String)> {
         let mut req = json!({ "state": state, "model": self.model, "questions": questions });
         if !images.is_empty() {
             let mut assets = serde_json::Map::new();
@@ -116,7 +131,8 @@ impl TypeSafe {
                     let field = if n == 1 { "attached_image".to_string() } else { format!("attached_image_{n}") };
                     state.insert(field, json!(name));
                 }
-                assets.insert(name, json!({ "type": "image", "format": image.format.wire_name(), "data_base64": image.data_base64 }));
+                let data = kael_shared::domain::base64::encode(&image.bytes);
+                assets.insert(name, json!({ "type": "image", "format": format_name(image.format), "data_base64": data }));
             }
             req["assets"] = Value::Object(assets);
         }
@@ -124,20 +140,26 @@ impl TypeSafe {
         if !images.is_empty() {
             post = post.header(IMAGES_HEADER, "true");
         }
-        let resp = post
-            .json(&req)
-            .send()
-            .await
-            .context("typesafe request failed")?;
+        let resp = post.json(&req).send().await.context("typesafe request failed")?;
         let status = resp.status();
         let body = resp.text().await.context("read typesafe body")?;
-        if !status.is_success() {
-            bail!("typesafe {}: {}", status, body);
-        }
-        let v: Value = serde_json::from_str(&body).context("parse typesafe response")?;
-        Ok(v.get("answers").cloned().unwrap_or(Value::Null))
+        Ok((status, body))
     }
+}
 
+/// The `format` of a Jev image asset.
+fn format_name(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpeg",
+    }
+}
+
+/// Whether `status` says Jev could not take the request as sent, so asking without its
+/// pictures may work: a 4xx, but not a refused key (401, 403) or a rate limit (429), which
+/// a second request cannot fix.
+fn picture_refused(status: reqwest::StatusCode) -> bool {
+    status.is_client_error() && !matches!(status.as_u16(), 401 | 403 | 429)
 }
 
 /// What Jev said when asked one tiny question with a key, before the key is saved.
@@ -304,8 +326,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_picture_turns_on_typesafes_image_header_and_a_masking_client_sends_none() {
-        use crate::domain::routing_image::{ImageFormat, RoutingImage};
-        let shot = || vec![RoutingImage { format: ImageFormat::Png, data_base64: "aGVsbG8=".into() }];
+        let shot = || vec![RoutingImage { format: ImageFormat::Png, bytes: b"hello".to_vec() }];
         let ask = |client: TypeSafe, images: Vec<RoutingImage>| async move {
             client.ask_many_seeing(json!({ "request": "fix this" }), json!({ "q": choice_question("pick", json!({ "a": "A" })) }), &images).await.unwrap();
         };
@@ -328,6 +349,36 @@ mod tests {
         let client = TypeSafe::with_url("k", &at(&listener)).masking();
         let (head, body) = request_sent(ask(client, shot()), listener).await;
         assert!(!head.contains("danger-zone") && !body.contains("assets") && !body.contains("aGVsbG8="), "a picture's secrets cannot be masked: {body}");
+    }
+
+    #[tokio::test]
+    async fn a_request_whose_picture_jev_refuses_is_asked_again_without_it() {
+        use kael_testkit::fake_jev::fake_jev;
+        fn refuse_pictures(req: &Value) -> (u16, String) {
+            if req.get("assets").is_some() {
+                (400, r#"{"error":"bad image"}"#.into())
+            } else {
+                (200, r#"{"answers":{"q":{"choice":"a","confidence":0.9}}}"#.into())
+            }
+        }
+        let (url, seen) = fake_jev(refuse_pictures).await;
+        let shot = [RoutingImage { format: ImageFormat::Png, bytes: b"not really a png".to_vec() }];
+        let answers = TypeSafe::with_url("k", &url).ask_many_seeing(json!({ "request": "fix this" }), json!({ "q": choice_question("pick", json!({ "a": "A" })) }), &shot).await.unwrap();
+        assert_eq!(answers["q"]["choice"], "a");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(seen[0].get("assets").is_some() && seen[1].get("assets").is_none() && seen[1]["state"].get("attached_image").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_refused_key_or_a_rate_limit_is_not_asked_again() {
+        use kael_testkit::fake_jev::fake_jev;
+        let (url, seen) = fake_jev(|_| (429, "busy".into())).await;
+        let shot = [RoutingImage { format: ImageFormat::Png, bytes: b"x".to_vec() }];
+        assert!(TypeSafe::with_url("k", &url).ask_many_seeing(json!({}), json!({}), &shot).await.is_err());
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert!(!picture_refused(reqwest::StatusCode::UNAUTHORIZED) && !picture_refused(reqwest::StatusCode::FORBIDDEN));
+        assert!(picture_refused(reqwest::StatusCode::PAYLOAD_TOO_LARGE) && !picture_refused(reqwest::StatusCode::INTERNAL_SERVER_ERROR));
     }
 
     #[tokio::test]
