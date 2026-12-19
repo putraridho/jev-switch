@@ -3,11 +3,11 @@
 Audited 2026-11-19 on branch `provider-feature-parity`, against claude 2.1.328, codex-cli 0.167.0
 and agy 1.5.12. Gemini CLI and Grok were not installed, so their rows come from the code only.
 
-jev-code runs each provider's CLI headless (see `src/backend/`), so a feature can reach the user
+Kael runs each provider's CLI headless (see `src/backend/`), so a feature can reach the user
 only if the CLI exposes it headlessly. Each gap is one of three kinds:
 
-- **Pass-through**: the CLI supports it, and jev-code does not pass the flag or input.
-- **Display**: the CLI already does it, and jev-code drops the event, so the user never sees it.
+- **Pass-through**: the CLI supports it, and Kael does not pass the flag or input.
+- **Display**: the CLI already does it, and Kael drops the event, so the user never sees it.
 - **Out of reach**: the feature exists only in a web app or interactive UI.
 
 ## Already working
@@ -45,9 +45,9 @@ only if the CLI exposes it headlessly. Each gap is one of three kinds:
 These exist only in a web app or an interactive UI. A headless CLI cannot provide them:
 
 - Claude Artifacts, ChatGPT Sites/Canvas, Gemini Canvas. The nearest substitute is the model
-  writing an HTML file and jev-code opening it (a possible `/open` or preview command).
+  writing an HTML file and Kael opening it (a possible `/open` or preview command).
 - ChatGPT and Gemini Deep Research, Claude Projects, memory in the web apps.
-- Provider-only interactive slash commands. jev-code already has its own `/skill`.
+- Provider-only interactive slash commands. Kael already has its own `/skill`.
 
 ## Suggested order
 
