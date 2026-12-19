@@ -56,7 +56,7 @@ pub fn plan_from_usage(output: &str, now_s: u64) -> Option<PlanUsage> {
     let mut windows: Vec<PlanWindow> = Vec::new();
     for (id, window, length) in WINDOWS {
         let Some(bucket) = buckets.iter().find(|b| b.id == id && (0.0..=1.0).contains(&b.remaining_fraction)) else { continue };
-        let resets_at = bucket.reset_time.as_deref().and_then(parse_utc).filter(|at| *at > 0);
+        let resets_at = bucket.reset_time.as_deref().and_then(crate::infrastructure::utc_time::parse_utc).filter(|at| *at > 0);
         let untouched = bucket.remaining_fraction >= 1.0 && resets_at.is_none_or(|at| at.abs_diff(now_s.saturating_add(length)) <= BLANK_TOLERANCE_S);
         evidence |= !untouched;
         windows.push(PlanWindow { window: window.to_owned(), utilization: 1.0 - bucket.remaining_fraction, resets_at });
@@ -86,26 +86,6 @@ pub async fn fetch(bin: &str) -> Option<PlanUsage> {
     }
     let now_s = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     plan_from_usage(std::str::from_utf8(&output.stdout).ok()?, now_s)
-}
-
-/// `YYYY-MM-DDTHH:MM:SS[.fraction]Z` as seconds since the epoch.
-fn parse_utc(text: &str) -> Option<u64> {
-    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
-    let time = time.split_once('.').map_or(time, |(whole, _)| whole);
-    let numbers = |s: &str, sep: char| -> Option<[u64; 3]> {
-        let parts: Vec<u64> = s.split(sep).map(|p| p.parse().ok().filter(|_| p.len() <= 4)).collect::<Option<_>>()?;
-        parts.try_into().ok()
-    };
-    let [year, month, day] = numbers(date, '-')?;
-    let [hour, minute, second] = numbers(time, ':')?;
-    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
-        return None;
-    }
-    let y = if month <= 2 { year - 1 } else { year };
-    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let day_of_era = (y % 400) * 365 + (y % 400) / 4 - (y % 400) / 100 + day_of_year;
-    let days = ((y / 400) * 146_097 + day_of_era).checked_sub(719_468)?;
-    Some(days * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
 #[cfg(test)]

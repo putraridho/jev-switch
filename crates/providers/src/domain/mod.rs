@@ -9,5 +9,6 @@ pub mod probe_source;
 pub mod readiness;
 pub mod readiness_view;
 pub mod reset_time;
+pub mod shared_allowance;
 pub mod usability;
 pub mod window_book;

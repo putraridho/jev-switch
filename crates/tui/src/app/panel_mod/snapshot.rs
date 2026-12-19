@@ -133,6 +133,9 @@ pub struct Plan {
     pub via: Option<String>,
     /// Credit left, for a pay-per-token account.
     pub credit: Option<String>,
+    /// The product this plan's allowance is shared with (`ChatGPT` for Codex on Plus, Pro and
+    /// Business), so using it moves this meter too.
+    pub shared_with: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -225,6 +228,7 @@ pub fn snapshot(app: &App, width: usize, height: usize, now: std::time::Instant,
             cooling: p.cooling.clone(),
             via: p.via.clone(),
             credit: p.credit.clone(),
+            shared_with: p.shared,
         })
         .collect();
     let context = (app.context.is_some() || app.context_tokens.is_some()).then_some(Context { percent: app.context, tokens: app.context_tokens });
