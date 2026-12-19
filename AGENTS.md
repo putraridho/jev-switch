@@ -33,10 +33,10 @@ cargo run --bin code               # run jev-code from source
 
 - Use `changed` while iterating; run the full suite and `pty` only at the end.
 - Land through a pull request merged on GitHub (see Conventions); the `main` ruleset requires a pull request and passing CI. A pull request's run skips whole areas the branch did not touch since its own base (`cargo xtask gate-scope --ci` with `JEV_SCOPE_BASE`: an engine change runs everything; docs run no build). A push to main, or to a base branch listed under `on.push` in `ci.yml`, runs every step, and only those pushes save caches. CI spreads `check.sh` over parallel jobs with `JEV_CHECK_STEPS` (engine-clippy, engine-tests, pty, scripts).
-- One heavy build at a time: `check.sh` takes a machine-wide lock (`~/.cache/jev-heavy.lock`) and waits for another gate to finish. It uses `sccache` when installed; link with mold via `~/.cargo/config.toml` (CI uses `rui314/setup-mold`).
+- One heavy build at a time: `check.sh` takes a machine-wide lock (`~/.cache/kael-heavy.lock`) and waits for another gate to finish. It uses `sccache` when installed; link with mold via `~/.cargo/config.toml` (CI uses `rui314/setup-mold`).
 - CI (`.github/workflows/ci.yml`) builds and tests with `RUSTFLAGS=-D warnings` on Linux and macOS: fix every warning. There is no rustfmt/clippy config.
 - Tests default to 8 threads (`.cargo/config.toml`); many tests create temp git repos, so keep concurrency bounded.
-- `JEV_API_KEY` is needed for real runs (copy `.jev-router.env.example` to `~/.jev-router.env`); tests use fakes and need no accounts.
+- `JEV_API_KEY` is needed for real runs (run `kael key`, or copy `.kael.env.example` to `~/.kael.env`); tests use fakes and need no accounts.
 
 ## Release
 

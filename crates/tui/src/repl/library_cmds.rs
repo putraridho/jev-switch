@@ -115,7 +115,7 @@ impl Repl {
         };
         let dest = match file {
             Some(f) => resolve(f, self.engine.dir(), self.home.as_deref()),
-            None => self.engine.dir().join(format!("jev-session-{}.json", utc_stamp(self.now()).1)),
+            None => self.engine.dir().join(format!("kael-session-{}.json", utc_stamp(self.now()).1)),
         };
         match transfer::export_to(&DbSessions, &SystemHost, &entry, &dest) {
             Ok(()) => self.console.out(&format!("{} exported \u{201c}{}\u{201d} to {} {}", lk.ink("✓"), entry.title(), dest.display(), lk.faint("· /sessions import <file> reads it back"))),

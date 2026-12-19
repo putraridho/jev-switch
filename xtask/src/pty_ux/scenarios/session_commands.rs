@@ -122,7 +122,7 @@ fn export_saves_the_session_as_markdown_with_the_answer(w: &World) -> R {
     let files: Vec<String> = std::fs::read_dir(&w.repo)?
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with("jev-session-") && n.ends_with(".md"))
+        .filter(|n| n.starts_with("kael-session-") && n.ends_with(".md"))
         .collect();
     if files.len() != 1 {
         fail!("/export should write one Markdown file in the project: {files:?}");

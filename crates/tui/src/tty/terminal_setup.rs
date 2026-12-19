@@ -159,7 +159,7 @@ fn would_clash(terminal: Terminal, text: &str) -> bool {
     }
 }
 
-/// Append the snippet of `terminal` to `file`, after copying the file to `<file>.jev-bak`.
+/// Append the snippet of `terminal` to `file`, after copying the file to `<file>.kael-bak`.
 pub fn install(terminal: Terminal, file: &Path) -> Result<Installed, InstallError> {
     if !terminal.can_append() {
         return Err(InstallError::ByHand);
@@ -182,7 +182,7 @@ pub fn install(terminal: Terminal, file: &Path) -> Result<Installed, InstallErro
     }
     let backup = match &existing {
         Some(text) => {
-            let path = PathBuf::from(format!("{}.jev-bak", file.display()));
+            let path = PathBuf::from(format!("{}.kael-bak", file.display()));
             std::fs::write(&path, text).map_err(io)?;
             Some(path)
         }

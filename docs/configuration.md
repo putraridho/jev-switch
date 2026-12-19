@@ -1,7 +1,7 @@
 # Configuration reference
 
 Every setting jev-code and its tools read, grouped by what it changes. You need none of them to
-start: [`.jev-router.env.example`](../.jev-router.env.example) has the keys, and `jev-code doctor`
+start: [`.kael.env.example`](../.kael.env.example) has the keys, and `jev-code doctor`
 says what is ready and what is missing. Everyday choices are not settings: change them inside
 jev-code with `/provider`, `/orchestrate`, `/verify` and `/mode` (or Shift-Tab), and each is kept
 for the next session.

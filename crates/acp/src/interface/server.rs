@@ -142,7 +142,7 @@ fn open(id: Id, new: NewSession, peer: Peer, sessions: Sessions, work: &mut Join
     work.spawn(async move {
         let built = build_desktop_engine(dir.clone(), Mode::Ask, false, Pin::Auto, true).await;
         let engine = built.engine.with_surface(Surface::Acp);
-        let session_id = format!("jev-{}-{}", std::process::id(), sessions.next.fetch_add(1, Ordering::Relaxed));
+        let session_id = format!("kael-{}-{}", std::process::id(), sessions.next.fetch_add(1, Ordering::Relaxed));
         let session = Session { dir, engine: tokio::sync::Mutex::new(engine), mode: Mutex::new(Mode::Ask), running: Mutex::default() };
         sessions.open.lock().unwrap_or_else(PoisonError::into_inner).insert(session_id.clone(), Arc::new(session));
         let available_modes = MODES.iter().map(|&(_, id, name, description)| ModeInfo { id, name, description }).collect();

@@ -15,7 +15,7 @@ fi
 if [ -z "${CI:-}" ] && [ "${JEV_CHECK_LOCK:-on}" != off ] && command -v flock >/dev/null 2>&1; then
     jev_lock_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
     mkdir -p "$jev_lock_dir"
-    exec 9>"$jev_lock_dir/jev-heavy.lock"
+    exec 9>"$jev_lock_dir/kael-heavy.lock"
     flock -n 9 || { echo '==> Waiting for another heavy build on this machine to finish'; flock 9; }
 fi
 

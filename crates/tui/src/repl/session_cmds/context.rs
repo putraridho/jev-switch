@@ -151,7 +151,7 @@ impl Repl {
         let (when, stamp) = utc_stamp(self.now());
         let target = match path {
             Some(p) => resolve(p, self.engine.dir(), self.home.as_deref()),
-            None => self.engine.dir().join(format!("jev-session-{stamp}.md")),
+            None => self.engine.dir().join(format!("kael-session-{stamp}.md")),
         };
         let text = jev_session::application::export::render(&self.log, jev_session::application::export::Format::of_path(&target), &self.engine.dir().display().to_string(), &when);
         let mut options = std::fs::OpenOptions::new();
