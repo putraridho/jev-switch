@@ -47,9 +47,14 @@ use Tier::{Everyday, Light, Top};
 /// Astra (launched 2026-12-11, `codex --model gpt-6.3-astra`) keeps GPT-6.2 Astra's 272K, the
 /// input size past which OpenAI bills a whole request at the higher rate.
 /// Ids are unique across providers. The older Claude models (Fable 5.1 down to Haiku 4.5, from
-/// Anthropic's model list on 2026-12-04), GPT-6 Sol and the GPT-5.6 line are superseded: they
+/// Anthropic's model list on 2026-12-04), GPT-6 Sol and GPT-5.6 Luna are superseded: they
 /// come after the current ones, can be picked with `/model` and are a last fallback, never the
-/// router's choice. Mythos is left out because only verified organizations can use it.
+/// router's choice. GPT-5.6 Sol and Terra are gone: OpenAI retires them from Codex on
+/// 2026-12-23 (Beinsure, https://beinsure.com/news/openai-updates-codex-with-gpt-6-3-astra/),
+/// so a turn pinned to one would fail. Gemini Helium (`gemini-helium`, generally available
+/// 2026-12-18) replaces Gemini 4 Hydrogen at the same price; Antigravity still lists Hydrogen,
+/// so both stay, and Antigravity's own model list decides which a login can use. Antigravity
+/// takes Helium's effort as a session option, not an id suffix. Mythos is left out because only verified organizations can use it.
 /// Gemini 4 Argon and Gemini 3.8 Flash left Antigravity's consumer plans around 2026-11-30 and
 /// remain on Enterprise (Antigravity's model docs; FourWeekMBA,
 /// https://fourweekmba.com/ai-google-antigravitys-free-tier-drops-from-5-models-to-1/): they
@@ -77,8 +82,6 @@ static MODELS: &[ModelSpec] = &[
     spec(Codex, "gpt-6-astra", Top, Subscription, 272 * K, true),
     superseded(spec(Codex, "gpt-6-sol", Top, Subscription, 272 * K, false)),
     spec(Codex, "gpt-6-luna", Light, Subscription, 272 * K, false),
-    superseded(spec(Codex, "gpt-5.6-sol", Top, Subscription, 272 * K, false)),
-    superseded(spec(Codex, "gpt-5.6-terra", Everyday, Subscription, 272 * K, false)),
     superseded(spec(Codex, "gpt-5.6-luna", Light, Subscription, 272 * K, false)),
     listed_only(spec(Codex, "jitera", Everyday, Subscription, M, false)),
     listed_only(spec(Codex, "jitera-small", Light, Subscription, M, false)),
@@ -96,6 +99,7 @@ static MODELS: &[ModelSpec] = &[
     spec(Gemini, "gemini-4-neon-xhigh", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
     spec(Gemini, "gemini-4-neon-medium", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
     spec(Gemini, "gemini-4-neon-low", Top, Subscription, NEON_IN_ANTIGRAVITY, false),
+    spec(Gemini, "gemini-helium", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-4-hydrogen-high", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-4-hydrogen-xhigh", Everyday, Subscription, M, false),
     spec(Gemini, "gemini-4-hydrogen-medium", Everyday, Subscription, M, false),

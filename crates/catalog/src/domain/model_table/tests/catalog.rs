@@ -146,3 +146,18 @@ fn only_deepseek_v4_pro_is_blind_to_attached_images() {
     let blind: Vec<&str> = models().iter().filter(|m| !sees_images(m)).map(|m| m.id).collect();
     assert_eq!(blind, ["deepseek-v4-pro"]);
 }
+
+#[test]
+fn gemini_helium_is_routed_beside_hydrogen_and_ranks_by_its_own_evidence() {
+    let helium = find(Gemini, "gemini-helium").expect("Helium is in the catalog");
+    assert_eq!((helium.tier, helium.routed, helium.only_when_listed), (Tier::Everyday, true, false));
+    let feature = default_chain(TaskType::Feature, false);
+    let at = |id: &str| feature.iter().position(|s| s.id == id).unwrap_or_else(|| panic!("{id} not in the feature chain"));
+    assert!(at("gemini-4-hydrogen") < at("gemini-helium"), "no coding figure for Helium yet, so measured Hydrogen comes first");
+}
+
+#[test]
+fn gpt_5_6_sol_and_terra_are_gone_and_luna_stays_superseded() {
+    assert!(find(Codex, "gpt-5.6-sol").is_none() && find(Codex, "gpt-5.6-terra").is_none(), "retired from Codex on 2026-12-23");
+    assert!(find(Codex, "gpt-5.6-luna").is_some_and(|m| !m.routed));
+}
