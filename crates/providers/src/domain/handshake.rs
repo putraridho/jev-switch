@@ -3,7 +3,7 @@
 //! the infrastructure gathers (`--version`, `--help`, an ACP `initialize` answer, folder trust).
 //! Nothing here, and nothing the facts come from, sends a prompt or spends quota.
 
-use jev_backend::ProviderId;
+use kael_backend::ProviderId;
 
 /// What one check found.
 #[derive(Debug, Clone, PartialEq, Eq)]

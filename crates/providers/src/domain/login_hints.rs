@@ -1,10 +1,10 @@
 //! What to tell the user about installing a provider's CLI and logging in to it: the
 //! one source of install hints, login commands and the "log in again" wording.
 
-use jev_backend::ProviderId;
+use kael_backend::ProviderId;
 
 /// Where keys live when `$JEV_ROUTER_ENV` does not say otherwise; shown in fixes.
-pub const DEFAULT_ENV_PATH: &str = "~/.jev-router.env";
+pub const DEFAULT_ENV_PATH: &str = "~/.kael.env";
 
 /// How to install the CLI behind `provider`: the one source of install hints.
 pub fn install_hint(provider: ProviderId) -> &'static str {
@@ -50,8 +50,8 @@ pub fn login_instruction(provider: ProviderId) -> String {
 /// What the user can do about a provider blocked as unsupported (`BlockReason::Unsupported`) for `provider`.
 pub fn unsupported_hint(provider: ProviderId) -> &'static str {
     match provider {
-        ProviderId::Gemini => "is retired by Google: install Antigravity (agy) and log in there, then restart jev-code",
-        _ => "is no longer accepted by its service: update or replace the CLI, then restart jev-code",
+        ProviderId::Gemini => "is retired by Google: install Antigravity (agy) and log in there, then restart Kael",
+        _ => "is no longer accepted by its service: update or replace the CLI, then restart Kael",
     }
 }
 

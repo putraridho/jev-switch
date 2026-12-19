@@ -59,7 +59,7 @@ pub struct GeminiBackend {
     pub bin: String,
     pending: Mutex<Pending>,
     acp: Mutex<crate::infrastructure::protocol::acp::Acp>,
-    /// Variables the child needs that may live only in `~/.jev-router.env` (an API key),
+    /// Variables the child needs that may live only in `~/.kael.env` (an API key),
     /// which the child process would not otherwise see.
     extra_env: Vec<(String, String)>,
 }

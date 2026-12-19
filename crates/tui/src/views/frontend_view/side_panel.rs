@@ -387,7 +387,7 @@ fn doing_line(wk: &crate::app::screen_state::WorkerChip) -> Option<String> {
 /// [`team`] with `listed` workers, and with their activity rows when `doing`. The panel is
 /// `pw` columns; the role column takes what it has past [`PANEL`].
 fn team_rows(app: &App, now: Instant, listed: usize, doing: bool, pw: usize, lk: &Look) -> Vec<String> {
-    use jev_orchestration::domain::worker_part::WorkerState;
+    use kael_orchestration::domain::worker_part::WorkerState;
     let mut rows = Vec::new();
     let boss = planner(app);
     if let Some(name) = &app.session_name {
@@ -540,7 +540,7 @@ pub(super) fn team_strip(app: &App, now: Instant, w: usize, lk: &Look) -> Vec<St
         parts.push(format!("{} {}", lk.ink("●"), lk.strong(&format!("{} {}", planner(app), clock(now.duration_since(work.started).as_millis() as u64)))));
     }
     for wk in &app.workers {
-        use jev_orchestration::domain::worker_part::WorkerState;
+        use kael_orchestration::domain::worker_part::WorkerState;
         let state = wk.status();
         let id = wk.short_id();
         let mark = team::mark(state, lk);

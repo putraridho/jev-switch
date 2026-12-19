@@ -107,12 +107,12 @@ impl CodexBackend {
     /// environment so every front end (code, gateway workers) behaves the same.
     pub fn codex() -> Self {
         Self::new(
-            jev_shared::infrastructure::env_file::lookup("CODEX_BIN").unwrap_or_else(|| "codex".into()),
-            jev_shared::infrastructure::env_file::lookup("CODEX_SANDBOX").unwrap_or_else(|| DEFAULT_SANDBOX.into()),
+            kael_shared::infrastructure::env_file::lookup("CODEX_BIN").unwrap_or_else(|| "codex".into()),
+            kael_shared::infrastructure::env_file::lookup("CODEX_SANDBOX").unwrap_or_else(|| DEFAULT_SANDBOX.into()),
         )
-        .with_network(jev_shared::infrastructure::env_file::lookup("CODEX_NETWORK").is_none_or(|v| is_on(&v)))
-        .with_git_write(jev_shared::infrastructure::env_file::lookup("CODEX_GIT_WRITE").is_some_and(|v| is_on(&v)))
-        .with_persistent(jev_shared::infrastructure::env_file::lookup("CODEX_PERSISTENT").is_some_and(|v| is_on(&v)))
+        .with_network(kael_shared::infrastructure::env_file::lookup("CODEX_NETWORK").is_none_or(|v| is_on(&v)))
+        .with_git_write(kael_shared::infrastructure::env_file::lookup("CODEX_GIT_WRITE").is_some_and(|v| is_on(&v)))
+        .with_persistent(kael_shared::infrastructure::env_file::lookup("CODEX_PERSISTENT").is_some_and(|v| is_on(&v)))
         .with_sessions_dir(super::codex_plan::codex_home().map(|h| h.join("sessions")))
     }
 
@@ -219,7 +219,7 @@ impl Backend for CodexBackend {
         self.elicitation_answer(req, answer)
     }
 
-    fn question_response(&self, req: &jev_approval::domain::question::QuestionRequest, answers: &[jev_approval::domain::question::Answer]) -> Option<String> {
+    fn question_response(&self, req: &kael_approval::domain::question::QuestionRequest, answers: &[kael_approval::domain::question::Answer]) -> Option<String> {
         self.question_answer(req, answers)
     }
 

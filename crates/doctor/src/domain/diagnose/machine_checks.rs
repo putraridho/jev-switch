@@ -23,7 +23,7 @@ pub(super) fn state_dir_check(writable: Option<bool>) -> Option<Check> {
             "State directory is not writable",
             Severity::Warn,
             "Logs, cooldowns and saved sessions need it; without it they are lost between runs.",
-            steps(&["mkdir -p ~/.local/state/jev-router", "chmod u+rwx ~/.local/state/jev-router"]),
+            steps(&["mkdir -p ~/.local/state/kael", "chmod u+rwx ~/.local/state/kael"]),
         ),
     })
 }

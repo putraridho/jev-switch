@@ -26,12 +26,12 @@ impl Activity {
 }
 
 /// The OSC sequence that sets the tab title: the activity mark and the thread's name
-/// (`● Parser fix`), or `● jev-code` when it has none. Control characters in the name are
+/// (`● Parser fix`), or `● Kael` when it has none. Control characters in the name are
 /// dropped so a name can never end the sequence.
 pub fn title_sequence(activity: Activity, session: &str) -> String {
     let name: String = session.chars().filter(|c| !c.is_control()).collect();
     let name = name.trim();
-    let name = if name.is_empty() { "jev-code" } else { name };
+    let name = if name.is_empty() { "Kael" } else { name };
     format!("\x1b]0;{} {name}\x07", activity.mark())
 }
 
@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn title_says_what_is_happening() {
         assert_eq!(title_sequence(Activity::Running, "parser fix"), "\x1b]0;● parser fix\x07");
-        assert_eq!(title_sequence(Activity::Done, ""), "\x1b]0;✓ jev-code\x07");
+        assert_eq!(title_sequence(Activity::Done, ""), "\x1b]0;✓ Kael\x07");
         assert_eq!(title_sequence(Activity::Waiting, "x"), "\x1b]0;? x\x07");
     }
 

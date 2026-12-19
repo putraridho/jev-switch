@@ -1,7 +1,7 @@
 //! The Claude probe: `claude auth status`.
 
 use super::{avail, Availability, State};
-use jev_backend::ProviderId;
+use kael_backend::ProviderId;
 
 /// What `claude auth status` said.
 #[derive(Debug, Clone, PartialEq, Eq)]

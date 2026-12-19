@@ -1,5 +1,5 @@
 [package]
-name = "jev-checks"
+name = "kael-checks"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

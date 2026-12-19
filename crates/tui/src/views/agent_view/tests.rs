@@ -129,7 +129,7 @@ fn the_footer_counts_what_needs_you() {
 
 #[test]
 fn the_preview_is_the_last_step_on_one_line() {
-    use jev_orchestration::domain::worker_step::WorkerStep as S;
+    use kael_orchestration::domain::worker_step::WorkerStep as S;
     assert_eq!(latest_step(&[]), None);
     assert_eq!(latest_step(&[S::Said("done".into()), S::Tool("Bash cargo test".into())]).as_deref(), Some("→ Bash cargo test"));
     assert_eq!(latest_step(&[S::Result { ok: false, text: "exit 101\nmore".into() }]).as_deref(), Some("✗ exit 101"));

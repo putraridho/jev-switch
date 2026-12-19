@@ -4,7 +4,7 @@
 //! has been quiet a while (and `JEV_BELL` is not off) and the `needs_you` hooks run.
 //!
 //! A worker's question is counted even while its view is open: the view keeps the worker
-//! asking, so a person who left jev-code on that view is exactly who needs the bell.
+//! asking, so a person who left Kael on that view is exactly who needs the bell.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -90,7 +90,7 @@ mod tests {
     }
 
     fn app(workers: Vec<WorkerChip>) -> App {
-        let mut a = App::new(std::path::PathBuf::from("/nonexistent"), crate::input::history::History::default(), jev_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
+        let mut a = App::new(std::path::PathBuf::from("/nonexistent"), crate::input::history::History::default(), kael_approval::domain::mode::Mode::Edit, "auto".into(), Vec::new());
         a.workers = workers;
         a
     }

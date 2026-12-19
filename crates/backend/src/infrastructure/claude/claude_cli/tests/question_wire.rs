@@ -1,7 +1,7 @@
 //! `AskUserQuestion`: the control request and the reply that answers it.
 
 use super::*;
-use jev_approval::domain::question::{self, Answer, QuestionRequest};
+use kael_approval::domain::question::{self, Answer, QuestionRequest};
 
 fn control_request(input: Value) -> String {
     json!({"type":"control_request","request_id":"ask-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":input}}).to_string()

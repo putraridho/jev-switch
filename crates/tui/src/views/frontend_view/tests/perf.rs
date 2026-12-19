@@ -1,5 +1,5 @@
 //! Frame timing for the full screen, as `tests/perf_budget.rs` (`render_cost`) measures it:
-//! `cargo test --release -p jev-tui frontend_view::tests::perf -- --ignored --nocapture`.
+//! `cargo test --release -p kael-tui frontend_view::tests::perf -- --ignored --nocapture`.
 
 use super::*;
 use crate::app::screen_state::{ProviderChip, WorkerChip};

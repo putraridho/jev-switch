@@ -1,5 +1,5 @@
 use super::*;
-use jev_approval::domain::question::{Answer, Question, QuestionOption, QuestionRequest};
+use kael_approval::domain::question::{Answer, Question, QuestionOption, QuestionRequest};
 
 fn question(text: &str, multi: bool) -> Question {
     let option = |l: &str| QuestionOption { value: l.into(), label: l.into(), description: format!("about {l}") };

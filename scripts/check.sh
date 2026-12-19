@@ -15,7 +15,7 @@ fi
 if [ -z "${CI:-}" ] && [ "${JEV_CHECK_LOCK:-on}" != off ] && command -v flock >/dev/null 2>&1; then
     jev_lock_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
     mkdir -p "$jev_lock_dir"
-    exec 9>"$jev_lock_dir/jev-heavy.lock"
+    exec 9>"$jev_lock_dir/kael-heavy.lock"
     flock -n 9 || { echo '==> Waiting for another heavy build on this machine to finish'; flock 9; }
 fi
 
@@ -99,7 +99,7 @@ if [ "$pty" = 1 ]; then
     # The gate never trusts the pass cache: it does not see changes to the suite's own helpers.
     JEV_PTY_FRESH=1 cargo xtask pty
     echo '==> ACP agent test'
-    cargo build --bin jev-acp
+    cargo build --bin kael-acp
     cargo xtask acp-test
 else
     echo '==> Terminal UX tests: engine unchanged, skipped'

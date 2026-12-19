@@ -37,7 +37,7 @@ fn a_saved_thread_is_resumed_with_the_same_policy() {
 
 #[test]
 fn each_mode_sends_its_sandbox_and_approval_policy_and_never_less_sandbox() {
-    use jev_approval::domain::mode::Mode;
+    use kael_approval::domain::mode::Mode;
     for (mode, sandbox, policy) in [
         (Mode::Ask, "read-only", "on-request"),
         (Mode::Edit, "workspace-write", "on-request"),

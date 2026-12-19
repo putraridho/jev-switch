@@ -11,7 +11,7 @@ impl App {
             FrontMsg::Pick { picker, text } => return self.open_picker(*picker, text),
             FrontMsg::TurnStarted => {
                 self.live_answer = None;
-                self.turn_started_ms = Some(jev_shared::infrastructure::jsonl_log::now_ms());
+                self.turn_started_ms = Some(kael_shared::infrastructure::jsonl_log::now_ms());
                 self.run_rows.clear();
                 self.sub_agents.clear();
                 self.working = Some(Working { label: "thinking".into(), activity: None, started: Instant::now() });

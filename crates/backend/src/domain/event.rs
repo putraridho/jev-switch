@@ -1,8 +1,8 @@
 //! What a backend finds in one line of a CLI's output.
 
 use super::plan_usage::PlanUsage;
-use jev_approval::domain::permission_request::PermissionRequest;
-use jev_shared::Usage;
+use kael_approval::domain::permission_request::PermissionRequest;
+use kael_shared::Usage;
 
 /// The terminal success event of a CLI's stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub struct SubAgentStep {
 }
 
 /// What a native sub-agent step reports. These words are jev's own, not borrowed from
-/// `jev_orchestration::domain::worker_part::WorkerState`: the two are unrelated systems that
+/// `kael_orchestration::domain::worker_part::WorkerState`: the two are unrelated systems that
 /// only happen to describe similar ideas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubAgentKind {
@@ -99,7 +99,7 @@ pub enum Event {
     ElicitationRequest(super::elicitation::ElicitationRequest),
     /// The model asks the person questions (Claude's `AskUserQuestion`). Answered through the
     /// [`Approver`]'s questioner like a permission request; it never reaches `on_event`.
-    QuestionRequest(jev_approval::domain::question::QuestionRequest),
+    QuestionRequest(kael_approval::domain::question::QuestionRequest),
     /// The CLI no longer needs the answer to a permission or elicitation request `id` (the turn was interrupted, a
     /// hook settled it, it timed out). [`run_turn_with`] drops the pending question, tells the
     /// [`Approver`] through its corresponding withdrawal callback and writes no answer; it never reaches

@@ -4,7 +4,7 @@
 use std::io::IsTerminal;
 use crate::render::Style;
 
-/// `jev-code update [--yes]`: the same as `/update`, from the shell. Asks on the terminal unless
+/// `kael update [--yes]`: the same as `/update`, from the shell. Asks on the terminal unless
 /// `--yes`; without a terminal to ask on, only `--yes` updates. Exit code: 0 updated or already
 /// the newest, 1 refused or failed, 2 not confirmed.
 pub(super) fn update_command(yes: bool) -> i32 {
@@ -47,7 +47,7 @@ pub(super) fn update_command(yes: bool) -> i32 {
     }
     match action.run(&mut |line| println!("  {}", crate::render::clean(line))) {
         Ok(version) => {
-            println!("jev-code {version} is installed");
+            println!("Kael {version} is installed");
             0
         }
         Err(why) => {
@@ -57,7 +57,7 @@ pub(super) fn update_command(yes: bool) -> i32 {
     }
 }
 
-/// `jev-code uninstall [--yes]`: remove the installed programs and the orchestrate mod, keeping
+/// `kael uninstall [--yes]`: remove the installed programs and the orchestrate mod, keeping
 /// settings and sessions. Asks on the terminal unless `--yes`; without a terminal to ask on,
 /// only `--yes` removes anything. Exit code: 0 removed, 1 refused or failed, 2 not confirmed.
 pub(super) fn uninstall_command(yes: bool) -> i32 {
@@ -71,7 +71,7 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
         }
     };
     if let Some(kind) = &plan.package {
-        println!("this jev-code was installed from the .{kind} package, so its package manager removes it:");
+        println!("this copy of Kael was installed from the .{kind} package, so its package manager removes it:");
         println!("  {}", uninstall::package_command(kind));
         return 1;
     }
@@ -79,8 +79,8 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
     for file in &plan.files {
         println!("  {}", crate::render::clean(&file.display().to_string()));
     }
-    if let Some(mods) = &plan.mods {
-        println!("  {}", crate::render::clean(&format!("{} (the jev-claude mod)", mods.display())));
+    for mods in &plan.mods {
+        println!("  {}", crate::render::clean(&format!("{} (the kael-claude mod)", mods.display())));
     }
     println!("settings, API key, sessions and the audit log stay");
     if !yes {
@@ -88,7 +88,7 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
             eprintln!("not uninstalled: run it in a terminal to be asked, or pass --yes");
             return 2;
         }
-        eprint!("Uninstall jev-code now? [y/N] ");
+        eprint!("Uninstall Kael now? [y/N] ");
         let _ = std::io::stderr().flush();
         let mut answer = String::new();
         let _ = std::io::stdin().lock().read_line(&mut answer);
@@ -99,9 +99,9 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
     }
     match uninstall::apply(&plan) {
         Ok(outcome) => {
-            println!("removed {} program(s){}", outcome.removed.len(), if outcome.mods_removed { " and the jev-orchestrate mod" } else { "" });
+            println!("removed {} program(s){}", outcome.removed.len(), if outcome.mods_removed { " and the orchestrate mod" } else { "" });
             if let Some(running) = outcome.running_left {
-                println!("close jev-code, then delete {} to finish", running.display());
+                println!("close Kael, then delete {} to finish", running.display());
             }
             0
         }
@@ -112,11 +112,11 @@ pub(super) fn uninstall_command(yes: bool) -> i32 {
     }
 }
 
-/// `jev-code ext ...`: no providers and no terminal setup, only the config folder.
+/// `kael ext ...`: no providers and no terminal setup, only the config folder.
 pub(super) fn ext_command(action: &crate::app::extension_cli::ExtAction, no_color: bool) -> i32 {
     let style = if no_color { Style::off() } else { Style::detect(std::io::stdout().is_terminal()) };
-    let Some(user) = jev_approval::application::extensions::config_dir(|n| std::env::var(n).ok()) else {
-        eprintln!("jev-code: no config folder for extensions (HOME is not set; or set JEV_CODE_CONFIG_DIR)");
+    let Some(user) = kael_approval::application::extensions::config_dir(|n| std::env::var(n).ok()) else {
+        eprintln!("kael: no config folder for extensions (HOME is not set; or set KAEL_CONFIG_DIR)");
         return 1;
     };
     let outcome = crate::app::extension_cli::run(action, &user, style);
@@ -124,27 +124,27 @@ pub(super) fn ext_command(action: &crate::app::extension_cli::ExtAction, no_colo
     outcome.code
 }
 
-/// `jev-code check <name> [args]`: run a shipped project check over the current folder.
-pub(super) fn check_command(check: jev_checks::interface::Builtin, args: &[String]) -> i32 {
+/// `kael check <name> [args]`: run a shipped project check over the current folder.
+pub(super) fn check_command(check: kael_checks::interface::Builtin, args: &[String]) -> i32 {
     match std::env::current_dir() {
-        Ok(dir) => check.run(args, &dir, jev_checks::interface::PROGRAM).print(),
+        Ok(dir) => check.run(args, &dir, kael_checks::interface::PROGRAM).print(),
         Err(e) => {
-            eprintln!("jev-code check: no current folder: {e}");
+            eprintln!("kael check: no current folder: {e}");
             1
         }
     }
 }
 
-/// `jev-code agents`: every worker still open on this machine. Exit code 0, or 1 without
+/// `kael agents`: every worker still open on this machine. Exit code 0, or 1 without
 /// a state folder to read.
 pub(super) fn agents_command(no_color: bool) -> i32 {
     let style = if no_color { Style::off() } else { Style::detect(std::io::stdout().is_terminal()) };
-    let Some(state) = jev_shared::infrastructure::jsonl_log::state_dir() else {
-        eprintln!("jev-code agents: no state folder (HOME is not set)");
+    let Some(state) = kael_shared::infrastructure::jsonl_log::state_dir() else {
+        eprintln!("kael agents: no state folder (HOME is not set)");
         return 1;
     };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-    let rows: Vec<crate::render::AgentRow> = jev_orchestration::infrastructure::worker_file::every_open_worker(&state)
+    let rows: Vec<crate::render::AgentRow> = kael_orchestration::infrastructure::worker_file::every_open_worker(&state)
         .into_iter()
         .map(|w| crate::render::AgentRow {
             id: w.worker_id,
@@ -163,14 +163,14 @@ pub(super) fn agents_command(no_color: bool) -> i32 {
     0
 }
 
-/// `jev-code trial export|report`: the routing trial's numbers. Nothing is sent: export writes a
+/// `kael trial export|report`: the routing trial's numbers. Nothing is sent: export writes a
 /// file the person reads first, report prints. Exit code 0, 1 on a file it cannot read or write.
 pub(super) fn trial_command(action: &crate::cli_args::TrialAction) -> i32 {
     use crate::cli_args::TrialAction;
-    use jev_turn::domain::trial_export as trial;
-    use jev_turn::infrastructure::trial_export as file;
-    let local = || match jev_shared::infrastructure::jsonl_log::state_dir() {
-        Some(state) => Ok(trial::export_rows(&jev_turn::infrastructure::audit::read(&jev_turn::infrastructure::audit::path_in(&state)))),
+    use kael_turn::domain::trial_export as trial;
+    use kael_turn::infrastructure::trial_export as file;
+    let local = || match kael_shared::infrastructure::jsonl_log::state_dir() {
+        Some(state) => Ok(trial::export_rows(&kael_turn::infrastructure::audit::read(&kael_turn::infrastructure::audit::path_in(&state)))),
         None => Err("no state folder (HOME is not set)".to_string()),
     };
     let result = match action {
@@ -196,7 +196,7 @@ pub(super) fn trial_command(action: &crate::cli_args::TrialAction) -> i32 {
     match result {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("jev-code trial: {e}");
+            eprintln!("kael trial: {e}");
             1
         }
     }

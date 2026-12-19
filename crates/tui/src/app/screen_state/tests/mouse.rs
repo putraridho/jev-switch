@@ -32,7 +32,7 @@ fn a_drag_in_the_chat_copies_the_chat_only_when_a_panel_stands_beside_it() {
     use crate::views::screen_selection::Pane;
     let mut a = app();
     a.fullscreen = true;
-    a.screen_rows = vec!["JEV ── header".into(), "  first answer   ┊ TEAM ──".into(), "  second line    ┊ codex 71%".into()];
+    a.screen_rows = vec!["KAEL ── header".into(), "  first answer   ┊ TEAM ──".into(), "  second line    ┊ codex 71%".into()];
     a.screen_panes = vec![Pane { top: 1, bottom: 3, left: 0, right: 16 }, Pane { top: 1, bottom: 3, left: 19, right: usize::MAX }];
     let now = Instant::now();
     a.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 1, 2), now);
@@ -128,7 +128,7 @@ fn left_and_right_go_to_the_other_workers_when_the_box_is_empty() {
 
 #[test]
 fn what_is_typed_in_a_running_workers_view_goes_to_that_worker() {
-    use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+    use kael_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
     let mut a = app();
     screen(&mut a);
     a.open_worker("w7-1");
@@ -163,7 +163,7 @@ fn what_is_typed_in_a_running_workers_view_goes_to_that_worker() {
 
 #[test]
 fn careless_typing_in_a_workers_view_still_does_what_was_meant() {
-    use jev_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
+    use kael_orchestration::domain::worker_pilot::{PilotMessage, PilotQuestion};
     let mut a = app();
     screen(&mut a);
     a.open_worker("w7-1");

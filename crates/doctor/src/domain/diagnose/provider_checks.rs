@@ -1,9 +1,9 @@
 //! One check per provider, and the exact steps to get a provider from its state to ready.
 
-use jev_providers::domain::availability::{Availability, State};
-use jev_providers::domain::funding::Funding;
-use jev_providers::domain::login_hints::{install_hint, login_command};
-use jev_shared::ProviderId;
+use kael_providers::domain::availability::{Availability, State};
+use kael_providers::domain::funding::Funding;
+use kael_providers::domain::login_hints::{install_hint, login_command};
+use kael_shared::ProviderId;
 
 use super::{check, steps, Check, Severity};
 

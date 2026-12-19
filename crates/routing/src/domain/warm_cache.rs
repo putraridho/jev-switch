@@ -9,8 +9,8 @@
 //! floor, the hard rules, quota steering and a pin have decided what is allowed (see
 //! `decide::stickiness`); it never widens that set.
 
-use jev_shared::domain::wording::{human_count, human_duration};
-use jev_shared::{ProviderId, Usage};
+use kael_shared::domain::wording::{human_count, human_duration};
+use kael_shared::{ProviderId, Usage};
 
 use super::cache_facts::{ ttl_of, Basis, CacheFacts, CacheKey, Ttl };
 
@@ -226,7 +226,7 @@ mod tests {
         let cold = WarmCache::after_turn(&key(ProviderId::Codex), &usage(50_000, 0), 0, None);
         assert_eq!(cold.tokens, 0, "counters say nothing was cached");
         let unreported = Usage {
-            measurement: jev_shared::Measurement::Unavailable,
+            measurement: kael_shared::Measurement::Unavailable,
             context_tokens: Some(30_000),
             ..Usage::default()
         };
@@ -295,7 +295,7 @@ mod tests {
             "{note}"
         );
         let unreported = Usage {
-            measurement: jev_shared::Measurement::Unavailable,
+            measurement: kael_shared::Measurement::Unavailable,
             context_tokens: Some(30_000),
             ..Usage::default()
         };

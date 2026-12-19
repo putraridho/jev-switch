@@ -514,7 +514,7 @@ fn the_header_draws_in_and_the_panel_folds_as_the_terminal_narrows(w: &World) ->
     let mut p = full_screen(w, "fold-motion", 130, 30)?;
     p.expect("ask anything", 15, "the input")?;
     p.settle(0.6)?;
-    let header: Vec<String> = row_writes(&p.raw).into_iter().filter(|(r, t)| *r == 1 && t.contains("JEV")).map(|(_, t)| t).collect();
+    let header: Vec<String> = row_writes(&p.raw).into_iter().filter(|(r, t)| *r == 1 && t.contains("KAEL")).map(|(_, t)| t).collect();
     if header.is_empty() {
         fail!("the header row was never written:\n{}", p.tail());
     }
@@ -523,7 +523,7 @@ fn the_header_draws_in_and_the_panel_folds_as_the_terminal_narrows(w: &World) ->
         let shown: Vec<String> = header.iter().map(|t| format!("{t:?}")).collect();
         fail!("the header's rules should draw in over several frames, got:\n{}", shown.join("\n"));
     }
-    if header.iter().any(|t| !t.starts_with("JEV")) {
+    if header.iter().any(|t| !t.starts_with("KAEL")) {
         fail!("the header's words show at once: {header:?}");
     }
     let mark = p.raw.len();
@@ -738,7 +738,7 @@ fn a_running_workers_view_messages_answers_stops_and_restarts_it_through_its_pil
     std::fs::write(path_in(&pilot, "w8-1.open"), "")?;
     let inbox = |id: &str| std::fs::read_to_string(path_in(&pilot, &format!("{id}.in"))).unwrap_or_default();
     let told = path_in(&w.tmp, "needs-you.json");
-    let config = path_in(&w.home, ".config/jev-code");
+    let config = path_in(&w.home, ".config/kael");
     std::fs::create_dir_all(&config)?;
     std::fs::write(path_in(&config, "hooks.json"), serde_json::json!({"hooks":[{"event":"needs_you","run":format!("cat > '{told}'")}]}).to_string())?;
     let mut p = Pty::start(w, &["-c", &w.repo], "pilot", Some(w.env(FULL)), 140, 34)?;

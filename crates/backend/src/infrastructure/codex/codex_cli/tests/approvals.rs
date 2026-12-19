@@ -1,6 +1,6 @@
 //! Regression: Codex's approval questions reach jev's approver and the answers go back.
 //! `codex exec` rejected them all (an MCP tool approval was cancelled), so a turn that needed
-//! one never showed a prompt in jev-code or Flashboard.
+//! one never showed a prompt in Kael or Flashboard.
 
 use super::*;
 use crate::{Decision, ElicitationAnswer, ElicitationKind, ElicitationValue};
@@ -135,7 +135,7 @@ fn agent_questions(b: &CodexBackend, id: serde_json::Value) -> crate::Event {
 
 #[test]
 fn agent_answers_use_ids_and_arrays_even_when_question_text_is_identical() {
-    use jev_approval::domain::question::Answer;
+    use kael_approval::domain::question::Answer;
     let b = backend();
     open_thread(&b, &req(None));
     let Event::QuestionRequest(req) = agent_questions(&b, json!("ask-1")) else { panic!() };
@@ -148,7 +148,7 @@ fn agent_answers_use_ids_and_arrays_even_when_question_text_is_identical() {
 
 #[test]
 fn skipped_headless_and_incomplete_agent_answers_are_empty_maps() {
-    use jev_approval::domain::question::Answer;
+    use kael_approval::domain::question::Answer;
     for answers in [vec![Answer::NobodyThere], vec![Answer::Declined], vec![Answer::label("A")]] {
         let b = backend();
         open_thread(&b, &req(None));
@@ -180,7 +180,7 @@ fn malformed_duplicate_and_secret_questions_fail_without_opening_a_prompt() {
 
 #[test]
 fn native_question_ids_and_free_text_constraints_enter_the_domain() {
-    use jev_approval::domain::question::Answer;
+    use kael_approval::domain::question::Answer;
     let b = backend();
     open_thread(&b, &req(None));
     let events = ask(&b, json!(24), "item/tool/requestUserInput", json!({"questions":[

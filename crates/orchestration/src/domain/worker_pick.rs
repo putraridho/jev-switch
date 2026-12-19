@@ -4,8 +4,8 @@
 //! Everyday). When the caller explicitly names a provider or model ([`pick_worker_for`]), it
 //! still enforces readiness, spent-plan exclusion, and task safety rules.
 
-use jev_backend::ProviderId;
-use jev_catalog::domain::model_table::{allowed_for, chain_with, models, pick, Allowances, ModelSpec, Overrides, TaskType, Tier, Usable};
+use kael_backend::ProviderId;
+use kael_catalog::domain::model_table::{allowed_for, chain_with, models, pick, Allowances, ModelSpec, Overrides, TaskType, Tier, Usable};
 
 use super::brief_signals::{worker_floor, worker_task, BriefSignals};
 
@@ -249,7 +249,7 @@ pub fn render_available_models(list: &[AvailableModel]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jev_backend::ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
+    use kael_backend::ProviderId::{Claude, Codex, DeepSeek, Gemini, Grok};
     use std::collections::HashMap;
 
     const PROVIDERS: [ProviderId; 5] = [Claude, DeepSeek, Codex, Gemini, Grok];

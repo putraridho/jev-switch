@@ -16,7 +16,7 @@ fn full_screen_is_the_header_on_top_the_chat_beside_the_panel_and_the_box_at_the
     let (f, pane) = render_full(&a, 140, 40, Instant::now(), OFF);
     assert_eq!(f.rows.len(), 40);
     assert!(f.rows.iter().all(|r| display_width(r) < 140), "no row reaches the last column");
-    assert!(f.rows[0].starts_with("JEV ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto"), "{}", f.rows[0]);
+    assert!(f.rows[0].starts_with("KAEL ── /nonexistent ── main ±3 ─") && f.rows[0].ends_with("─ auto"), "{}", f.rows[0]);
     let cw = chat_width(140);
     assert_eq!(f.rows[pane], format!("{:cw$} ┊ ", "three"));
     assert!(f.rows[1].contains(" ┊ ") && f.rows[2].ends_with(" ┊ THIS TURN ────────────────────────"), "{}", f.rows[2]);
@@ -473,7 +473,7 @@ fn the_team_strip_counts_the_workers_it_leaves_out_and_cuts_a_first_piece_too_wi
 /// A team with a part per worker and every state a worker can be drawn in.
 fn team_with_parts() -> App {
     use crate::app::screen_state::WorkerChip;
-    use jev_orchestration::domain::worker_part::{Part, TakeOver, WorkerState};
+    use kael_orchestration::domain::worker_part::{Part, TakeOver, WorkerState};
     let mut a = full_app();
     a.session_name = Some("Importer retries".into());
     let wk = |id: &str, provider: &str, part: &str, state: WorkerState, age_ms: u64| WorkerChip {
@@ -532,7 +532,7 @@ fn the_team_names_each_workers_part_and_state() {
 
 #[test]
 fn two_finished_workers_on_one_file_are_flagged_in_the_panel() {
-    use jev_orchestration::domain::worker_part::WorkerState;
+    use kael_orchestration::domain::worker_part::WorkerState;
     let mut a = team_with_parts();
     for (i, w) in a.workers.iter_mut().enumerate() {
         if i != 1 {

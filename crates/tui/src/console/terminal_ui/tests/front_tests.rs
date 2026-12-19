@@ -71,7 +71,7 @@ fn edits_join_the_run_with_their_lines_and_a_worker_call_stands_alone() {
     c.event(&Event::Tool("Edit src/a.rs".into()));
     c.event(&Event::Edit { path: "/p/src/a.rs".into(), removed: vec!["x".into()], added: vec!["y".into(), "z".into()] });
     c.event(&Event::ToolResult { ok: true, text: "updated".into(), exit: None });
-    c.event(&Event::Tool("mcp__jev__delegate write the tests".into()));
+    c.event(&Event::Tool("mcp__kael__delegate write the tests".into()));
     c.event(&Event::Text("done".into()));
     c.end_turn();
     let e = printed(&mut heard);
@@ -255,7 +255,7 @@ fn commands_that_went_well_fold_into_one_row_and_a_failed_one_keeps_its_own() {
 
 #[test]
 fn a_turn_that_stays_on_its_model_gets_no_route_row_and_one_that_moves_does() {
-    use jev_turn::domain::route_facts::RouteFacts;
+    use kael_turn::domain::route_facts::RouteFacts;
     let (c, _, _) = console(false, Style::off(), true);
     let (front, mut heard) = Front::channel();
     let mut c = c.with_front(front);

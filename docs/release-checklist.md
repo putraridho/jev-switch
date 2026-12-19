@@ -14,7 +14,7 @@ installers for you.
    `docs/changelog-guide.md`. The release is its own pull request (`release/X.Y.Z`).
 4. Run the workflow with **dry run** ticked first, on `main`. Download the artifacts and install
    one per platform you can reach: the macOS `.pkg`, the Linux `.deb` or `.rpm`, the Windows
-   `.msi`. `jev-code --version` must print the new version.
+   `.msi`. `kael --version` (and `jev-code --version`) must print the new version.
 5. Run the workflow again without dry run.
 
 ## Signing and notarizing macOS builds
